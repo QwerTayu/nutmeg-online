@@ -5,3 +5,4 @@ dist/
 .dev.vars.*
 !.dev.vars.example
 .DS_Store
+NOTE.md
