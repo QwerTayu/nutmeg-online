@@ -3,6 +3,10 @@
   "name": "nutmeg-online",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "TOWN", "class_name": "Town" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Town"] }],
   "dev": {
     "ip": "0.0.0.0",
     "port": 8787
