@@ -1,0 +1,52 @@
+import { describe, expect, test } from "vitest";
+import { MAX_SAY_LENGTH, parseClientMessage } from "./protocol";
+
+describe("parseClientMessage", () => {
+  test("reads a move with its path", () => {
+    const raw = JSON.stringify({
+      t: "move",
+      path: [
+        { x: 1, y: 2 },
+        { x: 2, y: 2 },
+      ],
+    });
+    expect(parseClientMessage(raw)).toEqual({
+      t: "move",
+      path: [
+        { x: 1, y: 2 },
+        { x: 2, y: 2 },
+      ],
+    });
+  });
+
+  test("keeps only the coordinates of each tile", () => {
+    const raw = JSON.stringify({ t: "move", path: [{ x: 1, y: 2, junk: "x".repeat(1000) }], extra: true });
+    expect(parseClientMessage(raw)).toEqual({ t: "move", path: [{ x: 1, y: 2 }] });
+  });
+
+  test("reads say and stamp", () => {
+    expect(parseClientMessage(JSON.stringify({ t: "say", text: "こんにちは" }))).toEqual({ t: "say", text: "こんにちは" });
+    expect(parseClientMessage(JSON.stringify({ t: "stamp", id: "clap" }))).toEqual({ t: "stamp", id: "clap" });
+  });
+
+  test.each([
+    ["not JSON", "{"],
+    ["a JSON array", "[]"],
+    ["JSON null", "null"],
+    ["an unknown type", JSON.stringify({ t: "teleport", path: [{ x: 1, y: 1 }] })],
+    ["a move without a path", JSON.stringify({ t: "move" })],
+    ["a move with an empty path", JSON.stringify({ t: "move", path: [] })],
+    ["a move with a fractional tile", JSON.stringify({ t: "move", path: [{ x: 1.5, y: 1 }] })],
+    ["a move with a string coordinate", JSON.stringify({ t: "move", path: [{ x: "1", y: 1 }] })],
+    ["a move with a null tile", JSON.stringify({ t: "move", path: [null] })],
+    ["an empty say", JSON.stringify({ t: "say", text: "" })],
+    ["a say over the length cap", JSON.stringify({ t: "say", text: "あ".repeat(MAX_SAY_LENGTH + 1) })],
+    ["a stamp with a strange id", JSON.stringify({ t: "stamp", id: "<script>" })],
+  ])("rejects %s", (_, raw) => {
+    expect(parseClientMessage(raw)).toBeNull();
+  });
+
+  test("rejects a binary frame", () => {
+    expect(parseClientMessage(new ArrayBuffer(8))).toBeNull();
+  });
+});

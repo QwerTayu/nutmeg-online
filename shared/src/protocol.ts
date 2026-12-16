@@ -1,0 +1,63 @@
+import { isRecord, parseJson } from "./json";
+import type { Motion, Path, Tile } from "./motion";
+
+export type MemberId = string & { readonly __brand: "MemberId" };
+
+export type Presence = {
+  readonly memberId: MemberId;
+  readonly name: string;
+  readonly motion: Motion;
+};
+
+export type ClientMessage =
+  | { readonly t: "move"; readonly path: Path }
+  | { readonly t: "say"; readonly text: string }
+  | { readonly t: "stamp"; readonly id: string };
+
+export type ServerMessage =
+  | { readonly t: "snapshot"; readonly you: MemberId; readonly members: readonly Presence[]; readonly serverNow: number }
+  | { readonly t: "joined"; readonly presence: Presence }
+  | { readonly t: "left"; readonly memberId: MemberId }
+  | { readonly t: "moved"; readonly memberId: MemberId; readonly motion: Motion }
+  | { readonly t: "said"; readonly memberId: MemberId; readonly text: string; readonly at: number }
+  | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: string; readonly at: number };
+
+export const MAX_SAY_LENGTH = 100;
+const STAMP_ID = /^[a-z0-9-]{1,32}$/;
+
+export function parseClientMessage(raw: unknown): ClientMessage | null {
+  if (typeof raw !== "string") return null;
+  const data = parseJson(raw);
+  if (!isRecord(data)) return null;
+  switch (data.t) {
+    case "move": {
+      const path = parsePath(data.path);
+      return path ? { t: "move", path } : null;
+    }
+    case "say": {
+      const { text } = data;
+      if (typeof text !== "string") return null;
+      const length = [...text].length;
+      return length > 0 && length <= MAX_SAY_LENGTH ? { t: "say", text } : null;
+    }
+    case "stamp": {
+      const { id } = data;
+      return typeof id === "string" && STAMP_ID.test(id) ? { t: "stamp", id } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+function parsePath(value: unknown): Path | null {
+  if (!Array.isArray(value)) return null;
+  const tiles: Tile[] = [];
+  for (const item of value) {
+    if (!isRecord(item)) return null;
+    const { x, y } = item;
+    if (typeof x !== "number" || typeof y !== "number" || !Number.isInteger(x) || !Number.isInteger(y)) return null;
+    tiles.push({ x, y });
+  }
+  const [first, ...rest] = tiles;
+  return first ? [first, ...rest] : null;
+}
