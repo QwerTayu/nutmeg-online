@@ -66,10 +66,13 @@ class Page {
     });
   }
 
-  static async open(port: number): Promise<Page> {
-    const response = await fetch(`http://127.0.0.1:${port}/json/list`);
-    const targets = (await response.json()) as { type: string; webSocketDebuggerUrl: string }[];
-    const target = targets.find((t) => t.type === "page");
+  // url を渡すと、同じブラウザ（localStorage も同じ）に新しいタブを開いてつなぐ。
+  static async open(port: number, url?: string): Promise<Page> {
+    type Target = { type: string; webSocketDebuggerUrl: string };
+    const target: Target | undefined =
+      url === undefined
+        ? ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Target[]).find((t) => t.type === "page")
+        : ((await (await fetch(`http://127.0.0.1:${port}/json/new?${url}`, { method: "PUT" })).json()) as Target);
     if (target === undefined) throw new Error("Chrome にページがない");
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve) => ws.addEventListener("open", resolve, { once: true }));
@@ -178,9 +181,12 @@ function walkDuration(motion: Motion): number {
 }
 
 const FORM_SHOWN = `!document.getElementById("join").hidden`;
-const OPEN = `document.getElementById("status").dataset.status === "open"`;
+const STATUS = `document.getElementById("status").dataset.status`;
+const OPEN = `${STATUS} === "open"`;
+const REPLACED = `document.getElementById("status").textContent === "ほかの画面で開いています"`;
 
-async function run(page: Page): Promise<void> {
+async function run(port: number): Promise<void> {
+  const page = await Page.open(port);
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
   check(await page.evaluate<boolean>(FORM_SHOWN), "名前を保存していなければ、名前の画面が出る");
 
@@ -229,6 +235,23 @@ async function run(page: Page): Promise<void> {
     "名前を変えて入っても、ID は同じで、名前だけが変わる",
     { before: first.you, after: third?.you, name: you(third)?.name },
   );
+
+  // 同じブラウザの別のタブは localStorage が同じなので、同じ ID でつなぎ、前のタブの socket を置き換える。
+  const other = await Page.open(port, PAGE_URL);
+  check(await other.waitFor(OPEN), "同じブラウザの別のタブで開くと、そのタブがつながる");
+  check(await page.waitFor(REPLACED), "前のタブには「ほかの画面で開いています」と出る", await page.evaluate(STATUS));
+  // 切れたときは 1 秒後からつなぎ直す。それより長く待っても、前のタブはつなぎ直さない。
+  await sleep(3000);
+  const tabs = {
+    oldTab: await page.evaluate<string>(STATUS),
+    oldTabVisibility: await page.evaluate<string>("document.visibilityState"),
+    newTab: await other.evaluate<string>(STATUS),
+  };
+  check(
+    tabs.oldTab === "replaced" && tabs.oldTabVisibility === "visible" && tabs.newTab === "open",
+    "見えている前のタブもつなぎ直さず、あとのタブがつながったまま",
+    tabs,
+  );
 }
 
 async function main(): Promise<void> {
@@ -238,7 +261,7 @@ async function main(): Promise<void> {
   });
   const exited = new Promise((resolve) => chrome.once("exit", resolve));
   try {
-    await run(await Page.open(await devToolsPort(profile)));
+    await run(await devToolsPort(profile));
   } finally {
     chrome.kill();
     await exited;

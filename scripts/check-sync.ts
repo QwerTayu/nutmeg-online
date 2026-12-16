@@ -11,6 +11,9 @@ const TURN_LAG_MS = 300;
 const CONTINUITY_TILES = 0.05;
 // 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。
 const CLOSE_REPLACED = 4000;
+// 手元の wrangler dev は、サーバーから閉じた socket の TCP を切らない。Node の WebSocket は、Close に返事をしてから
+// 約 10 秒待って自分で切り、close を出す（測った）。
+const REPLACED_CLOSE_TIMEOUT_MS = 15_000;
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 
@@ -289,7 +292,7 @@ async function main(): Promise<void> {
   // 古い socket が開いたまま、同じ ID でもう 1 つつなぐ（スマホが眠って、サーバーが切れたことにまだ気づいていないとき）。
   const a3 = await Peer.connect("check-a", aId);
   const a3Snapshot = await a3.next("snapshot");
-  const a2Close = await Promise.race([a2.closed, sleep(TIMEOUT_MS).then(() => undefined)]);
+  const a2Close = await Promise.race([a2.closed, sleep(REPLACED_CLOSE_TIMEOUT_MS).then(() => undefined)]);
   check(
     a2Close?.code === CLOSE_REPLACED,
     `A が開いたまま同じ ID でつなぐと、古い socket は ${CLOSE_REPLACED} で閉じられる`,
