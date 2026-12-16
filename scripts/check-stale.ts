@@ -1,6 +1,6 @@
 import { CLOSE_STALE, PING_INTERVAL_MS, STALE_AFTER_MS, STALE_SWEEP_MS } from "../shared/src/heartbeat.ts";
 import { freshMemberId } from "./dev-session.ts";
-import { Peer, check, sleep } from "./peer.ts";
+import { Peer, check, sleep, within } from "./peer.ts";
 
 // 黙って死んだ socket（電波が切れ、閉じたことも伝わらないスマホ）を、サーバーが閉じるかを確かめる。
 // 最後の ping から STALE_AFTER_MS たった socket を、STALE_SWEEP_MS ごとの見回りで閉じるので、60〜90 秒かかる。
@@ -9,8 +9,8 @@ import { Peer, check, sleep } from "./peer.ts";
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 // 見回りの alarm が遅れて動く分の余裕。
 const SLACK_MS = 10_000;
-// 手元の wrangler dev では、サーバーから閉じた socket の close は、Node に約 10 秒遅れて届く（これだけを打って測った）。
-// ほかの確かめを同時に打っていると 15 秒を超えた（測った）。
+// 手元の wrangler dev では、サーバーが閉じた S の close は、Node に約 10 秒遅れて届く（これだけを打って測った）。
+// ほかの確かめを同時に打っていると、15 秒を超えたことがある（測った）。
 const CLOSE_TIMEOUT_MS = 30_000;
 
 async function main(): Promise<void> {
@@ -49,8 +49,12 @@ async function main(): Promise<void> {
     if (!closing) await sleep(50);
   }
   check(closing, "S は自分では閉じていないのに、left が届いたときには、サーバーからの Close で閉じかけている", silent.readyState);
-  const closed = await Promise.race([silent.closed, sleep(CLOSE_TIMEOUT_MS).then(() => undefined)]);
-  check(closed?.code === CLOSE_STALE, `S の socket は ${CLOSE_STALE} で閉じられる`, { code: closed?.code, reason: closed?.reason });
+  const closed = await within(silent.closed, CLOSE_TIMEOUT_MS);
+  const closeDelay = ((Date.now() - connectingAt - elapsed) / 1000).toFixed(1);
+  check(closed?.code === CLOSE_STALE, `S の socket は ${CLOSE_STALE} で閉じられる（S に close が届いたのは left の ${closeDelay} 秒後）`, {
+    code: closed?.code,
+    reason: closed?.reason,
+  });
 
   // W は S と同じころにつないだが、ping を送り続けたので閉じられない。
   clearInterval(beating);

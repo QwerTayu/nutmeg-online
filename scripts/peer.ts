@@ -9,6 +9,20 @@ export type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t
 // 過ぎた時刻までの待ち（負の ms）は、待たない。
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
+// promise が ms 以内に決まればその値を、決まらなければ undefined を返す。
+// sleep と競わせると、決まったあとも sleep のタイマーが残り、node がそれまで終わらない。
+export async function within<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms);
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function check(condition: boolean, label: string, detail?: unknown): asserts condition {
   if (!condition) throw new Error(`NG  ${label}${detail === undefined ? "" : `\n    ${JSON.stringify(detail)}`}`);
   console.log(`ok  ${label}`);

@@ -6,7 +6,7 @@ import { findPath } from "../client/src/path.ts";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
 import { freshMemberId } from "./dev-session.ts";
-import { Peer, check, sleep } from "./peer.ts";
+import { Peer, check, sleep, within } from "./peer.ts";
 
 // 段階 2 の終わりの条件「3 台で歩き回っても、どの画面でも同じところに止まる。アプリを切り替えて戻っても、ずれない」を確かめる。
 
@@ -205,7 +205,7 @@ async function main(): Promise<void> {
     { walk: c2Walk.motion.path, back: c3.peer.motionOf(c.id) },
   );
   // 前の socket の Close をサーバーが受けたあとで、left が届いていないかを見る。
-  await Promise.race([c2.peer.closed, sleep(REPLACED_CLOSE_TIMEOUT_MS)]);
+  await within(c2.peer.closed, REPLACED_CLOSE_TIMEOUT_MS);
   await sleep(100);
   check(
     others.every((peer) => !peer.has((message) => message.t === "left" && message.memberId === c.id)),
