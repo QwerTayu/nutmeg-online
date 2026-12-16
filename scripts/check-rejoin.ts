@@ -5,13 +5,14 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, ServerMessage, Tile } from "@nutmeg/shared";
 import { parseTownMap } from "../shared/src/town-map.ts";
+import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 const TIMEOUT_MS = 5000;
 const TAP_TRIES = 5;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
-// 画面の上の端には、つながり具合と「名前を変える」が重なる。ここのマスはタップしない。
+// 画面の上の端には、つながり具合と「ログアウト」が重なる。ここのマスはタップしない。
 const TOP_BAR_CSS_PX = 40;
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
@@ -238,22 +239,52 @@ function walkDuration(motion: Motion): number {
   return ((motion.path.length - 1) / motion.speed) * 1000;
 }
 
-const FORM_SHOWN = `!document.getElementById("join").hidden`;
+const LOGIN_SHOWN = `!document.getElementById("login").hidden`;
+// 「GitHub でログイン」のボタンだけが出ていて、町も、つながり具合も、「ログアウト」も出ていない。
+const LOGIN_ONLY =
+  `${LOGIN_SHOWN} && document.getElementById("login").getAttribute("href") === "/auth/login"` +
+  ` && document.getElementById("logout").hidden && document.querySelector("#game canvas") === null` +
+  ` && document.getElementById("status").textContent === ""`;
 const STATUS = `document.getElementById("status").dataset.status`;
 const OPEN = `${STATUS} === "open"`;
 const REPLACED = `document.getElementById("status").textContent === "ほかの画面で開いています"`;
+// 段階 0 の画面が localStorage に保存していた、ブラウザで作った仮の ID と、打った名前。
+const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
 
 async function run(port: number): Promise<void> {
   const page = await Page.open(port);
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
-  check(await page.evaluate<boolean>(FORM_SHOWN), "名前を保存していなければ、名前の画面が出る");
+  check(await page.waitFor(LOGIN_ONLY), "ログインの Cookie がなければ、「GitHub でログイン」のボタンだけが出る");
 
-  await page.evaluate(`document.getElementById("name").value = "check-rejoin"; document.getElementById("join").requestSubmit()`);
-  check(await page.waitFor(OPEN), "名前を入れて入ると、つながる");
+  await page.evaluate(OLD_KEYS.map((key) => `localStorage.setItem(${JSON.stringify(key)}, "old")`).join(";"));
+  // GitHub を通らずに、ログインしたあとと同じ Cookie を入れる。手元の SESSION_SECRET で、仮のメンバーとして作る。
+  const memberId = freshMemberId();
+  await page.send("Network.setCookie", {
+    name: SESSION_COOKIE,
+    value: signedSession({ memberId, login: "test-a", name: "テスト A" }),
+    url: PAGE_URL,
+    httpOnly: true,
+    sameSite: "Lax",
+  });
+  await page.loading(() => page.send("Page.reload"));
+  const loginAtLoad = await page.evaluate<boolean>(LOGIN_SHOWN);
+  check(await page.waitFor(OPEN), "ログインの Cookie があれば、町に入ってつながる");
+  const loginWhenOpen = await page.evaluate<boolean>(LOGIN_SHOWN);
+  check(!loginAtLoad && !loginWhenOpen, "ログインしていれば、ログインのボタンは出ない", { loginAtLoad, loginWhenOpen });
+  const oldKeys = await page.evaluate<(string | null)[]>(`${JSON.stringify(OLD_KEYS)}.map((key) => localStorage.getItem(key))`);
+  check(
+    oldKeys.every((value) => value === null),
+    "段階 0 の画面が保存した仮の ID と名前は、開いたときに消える",
+    oldKeys,
+  );
 
   const first = await page.next("snapshot");
   const firstSelf = you(first);
-  check(first !== undefined && firstSelf !== undefined, "入ると、snapshot に自分の丸がいる", first);
+  check(
+    first !== undefined && firstSelf !== undefined && first.you === memberId && firstSelf.name === "テスト A",
+    "入ると、snapshot に、Cookie の ID と名前で自分の丸がいる",
+    first,
+  );
   const from = firstSelf.motion.path[0];
   const target = [
     { x: from.x + 3, y: from.y },
@@ -278,11 +309,11 @@ async function run(port: number): Promise<void> {
   await sleep(walkDuration(walked.motion) + 200);
 
   await page.loading(() => page.send("Page.reload"));
-  const shownAtLoad = await page.evaluate<boolean>(FORM_SHOWN);
+  const shownAtLoad = await page.evaluate<boolean>(LOGIN_SHOWN);
   const opened = await page.waitFor(OPEN);
-  const shownWhenOpen = await page.evaluate<boolean>(FORM_SHOWN);
-  check(!shownAtLoad && !shownWhenOpen, "読み直しても、名前の画面は出ない", { shownAtLoad, shownWhenOpen });
-  check(opened, "読み直したあと、保存した名前でつながる");
+  const shownWhenOpen = await page.evaluate<boolean>(LOGIN_SHOWN);
+  check(!shownAtLoad && !shownWhenOpen, "読み直しても、ログインのボタンは出ない", { shownAtLoad, shownWhenOpen });
+  check(opened, "読み直したあと、ログインの Cookie でつながる");
 
   const second = await page.next("snapshot");
   // 丸の色は ID から決まる（client/src/town-scene.ts の colorOf）。同じ ID なら同じ色になる。
@@ -314,18 +345,7 @@ async function run(port: number): Promise<void> {
   );
   await sleep(walkDuration(around.motion) + 200);
 
-  await page.loading(() => page.click("#rename"));
-  check(await page.evaluate<boolean>(FORM_SHOWN), "「名前を変える」を押すと、名前の画面が出る");
-
-  await page.evaluate(`document.getElementById("name").value = "check-rejoin-2"; document.getElementById("join").requestSubmit()`);
-  const third = await page.next("snapshot");
-  check(
-    third?.you === first.you && you(third)?.name === "check-rejoin-2",
-    "名前を変えて入っても、ID は同じで、名前だけが変わる",
-    { before: first.you, after: third?.you, name: you(third)?.name },
-  );
-
-  // 同じブラウザの別のタブは localStorage が同じなので、同じ ID でつなぎ、前のタブの socket を置き換える。
+  // 同じブラウザの別のタブは Cookie が同じなので、同じ ID でつなぎ、前のタブの socket を置き換える。
   const other = await Page.open(port, PAGE_URL);
   check(await other.waitFor(OPEN), "同じブラウザの別のタブで開くと、そのタブがつながる");
   check(await page.waitFor(REPLACED), "前のタブには「ほかの画面で開いています」と出る", await page.evaluate(STATUS));
@@ -340,6 +360,15 @@ async function run(port: number): Promise<void> {
     tabs.oldTab === "replaced" && tabs.oldTabVisibility === "visible" && tabs.newTab === "open",
     "見えている前のタブもつなぎ直さず、あとのタブがつながったまま",
     tabs,
+  );
+
+  await other.loading(() => other.click("#logout"));
+  check(await other.waitFor(LOGIN_ONLY), "「ログアウト」を押すと、「GitHub でログイン」のボタンだけが出る");
+  const { cookies } = (await other.send("Network.getCookies", { urls: [PAGE_URL] })) as { cookies: { name: string }[] };
+  check(
+    !cookies.some((cookie) => cookie.name === SESSION_COOKIE),
+    "ログアウトすると、ブラウザからログインの Cookie が消える",
+    cookies.map((cookie) => cookie.name),
   );
 }
 

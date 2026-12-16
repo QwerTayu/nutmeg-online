@@ -1,10 +1,9 @@
-import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { request } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import type { ClientMessage, Motion, Path, Presence, ServerMessage, Tile, TownMap } from "@nutmeg/shared";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
+import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
@@ -48,8 +47,10 @@ class Peer {
     return Date.now() + this.clockOffset;
   }
 
-  static async connect(label: string, id: string): Promise<Peer> {
-    const ws = new WebSocket(`${BASE_URL}/ws?id=${id}&name=${encodeURIComponent(label)}`);
+  // 画面と同じく、ログインの Cookie を付けてつなぐ。Cookie は手元の SESSION_SECRET で、仮のメンバーとして作る。
+  static async connect(label: string, memberId: string): Promise<Peer> {
+    const cookie = `${SESSION_COOKIE}=${signedSession({ memberId, login: `test-${memberId}`, name: label })}`;
+    const ws = new WebSocket(`${BASE_URL}/ws`, { headers: { Cookie: cookie } });
     const peer = new Peer(label, ws);
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener("open", () => resolve(), { once: true });
@@ -166,44 +167,24 @@ function pathThroughWall(map: TownMap, start: Tile): Path {
   return shortest;
 }
 
-// WebSocket の API では、断られたときの状態コードが読めない。node:http で握手だけを送って読む。
-function handshakeStatus(query: string): Promise<number> {
-  const url = new URL(`/ws?${query}`, BASE_URL.replace(/^ws/, "http"));
-  const headers = {
-    Connection: "Upgrade",
-    Upgrade: "websocket",
-    "Sec-WebSocket-Version": "13",
-    "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
-  };
-  return new Promise((resolve, reject) => {
-    const req = request(url, { headers });
-    req.on("response", (response) => {
-      response.resume();
-      resolve(response.statusCode ?? 0);
-    });
-    req.on("upgrade", (_response, socket) => {
-      socket.destroy();
-      resolve(101);
-    });
-    req.on("error", reject);
-    req.end();
-  });
-}
-
 async function main(): Promise<void> {
-  // 画面と同じく、ブラウザが作って保つ ID でつなぐ。走らせるたびに新しくする。
-  const aId = randomUUID();
-  const bId = randomUUID();
+  // 仮のメンバーの ID。走らせるたびに新しくし、2 人とも出発点の近くから始める。
+  const aId = freshMemberId();
+  const bId = freshMemberId();
 
-  const a = await Peer.connect("check-a", aId);
+  const a = await Peer.connect("テスト A", aId);
   const aSnapshot = await a.next("snapshot");
   const aSelf = find(aSnapshot.members, aSnapshot.you);
-  check(aSelf !== undefined && aSelf.name === "check-a", "A の snapshot に A 自身がいる", aSnapshot);
+  check(
+    aSelf !== undefined && aSnapshot.you === aId && aSelf.name === "テスト A",
+    "A の snapshot に、Cookie の ID と名前で A 自身がいる",
+    aSnapshot,
+  );
 
-  const b = await Peer.connect("check-b", bId);
+  const b = await Peer.connect("テスト B", bId);
   const bSnapshot = await b.next("snapshot");
   const bSelf = find(bSnapshot.members, bSnapshot.you);
-  check(bSelf?.name === "check-b", "B の snapshot に B 自身がいる", bSnapshot);
+  check(bSelf?.name === "テスト B", "B の snapshot に B 自身がいる", bSnapshot);
   check(
     isDeepStrictEqual(find(bSnapshot.members, aSnapshot.you)?.motion, aSelf.motion),
     "B の snapshot に、A が同じ motion でいる",
@@ -283,7 +264,7 @@ async function main(): Promise<void> {
   const bLeft = await a.next("left");
   check(bLeft.memberId === bSnapshot.you, "B が閉じると、A に B の left が届く", { bLeft, code: bClose.code });
 
-  const b2 = await Peer.connect("check-b", bId);
+  const b2 = await Peer.connect("テスト B", bId);
   const b2Snapshot = await b2.next("snapshot");
   check(
     isDeepStrictEqual(find(b2Snapshot.members, aSnapshot.you)?.motion, lastMotion),
@@ -312,7 +293,7 @@ async function main(): Promise<void> {
   });
 
   // 画面を消して戻ったときと同じく、閉じた A が同じ ID でつなぎ直す。
-  const a2 = await Peer.connect("check-a", aId);
+  const a2 = await Peer.connect("テスト A", aId);
   const a2Snapshot = await a2.next("snapshot");
   check(a2Snapshot.you === aSnapshot.you, "同じ ID でつなぎ直した A の you は、前と同じ ID", {
     before: aSnapshot.you,
@@ -331,7 +312,7 @@ async function main(): Promise<void> {
   );
 
   // 古い socket が開いたまま、同じ ID でもう 1 つつなぐ（スマホが眠って、サーバーが切れたことにまだ気づいていないとき）。
-  const a3 = await Peer.connect("check-a", aId);
+  const a3 = await Peer.connect("テスト A", aId);
   const a3Snapshot = await a3.next("snapshot");
   const a2Close = await Promise.race([a2.closed, sleep(REPLACED_CLOSE_TIMEOUT_MS).then(() => undefined)]);
   check(
@@ -354,19 +335,11 @@ async function main(): Promise<void> {
     !b2.has((message) => message.t === "left" && message.memberId === aSnapshot.you),
     "古い socket が閉じても、B に A の left は届かない",
   );
-  check(b2.copiesOf("check-a") === 1, "B の画面に、A の丸は 1 つだけ出ている", b2.copiesOf("check-a"));
+  check(b2.copiesOf("テスト A") === 1, "B の画面に、A の丸は 1 つだけ出ている", b2.copiesOf("テスト A"));
 
   await a3.close();
   const a3Left = await b2.next("left");
   check(a3Left.memberId === aSnapshot.you, "置き換えた A が閉じると、B に A の left が届く", a3Left);
-
-  for (const [label, query] of [
-    ["ID のない", "name=check-x"],
-    ["ID が UUID でない", "id=not-a-uuid&name=check-x"],
-  ] as const) {
-    const status = await handshakeStatus(query);
-    check(status === 400, `${label}接続は 400 で断る`, status);
-  }
   await b2.close();
 }
 

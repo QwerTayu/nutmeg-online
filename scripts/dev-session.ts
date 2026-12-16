@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // ログインの Cookie の名前（server/src/session.ts の SESSION_COOKIE と同じ）。
@@ -6,6 +6,12 @@ export const SESSION_COOKIE = "session";
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export type FakeMember = { readonly memberId: string; readonly login: string; readonly name: string };
+
+// 走らせるたびに新しくする仮のメンバーの ID。町の Durable Object は ID ごとに最後のマスを覚えているので、
+// 同じ ID だと前に走らせたときのマスから始まる。今の GitHub の ID よりずっと大きい数にして、本物の人と重ならないようにする。
+export function freshMemberId(): string {
+  return String(randomInt(10 ** 12, 10 ** 13));
+}
 
 // server/.dev.vars の値を読む。確かめるスクリプトは、読んだ値を表に出さない。
 export function devVar(name: string): string {
