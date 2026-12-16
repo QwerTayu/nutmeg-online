@@ -1,9 +1,9 @@
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
-import { savedMemberId } from "./member-id";
 import { TownScene } from "./town-scene";
 
-const NAME_KEY = "nutmeg-online:name";
+// 段階 0 の画面が保存していた、ブラウザで作った仮の ID と、打った名前。ログインに替えたので、開いたときに消す。
+const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
 
 const STATUS_TEXT: Record<ConnectionStatus, string> = {
   connecting: "つないでいます",
@@ -12,18 +12,14 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
   replaced: "ほかの画面で開いています",
 };
 
-const form = document.getElementById("join");
-const input = document.getElementById("name");
+const login = document.getElementById("login");
 const status = document.getElementById("status");
-const rename = document.getElementById("rename");
-if (!(form instanceof HTMLFormElement) || !(input instanceof HTMLInputElement) || status === null || rename === null) {
-  throw new Error("index.html に #join・#name・#status・#rename がない");
-}
+const logout = document.getElementById("logout");
+if (login === null || status === null || logout === null) throw new Error("index.html に #login・#status・#logout がない");
 
-const enter = (name: string): void => {
-  form.hidden = true;
-  rename.hidden = false;
-  const town = new TownConnection({ id: savedMemberId(localStorage), name }, (next) => {
+const enter = (): void => {
+  logout.hidden = false;
+  const town = new TownConnection((next) => {
     status.textContent = STATUS_TEXT[next];
     status.dataset.status = next;
   });
@@ -37,20 +33,16 @@ const enter = (name: string): void => {
   });
 };
 
-form.addEventListener("submit", (event) => {
-  event.preventDefault();
-  const name = input.value.trim();
-  if (name === "") return;
-  localStorage.setItem(NAME_KEY, name);
-  enter(name);
-});
-
-rename.addEventListener("click", () => {
-  localStorage.removeItem(NAME_KEY);
+logout.addEventListener("click", async () => {
+  await fetch("/auth/logout", { method: "POST" });
   location.reload();
 });
 
-// 画面を消して戻ると、ページが読み直されることがある（開発中の Vite、iOS が裏のページを捨てるとき）。名前があれば、そのまま入る。
-const savedName = localStorage.getItem(NAME_KEY);
-if (savedName) enter(savedName);
-else form.hidden = false;
+for (const key of OLD_KEYS) localStorage.removeItem(key);
+
+// 画面を消して戻ると、ページが読み直されることがある（開発中の Vite、iOS が裏のページを捨てるとき）。
+// ログインの Cookie が残っていれば、そのまま町に入る。
+const me = await fetch("/auth/me").catch(() => null);
+if (me?.ok) enter();
+else if (me?.status === 401) login.hidden = false;
+else status.textContent = "サーバーにつながりません。読み直してください";

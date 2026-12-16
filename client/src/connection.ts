@@ -13,13 +13,9 @@ export class TownConnection {
   private retryMs = FIRST_RETRY_MS;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private replaced = false;
-  private readonly id: string;
-  private readonly name: string;
   private readonly onStatus: (status: ConnectionStatus) => void;
 
-  constructor({ id, name }: { id: string; name: string }, onStatus: (status: ConnectionStatus) => void) {
-    this.id = id;
-    this.name = name;
+  constructor(onStatus: (status: ConnectionStatus) => void) {
     this.onStatus = onStatus;
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && this.socket === null && !this.replaced) this.connect();
@@ -38,7 +34,8 @@ export class TownConnection {
   private connect(): void {
     clearTimeout(this.retryTimer);
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${scheme}://${location.host}/ws?id=${this.id}&name=${encodeURIComponent(this.name)}`);
+    // ブラウザは、同じオリジンのログインの Cookie を付けて握手する。サーバーは、その Cookie から本人を読む。
+    const socket = new WebSocket(`${scheme}://${location.host}/ws`);
     this.socket = socket;
     this.onStatus("connecting");
     socket.addEventListener("open", () => {

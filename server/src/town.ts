@@ -7,14 +7,13 @@ import {
   TOWN_MAP,
   type Tile,
   parseClientMessage,
-  parseMemberId,
   rerouteMove,
   standingAt,
 } from "@nutmeg/shared";
 import { arrivalTile } from "./arrival";
 import type { Env } from "./env";
+import { sessionOf } from "./session";
 
-const MAX_NAME_LENGTH = 20;
 const CLOSE_NO_STATUS = 1005;
 const CLOSE_ABNORMAL = 1006;
 
@@ -22,6 +21,7 @@ export class Town extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     // メンバーごとに、最後に受け付けた道の行き先のマス。つなぎ直したときに、そこに立たせる。
+    // 段階 0 の、ブラウザで作った ID（UUID）の行は、もう読まれずに残っている。
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS last_tile (member_id TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL)",
     );
@@ -31,17 +31,15 @@ export class Town extends DurableObject<Env> {
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected a WebSocket upgrade", { status: 426 });
     }
-    // PoC の仮の本人: ブラウザが作って保つ ID と、打った名前。段階 1 で GitHub のログインに置き換える。
-    const params = new URL(request.url).searchParams;
-    const memberId = parseMemberId(params.get("id"));
-    if (memberId === null) return new Response("id must be a UUID", { status: 400 });
-    const name = parseDisplayName(params.get("name"));
-    if (name === null) return new Response("name is required", { status: 400 });
+    // 本人の ID と名前は、Worker が取り次いだリクエストの、署名したログインの Cookie から読む。
+    const now = Date.now();
+    const session = await sessionOf(request, this.env.SESSION_SECRET, now);
+    if (session === null) return new Response("login required", { status: 401 });
+    const { memberId, name } = session;
 
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
 
-    const now = Date.now();
     // 保存したマスが今の地図で歩けなければ、出発点の近くに立たせ、そのマスで書き直す。
     const tile = arrivalTile(TOWN_MAP, this.storedTile(memberId));
     this.storeTile(memberId, tile);
@@ -125,10 +123,4 @@ export class Town extends DurableObject<Env> {
     const data = JSON.stringify(message);
     for (const ws of this.openSockets()) if (ws !== except) ws.send(data);
   }
-}
-
-function parseDisplayName(raw: string | null): string | null {
-  const name = raw?.trim();
-  if (!name || [...name].length > MAX_NAME_LENGTH) return null;
-  return name;
 }

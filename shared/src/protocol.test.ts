@@ -1,27 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MAX_SAY_LENGTH, githubMemberId, parseClientMessage, parseMemberId } from "./protocol";
-
-describe("parseMemberId", () => {
-  test("reads a UUID", () => {
-    expect(parseMemberId("0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1d")).toBe("0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1d");
-  });
-
-  test("reads an upper-case UUID as the same id", () => {
-    expect(parseMemberId("0B7F5C2E-3D4A-4F1B-9C8D-6E5F4A3B2C1D")).toBe("0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1d");
-  });
-
-  test.each([
-    ["no id", null],
-    ["an empty id", ""],
-    ["a word", "not-a-uuid"],
-    ["a UUID without dashes", "0b7f5c2e3d4a4f1b9c8d6e5f4a3b2c1d"],
-    ["a UUID in braces", "{0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1d}"],
-    ["a UUID with a trailing character", "0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1dx"],
-    ["a UUID with a non-hex digit", "0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1g"],
-  ])("rejects %s", (_, raw) => {
-    expect(parseMemberId(raw)).toBeNull();
-  });
-});
+import { MAX_SAY_LENGTH, githubMemberId, parseClientMessage } from "./protocol";
 
 describe("githubMemberId", () => {
   test("writes a GitHub account id in decimal", () => {

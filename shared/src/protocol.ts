@@ -24,18 +24,12 @@ export type ServerMessage =
 
 export const MAX_SAY_LENGTH = 100;
 const STAMP_ID = /^[a-z0-9-]{1,32}$/;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。画面はこれで閉じられたら、つなぎ直さない。
 export const CLOSE_REPLACED = 4000;
 
-// MemberId を作るのはここだけ。段階 1 の GitHub のログインまでは、ブラウザが作って保つ UUID を本人の ID にする。
-export function parseMemberId(raw: string | null): MemberId | null {
-  return raw !== null && UUID.test(raw) ? (raw.toLowerCase() as MemberId) : null;
-}
-
 // MemberId は、GitHub のアカウントの数字の ID を 10 進で書いた文字列。webhook の活動の githubUserId と同じ人を指す。
-// 呼ぶのは、ログインの Cookie を読むところと、GitHub の /user の応答を読むところだけ（server/src の session.ts と github.ts）。
+// MemberId を作るのはここだけで、呼ぶのは、ログインの Cookie を読むところと、GitHub の /user の応答を読むところだけ（server/src の session.ts と github.ts）。
 export function githubMemberId(id: unknown): MemberId | null {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? (String(id) as MemberId) : null;
 }

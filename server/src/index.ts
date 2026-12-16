@@ -2,6 +2,7 @@ import { parseGithubWebhook } from "@nutmeg/shared";
 import { callback, login, logout, me } from "./auth";
 import type { Env } from "./env";
 import type { GithubUser } from "./github";
+import { sessionOf } from "./session";
 import { verifyGithubSignature } from "./signature";
 
 export { Town } from "./town";
@@ -9,7 +10,7 @@ export { Town } from "./town";
 type Route = (request: Request, env: Env) => Promise<Response> | Response;
 
 const ROUTES: Record<string, Route> = {
-  "GET /ws": (request, env) => env.TOWN.getByName("town").fetch(request),
+  "GET /ws": enterTown,
   "POST /webhooks/github": receiveGithubWebhook,
   "GET /auth/login": login,
   "GET /auth/callback": (request, env) =>
@@ -28,6 +29,13 @@ export default {
     return route ? route(request, env) : new Response("not found", { status: 404 });
   },
 } satisfies ExportedHandler<Env>;
+
+// 町に入る。ログインの Cookie がなければ、町の Durable Object を起こさずに 401 で断る。
+async function enterTown(request: Request, env: Env): Promise<Response> {
+  const session = await sessionOf(request, env.SESSION_SECRET, Date.now());
+  if (session === null) return new Response("login required", { status: 401 });
+  return env.TOWN.getByName("town").fetch(request);
+}
 
 async function receiveGithubWebhook(request: Request, env: Env): Promise<Response> {
   const body = new Uint8Array(await request.arrayBuffer());

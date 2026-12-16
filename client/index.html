@@ -17,21 +17,21 @@
         width: 100%;
         height: 100%;
       }
-      #join {
+      #login {
         position: fixed;
-        inset: 0;
-        display: flex;
-        gap: 8px;
-        align-items: center;
-        justify-content: center;
-      }
-      #join[hidden] {
-        display: none;
-      }
-      #join input,
-      #join button {
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
         font-size: 16px;
-        padding: 8px 12px;
+        padding: 12px 20px;
+        border-radius: 6px;
+        background: #fff;
+        color: #1d2230;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      #login[hidden] {
+        display: none;
       }
       #status {
         position: fixed;
@@ -43,7 +43,7 @@
       #status[data-status="closed"] {
         color: #ff8a80;
       }
-      #rename {
+      #logout {
         position: fixed;
         top: 4px;
         right: 4px;
@@ -54,12 +54,9 @@
   </head>
   <body>
     <div id="game"></div>
-    <form id="join" hidden>
-      <input id="name" maxlength="20" placeholder="名前" autocomplete="nickname" required />
-      <button>入る</button>
-    </form>
+    <a id="login" href="/auth/login" hidden>GitHub でログイン</a>
     <div id="status"></div>
-    <button id="rename" type="button" hidden>名前を変える</button>
+    <button id="logout" type="button" hidden>ログアウト</button>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
