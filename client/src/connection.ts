@@ -1,6 +1,6 @@
-import type { ClientMessage, MemberId, Presence, ServerMessage } from "@nutmeg/shared";
+import { CLOSE_REPLACED, type ClientMessage, type MemberId, type Presence, type ServerMessage } from "@nutmeg/shared";
 
-export type ConnectionStatus = "connecting" | "open" | "closed";
+export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced";
 
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
@@ -12,14 +12,17 @@ export class TownConnection {
   private socket: WebSocket | null = null;
   private retryMs = FIRST_RETRY_MS;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private replaced = false;
+  private readonly id: string;
   private readonly name: string;
   private readonly onStatus: (status: ConnectionStatus) => void;
 
-  constructor(name: string, onStatus: (status: ConnectionStatus) => void) {
+  constructor({ id, name }: { id: string; name: string }, onStatus: (status: ConnectionStatus) => void) {
+    this.id = id;
     this.name = name;
     this.onStatus = onStatus;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.socket === null) this.connect();
+      if (document.visibilityState === "visible" && this.socket === null && !this.replaced) this.connect();
     });
     this.connect();
   }
@@ -35,7 +38,7 @@ export class TownConnection {
   private connect(): void {
     clearTimeout(this.retryTimer);
     const scheme = location.protocol === "https:" ? "wss" : "ws";
-    const socket = new WebSocket(`${scheme}://${location.host}/ws?name=${encodeURIComponent(this.name)}`);
+    const socket = new WebSocket(`${scheme}://${location.host}/ws?id=${this.id}&name=${encodeURIComponent(this.name)}`);
     this.socket = socket;
     this.onStatus("connecting");
     socket.addEventListener("open", () => {
@@ -43,9 +46,15 @@ export class TownConnection {
       this.onStatus("open");
     });
     socket.addEventListener("message", (event) => this.receive(JSON.parse(String(event.data))));
-    socket.addEventListener("close", () => {
+    socket.addEventListener("close", (event) => {
       if (this.socket !== socket) return;
       this.socket = null;
+      // 同じ ID でほかの画面がつないだ。つなぎ直すと画面どうしで取り合うので、読み直すまでつながない。
+      if (event.code === CLOSE_REPLACED) {
+        this.replaced = true;
+        this.onStatus("replaced");
+        return;
+      }
       this.onStatus("closed");
       if (document.visibilityState === "visible") this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);

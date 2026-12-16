@@ -1,6 +1,7 @@
 import { TOWN_BOUNDS } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
+import { savedMemberId } from "./member-id";
 import { TILE_PX, TownScene } from "./town-scene";
 
 const NAME_KEY = "nutmeg-online:name";
@@ -9,6 +10,7 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
   connecting: "つないでいます",
   open: "つながっています",
   closed: "切れました。つなぎ直します",
+  replaced: "ほかの画面で開いています",
 };
 
 const form = document.getElementById("join");
@@ -22,7 +24,7 @@ if (!(form instanceof HTMLFormElement) || !(input instanceof HTMLInputElement) |
 const enter = (name: string): void => {
   form.hidden = true;
   rename.hidden = false;
-  const town = new TownConnection(name, (next) => {
+  const town = new TownConnection({ id: savedMemberId(localStorage), name }, (next) => {
     status.textContent = STATUS_TEXT[next];
     status.dataset.status = next;
   });
