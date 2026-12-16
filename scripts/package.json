@@ -6,6 +6,7 @@
     "check:sync": "node check-sync.ts",
     "check:webhook": "node check-webhook.ts",
     "check:rejoin": "node check-rejoin.ts",
+    "check:auth": "node check-auth.ts",
     "typecheck": "tsc -p .",
     "map:town": "node make-town-map.ts",
     "note:snapshot": "node note-snapshot.ts"
