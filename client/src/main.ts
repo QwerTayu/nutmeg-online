@@ -1,8 +1,7 @@
-import { TOWN_MAP } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { savedMemberId } from "./member-id";
-import { TILE_PX, TownScene } from "./town-scene";
+import { TownScene } from "./town-scene";
 
 const NAME_KEY = "nutmeg-online:name";
 
@@ -31,10 +30,9 @@ const enter = (name: string): void => {
   new Phaser.Game({
     type: Phaser.AUTO,
     parent: "game",
-    width: TOWN_MAP.width * TILE_PX,
-    height: TOWN_MAP.height * TILE_PX,
-    backgroundColor: "#2b3245",
-    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    backgroundColor: "#1d2230",
+    // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
+    scale: { mode: Phaser.Scale.RESIZE },
     scene: new TownScene(town),
   });
 };

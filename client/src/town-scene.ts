@@ -1,9 +1,13 @@
-import { type MemberId, type Presence, TOWN_MAP, type Tile, positionAt, tileAhead } from "@nutmeg/shared";
+import { type MemberId, type Point, type Presence, TOWN_MAP, type Tile, positionAt, tileAhead } from "@nutmeg/shared";
 import Phaser from "phaser";
+import townJson from "../../assets/maps/town.json";
+import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
-import { lPath } from "./path";
+import { findPath } from "./path";
 
-export const TILE_PX = 32;
+const TILE_PX = 32;
+// 1 マスを画面に描く大きさ（CSS px）。縦持ちのスマホ（幅 390 px）で約 9 マスが並び、指でタップしやすい。
+const TILE_CSS_PX = 44;
 
 type Avatar = { readonly body: Phaser.GameObjects.Arc; readonly label: Phaser.GameObjects.Text };
 
@@ -16,14 +20,42 @@ export class TownScene extends Phaser.Scene {
     this.town = town;
   }
 
+  preload(): void {
+    this.load.image("tiles", tilesUrl);
+    this.load.tilemapTiledJSON("town", townJson);
+  }
+
   create(): void {
-    const grid = this.add.graphics({ lineStyle: { width: 1, color: 0x3a4258 } });
-    for (let x = 0; x <= TOWN_MAP.width; x++) grid.lineBetween(x * TILE_PX, 0, x * TILE_PX, TOWN_MAP.height * TILE_PX);
-    for (let y = 0; y <= TOWN_MAP.height; y++) grid.lineBetween(0, y * TILE_PX, TOWN_MAP.width * TILE_PX, y * TILE_PX);
+    // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
+    this.textures.get("tiles").setFilter(Phaser.Textures.FilterMode.NEAREST);
+    const tilemap = this.make.tilemap({ key: "town" });
+    const tileset = tilemap.addTilesetImage("placeholder", "tiles");
+    if (tileset === null) throw new Error("町の地図に、タイルセット placeholder がない");
+    tilemap.createLayer("ground", tileset);
+
+    for (const region of TOWN_MAP.regions) {
+      this.add
+        .text((region.x + region.width / 2) * TILE_PX, (region.y + region.height / 2) * TILE_PX, region.name, {
+          fontFamily: "sans-serif",
+          fontSize: "16px",
+          color: "#ffffff",
+          resolution: 2,
+        })
+        .setOrigin(0.5)
+        .setAlpha(0.5);
+    }
+
+    this.cameras.main
+      .setBounds(0, 0, TOWN_MAP.width * TILE_PX, TOWN_MAP.height * TILE_PX)
+      .setZoom(TILE_CSS_PX / TILE_PX);
 
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-      this.walkTo({ x: Math.floor(pointer.worldX / TILE_PX), y: Math.floor(pointer.worldY / TILE_PX) });
+      const { x, y } = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      this.walkTo({ x: Math.floor(x / TILE_PX), y: Math.floor(y / TILE_PX) });
     });
+
+    // 確かめるスクリプト（scripts/check-rejoin.ts）が、マスを画面のどこでタップすればよいかを読む。開発中だけ置く。
+    if (import.meta.env.DEV) Object.assign(window, { tileOnScreen: (tile: Tile) => this.tileOnScreen(tile) });
   }
 
   override update(): void {
@@ -45,7 +77,10 @@ export class TownScene extends Phaser.Scene {
   private addAvatar(presence: Presence): Avatar {
     const isYou = presence.memberId === this.town.you;
     const body = this.add.circle(0, 0, TILE_PX * 0.38, colorOf(presence.memberId));
-    if (isYou) body.setStrokeStyle(3, 0xffffff);
+    if (isYou) {
+      body.setStrokeStyle(3, 0xffffff);
+      this.cameras.main.startFollow(body, true);
+    }
     const label = this.add
       .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: 2 })
       .setOrigin(0.5, 1)
@@ -56,10 +91,23 @@ export class TownScene extends Phaser.Scene {
   }
 
   private walkTo(target: Tile): void {
-    if (target.x < 0 || target.y < 0 || target.x >= TOWN_MAP.width || target.y >= TOWN_MAP.height) return;
     const me = this.town.you === null ? undefined : this.town.members.get(this.town.you);
     if (me === undefined) return;
-    this.town.send({ t: "move", path: lPath(tileAhead(me.motion, this.town.serverNow()), target) });
+    // 壁の上や、行けないマスをタップしたときは、歩かない。
+    const path = findPath(TOWN_MAP, tileAhead(me.motion, this.town.serverNow()), target);
+    if (path !== null) this.town.send({ t: "move", path });
+  }
+
+  // マスの真ん中が、ページのどこ（CSS px）に描かれているか。カメラは画面の真ん中を中心に拡大する。
+  private tileOnScreen(tile: Tile): Point {
+    const camera = this.cameras.main;
+    const canvas = this.game.canvas.getBoundingClientRect();
+    const cssPerPx = canvas.width / this.scale.width;
+    const onCamera = (world: number, scroll: number, size: number) => size / 2 + (world - scroll - size / 2) * camera.zoom;
+    return {
+      x: canvas.left + onCamera((tile.x + 0.5) * TILE_PX, camera.scrollX, camera.width) * cssPerPx,
+      y: canvas.top + onCamera((tile.y + 0.5) * TILE_PX, camera.scrollY, camera.height) * cssPerPx,
+    };
   }
 }
 

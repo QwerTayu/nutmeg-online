@@ -9,10 +9,16 @@ import { parseTownMap } from "../shared/src/town-map.ts";
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 const TIMEOUT_MS = 5000;
 const TAP_TRIES = 5;
+// 縦持ちのスマホで、指でタップしやすいマスの大きさ。
+const MIN_TILE_CSS_PX = 40;
+// 画面の上の端には、つながり具合と「名前を変える」が重なる。ここのマスはタップしない。
+const TOP_BAR_CSS_PX = 40;
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 type Point = { x: number; y: number };
+// ページ（CSS px）の上での、町のマスの大きさと位置。
+type View = { tilePx: number; width: number; height: number; at: (tile: Tile) => Point };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -145,15 +151,35 @@ class Page {
     await this.press(center);
   }
 
-  // 町のマスをタップし、自分の丸が歩き出したら、その moved を返す。町の画面が立ち上がる前のタップは効かないので、何回か打つ。
-  async walkTo(tile: Tile, you: string): Promise<MessageOf<"moved"> | undefined> {
+  // standing のマスが画面に映り、カメラが止まるまで待ち、マスがページのどこに描かれるかを返す。
+  // 画面は開発中だけ、マスの真ん中の位置を返す tileOnScreen を window に置く（client/src/town-scene.ts）。
+  async view(standing: Tile): Promise<View | undefined> {
+    const read = () => {
+      const tiles = [standing, { x: standing.x + 1, y: standing.y + 1 }];
+      return this.evaluate<Point[] | null>(`window.tileOnScreen ? ${JSON.stringify(tiles)}.map(window.tileOnScreen) : null`);
+    };
+    const deadline = Date.now() + TIMEOUT_MS;
+    let last = await read();
+    while (Date.now() < deadline) {
+      await sleep(100);
+      const now = await read();
+      const [here, next] = now ?? [];
+      const size = await this.evaluate<{ width: number; height: number }>("({ width: innerWidth, height: innerHeight })");
+      const shown = here !== undefined && here.x > 0 && here.y > 0 && here.x < size.width && here.y < size.height;
+      if (shown && next !== undefined && isDeepStrictEqual(now, last)) {
+        const tilePx = next.x - here.x;
+        const at = (tile: Tile) => ({ x: here.x + (tile.x - standing.x) * tilePx, y: here.y + (tile.y - standing.y) * tilePx });
+        return { tilePx, ...size, at };
+      }
+      last = now;
+    }
+    return undefined;
+  }
+
+  // 町のマスをタップし、自分の丸が歩き出したら、その moved を返す。タップが届かなかったときのために、何回か打つ。
+  async walkTo(tile: Tile, you: string, view: View): Promise<MessageOf<"moved"> | undefined> {
     for (let i = 0; i < TAP_TRIES; i++) {
-      const center = await this.evaluate<Point | null>(
-        `(() => { const r = document.querySelector("#game canvas")?.getBoundingClientRect();` +
-          ` return r && r.width > 0 ? { x: r.x + ${(tile.x + 0.5) / TOWN.width} * r.width,` +
-          ` y: r.y + ${(tile.y + 0.5) / TOWN.height} * r.height } : null; })()`,
-      );
-      if (center !== null) await this.press(center);
+      await this.press(view.at(tile));
       const moved = await this.next("moved", 1000);
       if (moved?.memberId === you) return moved;
     }
@@ -175,6 +201,37 @@ class Page {
 
 function you(snapshot: MessageOf<"snapshot"> | undefined): Presence | undefined {
   return snapshot?.members.find((member) => member.memberId === snapshot.you);
+}
+
+function manhattan(a: Tile, b: Tile): number {
+  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+}
+
+function line(from: Tile, to: Tile): Tile[] {
+  const n = manhattan(from, to);
+  return Array.from({ length: n + 1 }, (_, i) => ({
+    x: from.x + Math.sign(to.x - from.x) * i,
+    y: from.y + Math.sign(to.y - from.y) * i,
+  }));
+}
+
+// 画面に映っている部屋のマスのうち、まっすぐ行く 2 つの道（横に行ってから縦、縦に行ってから横）が、
+// どちらも壁にぶつかるもの。いちばん遠いマスを返す。
+function farRoomTile(from: Tile, view: View): Tile | undefined {
+  const margin = view.tilePx / 2;
+  const onScreen = (tile: Tile) => {
+    const { x, y } = view.at(tile);
+    return x > margin && x < view.width - margin && y > TOP_BAR_CSS_PX + margin && y < view.height - margin;
+  };
+  const blocked = (corner: Tile, to: Tile) => [...line(from, corner), ...line(corner, to)].some((tile) => !TOWN.walkable(tile));
+  const candidates = TOWN.regions
+    .filter((region) => region.kind === "room")
+    .flatMap((room) =>
+      Array.from({ length: room.width * room.height }, (_, i) => ({ x: room.x + (i % room.width), y: room.y + Math.floor(i / room.width) })),
+    )
+    .filter((to) => TOWN.walkable(to) && onScreen(to))
+    .filter((to) => blocked({ x: to.x, y: from.y }, to) && blocked({ x: from.x, y: to.y }, to));
+  return candidates.sort((a, b) => manhattan(from, b) - manhattan(from, a))[0];
 }
 
 function walkDuration(motion: Motion): number {
@@ -205,7 +262,14 @@ async function run(port: number): Promise<void> {
     { x: from.x, y: from.y - 3 },
   ].find(TOWN.walkable);
   check(target !== undefined, "入ったマスから 3 マス先に、歩けるマスがある", from);
-  const walked = await page.walkTo(target, first.you);
+  const firstView = await page.view(from);
+  check(firstView !== undefined, "町の画面が、カメラを自分の丸に合わせて映す");
+  check(
+    firstView.width === 390 && firstView.tilePx >= MIN_TILE_CSS_PX,
+    `幅 390 px の縦持ちの画面で、1 マスが ${MIN_TILE_CSS_PX} CSS px 以上の大きさに出る`,
+    { width: firstView.width, height: firstView.height, tilePx: firstView.tilePx },
+  );
+  const walked = await page.walkTo(target, first.you, firstView);
   check(
     walked !== undefined && isDeepStrictEqual(walked.motion.path.at(-1), target),
     "マスをタップすると、自分の丸がそこまで歩く",
@@ -231,6 +295,24 @@ async function run(port: number): Promise<void> {
     "読み直しても、自分の丸は読み直す前に止まったマスにいる",
     { target, after: you(second)?.motion },
   );
+
+  const view = await page.view(target);
+  check(view !== undefined, "読み直したあとも、カメラが自分の丸に合う");
+  const far = farRoomTile(target, view);
+  check(far !== undefined, "画面に、まっすぐ行くと壁にぶつかる部屋のマスが映っている", { target });
+  const around = await page.walkTo(far, first.you, view);
+  const path = around?.motion.path;
+  check(
+    around !== undefined &&
+      path !== undefined &&
+      isDeepStrictEqual(path[0], target) &&
+      isDeepStrictEqual(path.at(-1), far) &&
+      path.every(TOWN.walkable) &&
+      path.slice(1).every((tile, i) => manhattan(tile, path[i] ?? tile) === 1),
+    "遠くの部屋のマスをタップすると、壁を通らずに回り込んでそこまで歩く",
+    { from: target, far, straight: manhattan(target, far), steps: path && path.length - 1, path },
+  );
+  await sleep(walkDuration(around.motion) + 200);
 
   await page.loading(() => page.click("#rename"));
   check(await page.evaluate<boolean>(FORM_SHOWN), "「名前を変える」を押すと、名前の画面が出る");
