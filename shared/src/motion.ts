@@ -14,7 +14,9 @@ export type Bounds = { readonly width: number; readonly height: number };
 
 export const TOWN_BOUNDS: Bounds = { width: 20, height: 14 };
 export const WALK_SPEED = 4;
-export const MAX_PATH_TILES = 64;
+// 40×30 の町では、いちばん遠い 2 マスの間の道が 65 マスになる（shared/src/town-map.test.ts で数える）。
+// Tiled で壁を足して道が延びても収まるように、倍の余裕を見る。道が 128 マスでも、socket の attachment は約 2 KB。
+export const MAX_PATH_TILES = 128;
 
 export function standingAt(tile: Tile, now: number): Motion {
   return { path: [tile], startedAt: now, speed: WALK_SPEED };
