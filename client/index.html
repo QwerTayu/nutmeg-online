@@ -43,15 +43,23 @@
       #status[data-status="closed"] {
         color: #ff8a80;
       }
+      #rename {
+        position: fixed;
+        top: 4px;
+        right: 4px;
+        font-size: 12px;
+        padding: 4px 8px;
+      }
     </style>
   </head>
   <body>
     <div id="game"></div>
-    <form id="join">
+    <form id="join" hidden>
       <input id="name" maxlength="20" placeholder="名前" autocomplete="nickname" required />
       <button>入る</button>
     </form>
     <div id="status"></div>
+    <button id="rename" type="button" hidden>名前を変える</button>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
