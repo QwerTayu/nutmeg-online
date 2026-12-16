@@ -4,10 +4,9 @@ import {
   type Presence,
   type ServerMessage,
   TOWN_BOUNDS,
-  WALK_SPEED,
   parseClientMessage,
+  rerouteMove,
   standingAt,
-  validateMove,
 } from "@nutmeg/shared";
 import type { Env } from "./env";
 
@@ -47,11 +46,10 @@ export class Town extends DurableObject<Env> {
     switch (message.t) {
       case "move": {
         const me: Presence = ws.deserializeAttachment();
-        const now = Date.now();
-        if (!validateMove({ current: me.motion, path: message.path, now, bounds: TOWN_BOUNDS }).ok) return;
-        const motion = { path: message.path, startedAt: now, speed: WALK_SPEED };
-        ws.serializeAttachment({ ...me, motion } satisfies Presence);
-        this.broadcast({ t: "moved", memberId: me.memberId, motion });
+        const rerouted = rerouteMove({ current: me.motion, path: message.path, now: Date.now(), bounds: TOWN_BOUNDS });
+        if (!rerouted.ok) return;
+        ws.serializeAttachment({ ...me, motion: rerouted.motion } satisfies Presence);
+        this.broadcast({ t: "moved", memberId: me.memberId, motion: rerouted.motion });
         return;
       }
       case "say":

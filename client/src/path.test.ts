@@ -1,4 +1,4 @@
-import { TOWN_BOUNDS, standingAt, validateMove } from "@nutmeg/shared";
+import { TOWN_BOUNDS, rerouteMove, standingAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
 import { lPath } from "./path";
 
@@ -31,6 +31,6 @@ describe("lPath", () => {
     const to = { x: TOWN_BOUNDS.width - 1, y: TOWN_BOUNDS.height - 1 };
     const path = lPath(from, to);
     expect(path.at(-1)).toEqual(to);
-    expect(validateMove({ current: standingAt(from, 0), path, now: 0, bounds: TOWN_BOUNDS })).toEqual({ ok: true });
+    expect(rerouteMove({ current: standingAt(from, 0), path, now: 0, bounds: TOWN_BOUNDS }).ok).toBe(true);
   });
 });

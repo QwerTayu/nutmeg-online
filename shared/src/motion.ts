@@ -40,11 +40,13 @@ export function tileAhead(motion: Motion, now: number): Tile {
   return motion.path[Math.ceil(tilesTravelled(motion, now))] ?? motion.path[0];
 }
 
-export type MoveRejection = "too-long" | "out-of-bounds" | "not-adjacent" | "far-start";
+export type MoveRejection = "too-long" | "out-of-bounds" | "not-adjacent" | "off-path";
 
-export type MoveVerdict = { readonly ok: true } | { readonly ok: false; readonly reason: MoveRejection };
+export type Reroute = { readonly ok: true; readonly motion: Motion } | { readonly ok: false; readonly reason: MoveRejection };
 
-export function validateMove({
+// path[0] が今の道の上にあれば受ける。今いるところから今の道に沿って path[0] まで歩き、そのあと path をたどる。
+// 歩き始めた時刻を前にずらし、now の位置を今の位置と同じにする。
+export function rerouteMove({
   current,
   path,
   now,
@@ -54,7 +56,7 @@ export function validateMove({
   path: Path;
   now: number;
   bounds: Bounds;
-}): MoveVerdict {
+}): Reroute {
   if (path.length > MAX_PATH_TILES) return { ok: false, reason: "too-long" };
   if (!path.every((tile) => tile.x >= 0 && tile.y >= 0 && tile.x < bounds.width && tile.y < bounds.height)) {
     return { ok: false, reason: "out-of-bounds" };
@@ -66,10 +68,22 @@ export function validateMove({
       return { ok: false, reason: "not-adjacent" };
     }
   }
-  const here = positionAt(current, now);
-  const start = path[0];
-  if (Math.max(Math.abs(start.x - here.x), Math.abs(start.y - here.y)) > 1) {
-    return { ok: false, reason: "far-start" };
-  }
-  return { ok: true };
+
+  const travelled = tilesTravelled(current, now);
+  let join = -1;
+  current.path.forEach((tile, k) => {
+    const isStart = tile.x === path[0].x && tile.y === path[0].y;
+    if (isStart && (join < 0 || Math.abs(k - travelled) < Math.abs(join - travelled))) join = k;
+  });
+  if (join < 0) return { ok: false, reason: "off-path" };
+
+  // 戻るときは、今いる区間の先のマスから始める。どちらに向かっても、now の位置が始まりのマスと次のマスの間に来る。
+  const here = Math.floor(travelled);
+  const from = join <= here && travelled > here ? here + 1 : here;
+  const lead = from <= join ? current.path.slice(from, join) : current.path.slice(join + 1, from + 1).reverse();
+  const [start = path[0], ...rest] = [...lead, ...path];
+  const tiles: Path = [start, ...rest];
+  if (tiles.length > MAX_PATH_TILES) return { ok: false, reason: "too-long" };
+  const offset = Math.abs(travelled - from);
+  return { ok: true, motion: { path: tiles, startedAt: now - (offset / WALK_SPEED) * 1000, speed: WALK_SPEED } };
 }

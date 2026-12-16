@@ -1,5 +1,16 @@
 import { describe, expect, test } from "vitest";
-import { MAX_PATH_TILES, type Motion, type Path, positionAt, standingAt, tileAhead, validateMove } from "./motion";
+import {
+  MAX_PATH_TILES,
+  type Motion,
+  type Path,
+  type Point,
+  type Reroute,
+  WALK_SPEED,
+  positionAt,
+  rerouteMove,
+  standingAt,
+  tileAhead,
+} from "./motion";
 
 const walk: Motion = {
   path: [
@@ -50,44 +61,141 @@ describe("tileAhead", () => {
   });
 });
 
-describe("validateMove", () => {
+describe("rerouteMove", () => {
   const bounds = { width: 20, height: 14 };
-  const standing = standingAt({ x: 5, y: 5 }, 0);
-  const check = (path: Path, current: Motion = standing, now = 1000) =>
-    validateMove({ current, path, now, bounds });
+  const T0 = 1_797_000_000_000;
+  const after = (tiles: number) => (tiles / WALK_SPEED) * 1000;
+  const along: Motion = {
+    path: [
+      { x: 5, y: 5 },
+      { x: 6, y: 5 },
+      { x: 7, y: 5 },
+      { x: 8, y: 5 },
+      { x: 9, y: 5 },
+    ],
+    startedAt: T0,
+    speed: WALK_SPEED,
+  };
+  const standing = standingAt({ x: 5, y: 5 }, T0);
+  const reroute = (current: Motion, now: number, path: Path) => rerouteMove({ current, path, now, bounds });
+  const accepted = (result: Reroute): Motion => {
+    if (!result.ok) throw new Error(`rejected: ${result.reason}`);
+    return result.motion;
+  };
+  const expectAt = (motion: Motion, t: number, at: Point) => {
+    const { x, y } = positionAt(motion, t);
+    expect(x).toBeCloseTo(at.x, 5);
+    expect(y).toBeCloseTo(at.y, 5);
+  };
+  const backAndForth = (x: number, tiles: number): Path => [
+    { x, y: 5 },
+    ...Array.from({ length: tiles - 1 }, (_, i) => ({ x: x + ((i + 1) % 2), y: 5 })),
+  ];
 
-  test("accepts a 4-neighbour path from the current tile", () => {
-    expect(
-      check([
+  test("walks on to the tile ahead and turns there, without moving the avatar at the moment of the turn", () => {
+    const now = T0 + after(1.5);
+    const motion = accepted(
+      reroute(along, now, [
+        { x: 7, y: 5 },
+        { x: 7, y: 6 },
+        { x: 7, y: 7 },
+      ]),
+    );
+    expectAt(motion, now, { x: 6.5, y: 5 });
+    expectAt(motion, now + after(0.5), { x: 7, y: 5 });
+    expectAt(motion, now + after(1.5), { x: 7, y: 6 });
+    expectAt(motion, now + after(10), { x: 7, y: 7 });
+  });
+
+  test("walks back to the tile it has just passed and turns there, without moving the avatar at the moment of the turn", () => {
+    const now = T0 + after(2.25);
+    const motion = accepted(
+      reroute(along, now, [
+        { x: 7, y: 5 },
+        { x: 7, y: 4 },
+      ]),
+    );
+    expectAt(motion, now, { x: 7.25, y: 5 });
+    expectAt(motion, now + after(0.25), { x: 7, y: 5 });
+    expectAt(motion, now + after(10), { x: 7, y: 4 });
+  });
+
+  test("walks back along the path to an earlier tile", () => {
+    const now = T0 + after(2.25);
+    const motion = accepted(
+      reroute(along, now, [
+        { x: 5, y: 5 },
+        { x: 5, y: 6 },
+      ]),
+    );
+    expectAt(motion, now, { x: 7.25, y: 5 });
+    expectAt(motion, now + after(1.25), { x: 6, y: 5 });
+    expectAt(motion, now + after(2.25), { x: 5, y: 5 });
+    expectAt(motion, now + after(10), { x: 5, y: 6 });
+  });
+
+  test("joins the path where the start tile is nearest to the avatar", () => {
+    const loop: Motion = {
+      path: [
         { x: 5, y: 5 },
         { x: 6, y: 5 },
         { x: 6, y: 6 },
-      ]),
-    ).toEqual({ ok: true });
-  });
-
-  test("accepts a path that starts one tile away, including diagonally", () => {
-    expect(check([{ x: 6, y: 6 }])).toEqual({ ok: true });
-  });
-
-  test("measures the start against where a walking avatar is now", () => {
-    const walking: Motion = {
-      path: [
-        { x: 0, y: 0 },
-        { x: 1, y: 0 },
-        { x: 2, y: 0 },
-        { x: 3, y: 0 },
+        { x: 5, y: 6 },
+        { x: 5, y: 5 },
+        { x: 6, y: 5 },
       ],
-      startedAt: 0,
-      speed: 4,
+      startedAt: T0,
+      speed: WALK_SPEED,
     };
-    expect(check([{ x: 3, y: 0 }], walking, 625)).toEqual({ ok: true });
-    expect(check([{ x: 0, y: 0 }], walking, 625)).toEqual({ ok: false, reason: "far-start" });
+    const now = T0 + after(3.5);
+    const motion = accepted(
+      reroute(loop, now, [
+        { x: 5, y: 5 },
+        { x: 4, y: 5 },
+      ]),
+    );
+    expectAt(motion, now, { x: 5, y: 5.5 });
+    expectAt(motion, now + after(0.5), { x: 5, y: 5 });
+    expectAt(motion, now + after(1.5), { x: 4, y: 5 });
+  });
+
+  test("starts a standing avatar from the tile it stands on", () => {
+    const now = T0 + 10_000;
+    const motion = accepted(
+      reroute(standing, now, [
+        { x: 5, y: 5 },
+        { x: 6, y: 5 },
+      ]),
+    );
+    expectAt(motion, now, { x: 5, y: 5 });
+    expectAt(motion, now + after(1), { x: 6, y: 5 });
+  });
+
+  test("starts an avatar that finished its walk from the tile it stopped on", () => {
+    const now = T0 + after(10);
+    const motion = accepted(
+      reroute(along, now, [
+        { x: 9, y: 5 },
+        { x: 9, y: 6 },
+      ]),
+    );
+    expectAt(motion, now, { x: 9, y: 5 });
+    expectAt(motion, now + after(1), { x: 9, y: 6 });
+  });
+
+  test("rejects a path that does not start on the current path", () => {
+    expect(
+      reroute(along, T0 + after(1.5), [
+        { x: 7, y: 6 },
+        { x: 7, y: 7 },
+      ]),
+    ).toEqual({ ok: false, reason: "off-path" });
+    expect(reroute(standing, T0, [{ x: 6, y: 6 }])).toEqual({ ok: false, reason: "off-path" });
   });
 
   test("rejects a diagonal step", () => {
     expect(
-      check([
+      reroute(standing, T0, [
         { x: 5, y: 5 },
         { x: 6, y: 6 },
       ]),
@@ -96,51 +204,36 @@ describe("validateMove", () => {
 
   test("rejects a step that stays on the same tile", () => {
     expect(
-      check([
+      reroute(standing, T0, [
         { x: 5, y: 5 },
         { x: 5, y: 5 },
       ]),
     ).toEqual({ ok: false, reason: "not-adjacent" });
   });
 
-  test("rejects a start more than one tile from the avatar", () => {
-    expect(
-      check([
-        { x: 7, y: 5 },
-        { x: 8, y: 5 },
-      ]),
-    ).toEqual({ ok: false, reason: "far-start" });
+  test("rejects a path longer than the cap", () => {
+    expect(reroute(standing, T0, backAndForth(5, MAX_PATH_TILES)).ok).toBe(true);
+    expect(reroute(standing, T0, backAndForth(5, MAX_PATH_TILES + 1))).toEqual({ ok: false, reason: "too-long" });
   });
 
-  test("rejects a path longer than the cap", () => {
-    const backAndForth = (tiles: number): Path => [
-      { x: 5, y: 5 },
-      ...Array.from({ length: tiles - 1 }, (_, i) => ({ x: 5 + ((i + 1) % 2), y: 5 })),
-    ];
-    expect(check(backAndForth(MAX_PATH_TILES))).toEqual({ ok: true });
-    expect(check(backAndForth(MAX_PATH_TILES + 1))).toEqual({ ok: false, reason: "too-long" });
+  test("rejects a path that goes over the cap once joined to the current path", () => {
+    const now = T0 + after(0.5);
+    expect(reroute(along, now, backAndForth(7, MAX_PATH_TILES - 2)).ok).toBe(true);
+    expect(reroute(along, now, backAndForth(7, MAX_PATH_TILES - 1))).toEqual({ ok: false, reason: "too-long" });
   });
 
   test("rejects a path that leaves the town", () => {
-    const edge = standingAt({ x: 0, y: 0 }, 0);
     expect(
-      check(
-        [
-          { x: 0, y: 0 },
-          { x: -1, y: 0 },
-        ],
-        edge,
-      ),
+      reroute(standingAt({ x: 0, y: 0 }, T0), T0, [
+        { x: 0, y: 0 },
+        { x: -1, y: 0 },
+      ]),
     ).toEqual({ ok: false, reason: "out-of-bounds" });
-    const corner = standingAt({ x: 19, y: 13 }, 0);
     expect(
-      check(
-        [
-          { x: 19, y: 13 },
-          { x: 19, y: 14 },
-        ],
-        corner,
-      ),
+      reroute(standingAt({ x: 19, y: 13 }, T0), T0, [
+        { x: 19, y: 13 },
+        { x: 19, y: 14 },
+      ]),
     ).toEqual({ ok: false, reason: "out-of-bounds" });
   });
 });
