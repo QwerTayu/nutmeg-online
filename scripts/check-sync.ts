@@ -1,3 +1,5 @@
+import { randomBytes, randomUUID } from "node:crypto";
+import { request } from "node:http";
 import { isDeepStrictEqual } from "node:util";
 import type { ClientMessage, Motion, Path, Presence, ServerMessage, Tile } from "@nutmeg/shared";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
@@ -7,6 +9,8 @@ const TIMEOUT_MS = 3000;
 // 道の始まりを今の位置から 1 マス以内で確かめる作りでは、4 マス/秒で約 250 ms より遅れて届いた曲がり角が捨てられた。
 const TURN_LAG_MS = 300;
 const CONTINUITY_TILES = 0.05;
+// 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。
+const CLOSE_REPLACED = 4000;
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 
@@ -14,17 +18,22 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 class Peer {
   private readonly inbox: ServerMessage[] = [];
+  // 画面（client/src/connection.ts）と同じく、memberId ごとに今いる人を持つ。
+  private readonly view = new Map<string, Presence>();
   private readonly label: string;
   private readonly ws: WebSocket;
   private clockOffset = 0;
+  readonly closed: Promise<CloseEvent>;
 
   private constructor(label: string, ws: WebSocket) {
     this.label = label;
     this.ws = ws;
+    this.closed = new Promise((resolve) => ws.addEventListener("close", resolve, { once: true }));
     ws.addEventListener("message", (event) => {
       const message: ServerMessage = JSON.parse(String(event.data));
-      // 画面（client/src/connection.ts）と同じく、snapshot が届いたときに時計のずれを取る。
+      // 画面と同じく、snapshot が届いたときに時計のずれを取る。
       if (message.t === "snapshot") this.clockOffset = message.serverNow - Date.now();
+      this.see(message);
       this.inbox.push(message);
     });
   }
@@ -33,8 +42,8 @@ class Peer {
     return Date.now() + this.clockOffset;
   }
 
-  static async connect(label: string): Promise<Peer> {
-    const ws = new WebSocket(`${BASE_URL}/ws?name=${encodeURIComponent(label)}`);
+  static async connect(label: string, id: string): Promise<Peer> {
+    const ws = new WebSocket(`${BASE_URL}/ws?id=${id}&name=${encodeURIComponent(label)}`);
     const peer = new Peer(label, ws);
     await new Promise<void>((resolve, reject) => {
       ws.addEventListener("open", () => resolve(), { once: true });
@@ -58,14 +67,40 @@ class Peer {
     }
   }
 
+  // まだ読んでいないメッセージに、合うものがあるか。
+  has(isWanted: (message: ServerMessage) => boolean): boolean {
+    return this.inbox.some(isWanted);
+  }
+
+  // 画面に、その名前の丸がいくつ出ているか。
+  copiesOf(name: string): number {
+    return [...this.view.values()].filter((presence) => presence.name === name).length;
+  }
+
   send(message: ClientMessage): void {
     this.ws.send(JSON.stringify(message));
   }
 
   async close(): Promise<CloseEvent> {
-    const closed = new Promise<CloseEvent>((resolve) => this.ws.addEventListener("close", resolve, { once: true }));
     this.ws.close(1000, "done");
-    return closed;
+    return this.closed;
+  }
+
+  private see(message: ServerMessage): void {
+    switch (message.t) {
+      case "snapshot":
+        this.view.clear();
+        for (const presence of message.members) this.view.set(presence.memberId, presence);
+        return;
+      case "joined":
+        this.view.set(message.presence.memberId, message.presence);
+        return;
+      case "left":
+        this.view.delete(message.memberId);
+        return;
+      default:
+        return;
+    }
   }
 }
 
@@ -76,6 +111,10 @@ function check(condition: boolean, label: string, detail?: unknown): asserts con
 
 function find(members: readonly Presence[], memberId: string): Presence | undefined {
   return members.find((member) => member.memberId === memberId);
+}
+
+function copies(members: readonly Presence[], memberId: string): number {
+  return members.filter((member) => member.memberId === memberId).length;
 }
 
 function walkDuration(motion: Motion): number {
@@ -93,15 +132,44 @@ function closestGap(a: Motion, b: Motion, from: number, to: number): number {
   return gap;
 }
 
+// WebSocket の API では、断られたときの状態コードが読めない。node:http で握手だけを送って読む。
+function handshakeStatus(query: string): Promise<number> {
+  const url = new URL(`/ws?${query}`, BASE_URL.replace(/^ws/, "http"));
+  const headers = {
+    Connection: "Upgrade",
+    Upgrade: "websocket",
+    "Sec-WebSocket-Version": "13",
+    "Sec-WebSocket-Key": randomBytes(16).toString("base64"),
+  };
+  return new Promise((resolve, reject) => {
+    const req = request(url, { headers });
+    req.on("response", (response) => {
+      response.resume();
+      resolve(response.statusCode ?? 0);
+    });
+    req.on("upgrade", (_response, socket) => {
+      socket.destroy();
+      resolve(101);
+    });
+    req.on("error", reject);
+    req.end();
+  });
+}
+
 async function main(): Promise<void> {
-  const a = await Peer.connect("check-a");
+  // 画面と同じく、ブラウザが作って保つ ID でつなぐ。走らせるたびに新しくする。
+  const aId = randomUUID();
+  const bId = randomUUID();
+
+  const a = await Peer.connect("check-a", aId);
   const aSnapshot = await a.next("snapshot");
   const aSelf = find(aSnapshot.members, aSnapshot.you);
   check(aSelf !== undefined && aSelf.name === "check-a", "A の snapshot に A 自身がいる", aSnapshot);
 
-  const b = await Peer.connect("check-b");
+  const b = await Peer.connect("check-b", bId);
   const bSnapshot = await b.next("snapshot");
-  check(find(bSnapshot.members, bSnapshot.you)?.name === "check-b", "B の snapshot に B 自身がいる", bSnapshot);
+  const bSelf = find(bSnapshot.members, bSnapshot.you);
+  check(bSelf?.name === "check-b", "B の snapshot に B 自身がいる", bSnapshot);
   check(
     isDeepStrictEqual(find(bSnapshot.members, aSnapshot.you)?.motion, aSelf.motion),
     "B の snapshot に、A が同じ motion でいる",
@@ -165,19 +233,29 @@ async function main(): Promise<void> {
     { gap, straightMotion, turned: turned.motion },
   );
   const lastMotion = turned.motion;
+  const lastTile = lastMotion.path.at(-1) ?? lastMotion.path[0];
 
   const bClose = await b.close();
   const bLeft = await a.next("left");
   check(bLeft.memberId === bSnapshot.you, "B が閉じると、A に B の left が届く", { bLeft, code: bClose.code });
 
-  const b2 = await Peer.connect("check-b");
+  const b2 = await Peer.connect("check-b", bId);
   const b2Snapshot = await b2.next("snapshot");
   check(
     isDeepStrictEqual(find(b2Snapshot.members, aSnapshot.you)?.motion, lastMotion),
     "つなぎ直した B の snapshot に、A が最後の moved と同じ motion でいる",
     find(b2Snapshot.members, aSnapshot.you),
   );
-  check(find(b2Snapshot.members, bSnapshot.you) === undefined, "つなぎ直した B の snapshot に、閉じた B はいない");
+  check(b2Snapshot.you === bSnapshot.you, "同じ ID でつなぎ直した B の you は、前と同じ ID", {
+    before: bSnapshot.you,
+    after: b2Snapshot.you,
+  });
+  check(copies(b2Snapshot.members, bSnapshot.you) === 1, "つなぎ直した B の snapshot に、B は 1 つだけいる", b2Snapshot);
+  check(
+    isDeepStrictEqual(find(b2Snapshot.members, bSnapshot.you)?.motion.path, bSelf.motion.path),
+    "歩いていない B は、つなぎ直しても初めに立ったマスにいる",
+    { before: bSelf.motion.path, after: find(b2Snapshot.members, bSnapshot.you)?.motion.path },
+  );
   const b2Joined = await a.next("joined");
   check(b2Joined.presence.memberId === b2Snapshot.you, "A に、つなぎ直した B の joined が届く", b2Joined);
 
@@ -188,6 +266,63 @@ async function main(): Promise<void> {
     code: aClose.code,
     wasClean: aClose.wasClean,
   });
+
+  // 画面を消して戻ったときと同じく、閉じた A が同じ ID でつなぎ直す。
+  const a2 = await Peer.connect("check-a", aId);
+  const a2Snapshot = await a2.next("snapshot");
+  check(a2Snapshot.you === aSnapshot.you, "同じ ID でつなぎ直した A の you は、前と同じ ID", {
+    before: aSnapshot.you,
+    after: a2Snapshot.you,
+  });
+  check(
+    isDeepStrictEqual(find(a2Snapshot.members, aSnapshot.you)?.motion.path, [lastTile]),
+    "つなぎ直した A は、最後に歩いた道の行き先のマスに立つ",
+    { lastTile, a2: find(a2Snapshot.members, aSnapshot.you) },
+  );
+  const a2Joined = await b2.next("joined");
+  check(
+    a2Joined.presence.memberId === aSnapshot.you && isDeepStrictEqual(a2Joined.presence.motion.path, [lastTile]),
+    "B に、つなぎ直した A の joined が、前と同じ ID と最後のマスで届く",
+    a2Joined,
+  );
+
+  // 古い socket が開いたまま、同じ ID でもう 1 つつなぐ（スマホが眠って、サーバーが切れたことにまだ気づいていないとき）。
+  const a3 = await Peer.connect("check-a", aId);
+  const a3Snapshot = await a3.next("snapshot");
+  const a2Close = await Promise.race([a2.closed, sleep(TIMEOUT_MS).then(() => undefined)]);
+  check(
+    a2Close?.code === CLOSE_REPLACED,
+    `A が開いたまま同じ ID でつなぐと、古い socket は ${CLOSE_REPLACED} で閉じられる`,
+    { code: a2Close?.code, reason: a2Close?.reason },
+  );
+  check(
+    a3Snapshot.you === aSnapshot.you && copies(a3Snapshot.members, aSnapshot.you) === 1,
+    "置き換えた A の snapshot に、A は 1 つだけいる",
+    a3Snapshot,
+  );
+  const a3Joined = await b2.next("joined");
+  check(a3Joined.presence.memberId === aSnapshot.you, "B に、置き換えた A の joined が届く", a3Joined);
+  // 古い socket の Close をサーバーが受けたあとで、B に left が届いていないかを見る。A が 1 マス歩いた moved が B に届くのを区切りにする。
+  await sleep(100);
+  a3.send({ t: "move", path: [lastTile, { x: lastTile.x + dx, y: lastTile.y }] });
+  await b2.next("moved");
+  check(
+    !b2.has((message) => message.t === "left" && message.memberId === aSnapshot.you),
+    "古い socket が閉じても、B に A の left は届かない",
+  );
+  check(b2.copiesOf("check-a") === 1, "B の画面に、A の丸は 1 つだけ出ている", b2.copiesOf("check-a"));
+
+  await a3.close();
+  const a3Left = await b2.next("left");
+  check(a3Left.memberId === aSnapshot.you, "置き換えた A が閉じると、B に A の left が届く", a3Left);
+
+  for (const [label, query] of [
+    ["ID のない", "name=check-x"],
+    ["ID が UUID でない", "id=not-a-uuid&name=check-x"],
+  ] as const) {
+    const status = await handshakeStatus(query);
+    check(status === 400, `${label}接続は 400 で断る`, status);
+  }
   await b2.close();
 }
 

@@ -2,9 +2,16 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import type { Motion, Presence, ServerMessage, Tile } from "@nutmeg/shared";
+import { TOWN_BOUNDS } from "../shared/src/motion.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 const TIMEOUT_MS = 5000;
+const TAP_TRIES = 5;
+
+type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
+type Point = { x: number; y: number };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -38,12 +45,15 @@ async function devToolsPort(profile: string): Promise<number> {
   throw new Error("Chrome が立ち上がらない");
 }
 
-type CdpMessage ={ id?: number; method?: string; result?: unknown; error?: { message: string } };
+type CdpMessage = { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message: string } };
+type FrameReceived = { response: { payloadData: string } };
 
 class Page {
   private readonly ws: WebSocket;
   private readonly waiting = new Map<number, (message: CdpMessage) => void>();
   private readonly listeners = new Map<string, () => void>();
+  // 町の socket が受けたメッセージ。画面に手を入れずに、自分の ID と丸のマスを読むのに使う。
+  private readonly inbox: ServerMessage[] = [];
   private nextId = 1;
 
   private constructor(ws: WebSocket) {
@@ -51,6 +61,7 @@ class Page {
     ws.addEventListener("message", (event) => {
       const message: CdpMessage = JSON.parse(String(event.data));
       if (message.id !== undefined) this.waiting.get(message.id)?.(message);
+      if (message.method === "Network.webSocketFrameReceived") this.receive(message.params as FrameReceived);
       if (message.method !== undefined) this.listeners.get(message.method)?.();
     });
   }
@@ -64,6 +75,7 @@ class Page {
     await new Promise((resolve) => ws.addEventListener("open", resolve, { once: true }));
     const page = new Page(ws);
     await page.send("Page.enable");
+    await page.send("Network.enable");
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
     return page;
   }
@@ -104,16 +116,65 @@ class Page {
     return false;
   }
 
+  // 町の socket が受けた、まだ読んでいない t のメッセージのうち、最初の 1 つ。
+  async next<T extends ServerMessage["t"]>(t: T, timeoutMs = TIMEOUT_MS): Promise<MessageOf<T> | undefined> {
+    const isWanted = (message: ServerMessage): message is MessageOf<T> => message.t === t;
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const index = this.inbox.findIndex(isWanted);
+      const message = this.inbox[index];
+      if (message !== undefined && isWanted(message)) {
+        this.inbox.splice(index, 1);
+        return message;
+      }
+      await sleep(20);
+    }
+    return undefined;
+  }
+
   async click(selector: string): Promise<void> {
-    const center = await this.evaluate<{ x: number; y: number } | null>(
+    const center = await this.evaluate<Point | null>(
       `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();` +
         ` return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`,
     );
     if (center === null) throw new Error(`${selector} が画面に出ていない`);
+    await this.press(center);
+  }
+
+  // 町のマスをタップし、自分の丸が歩き出したら、その moved を返す。町の画面が立ち上がる前のタップは効かないので、何回か打つ。
+  async walkTo(tile: Tile, you: string): Promise<MessageOf<"moved"> | undefined> {
+    for (let i = 0; i < TAP_TRIES; i++) {
+      const center = await this.evaluate<Point | null>(
+        `(() => { const r = document.querySelector("#game canvas")?.getBoundingClientRect();` +
+          ` return r && r.width > 0 ? { x: r.x + ${(tile.x + 0.5) / TOWN_BOUNDS.width} * r.width,` +
+          ` y: r.y + ${(tile.y + 0.5) / TOWN_BOUNDS.height} * r.height } : null; })()`,
+      );
+      if (center !== null) await this.press(center);
+      const moved = await this.next("moved", 1000);
+      if (moved?.memberId === you) return moved;
+    }
+    return undefined;
+  }
+
+  private async press(point: Point): Promise<void> {
     for (const type of ["mousePressed", "mouseReleased"]) {
-      await this.send("Input.dispatchMouseEvent", { type, ...center, button: "left", clickCount: 1 });
+      await this.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
     }
   }
+
+  // Vite の HMR の socket も同じページにあるが、そのメッセージは t を持たない。
+  private receive({ response }: FrameReceived): void {
+    const message: unknown = JSON.parse(response.payloadData);
+    if (typeof message === "object" && message !== null && "t" in message) this.inbox.push(message as ServerMessage);
+  }
+}
+
+function you(snapshot: MessageOf<"snapshot"> | undefined): Presence | undefined {
+  return snapshot?.members.find((member) => member.memberId === snapshot.you);
+}
+
+function walkDuration(motion: Motion): number {
+  return ((motion.path.length - 1) / motion.speed) * 1000;
 }
 
 const FORM_SHOWN = `!document.getElementById("join").hidden`;
@@ -126,6 +187,19 @@ async function run(page: Page): Promise<void> {
   await page.evaluate(`document.getElementById("name").value = "check-rejoin"; document.getElementById("join").requestSubmit()`);
   check(await page.waitFor(OPEN), "名前を入れて入ると、つながる");
 
+  const first = await page.next("snapshot");
+  const firstSelf = you(first);
+  check(first !== undefined && firstSelf !== undefined, "入ると、snapshot に自分の丸がいる", first);
+  const from = firstSelf.motion.path[0];
+  const target: Tile = { x: from.x + (from.x < TOWN_BOUNDS.width / 2 ? 3 : -3), y: from.y };
+  const walked = await page.walkTo(target, first.you);
+  check(
+    walked !== undefined && isDeepStrictEqual(walked.motion.path.at(-1), target),
+    "マスをタップすると、自分の丸がそこまで歩く",
+    { from, target, walked },
+  );
+  await sleep(walkDuration(walked.motion) + 200);
+
   await page.loading(() => page.send("Page.reload"));
   const shownAtLoad = await page.evaluate<boolean>(FORM_SHOWN);
   const opened = await page.waitFor(OPEN);
@@ -133,8 +207,28 @@ async function run(page: Page): Promise<void> {
   check(!shownAtLoad && !shownWhenOpen, "読み直しても、名前の画面は出ない", { shownAtLoad, shownWhenOpen });
   check(opened, "読み直したあと、保存した名前でつながる");
 
+  const second = await page.next("snapshot");
+  // 丸の色は ID から決まる（client/src/town-scene.ts の colorOf）。同じ ID なら同じ色になる。
+  check(second?.you === first.you, "読み直しても同じ ID でつながり、自分の丸は同じ色になる", {
+    before: first.you,
+    after: second?.you,
+  });
+  check(
+    isDeepStrictEqual(you(second)?.motion.path, [target]),
+    "読み直しても、自分の丸は読み直す前に止まったマスにいる",
+    { target, after: you(second)?.motion },
+  );
+
   await page.loading(() => page.click("#rename"));
   check(await page.evaluate<boolean>(FORM_SHOWN), "「名前を変える」を押すと、名前の画面が出る");
+
+  await page.evaluate(`document.getElementById("name").value = "check-rejoin-2"; document.getElementById("join").requestSubmit()`);
+  const third = await page.next("snapshot");
+  check(
+    third?.you === first.you && you(third)?.name === "check-rejoin-2",
+    "名前を変えて入っても、ID は同じで、名前だけが変わる",
+    { before: first.you, after: third?.you, name: you(third)?.name },
+  );
 }
 
 async function main(): Promise<void> {
