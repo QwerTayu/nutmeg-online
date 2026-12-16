@@ -1,0 +1,29 @@
+# nutmeg-online
+
+NUTMEG の町を作る Web アプリ。何を作るかは NOTE.md に、どう作るか・どの順に作るかは PLAN.md に書いてある。
+
+## 手元で動かす
+
+Node 24 と pnpm を使う。
+
+1. `pnpm install` で入れる。
+2. webhook の secret を作る。`printf 'GITHUB_WEBHOOK_SECRET=%s\n' "$(openssl rand -hex 32)" > server/.dev.vars` を打つ。`server/.dev.vars` は git に入らない。形は `server/.dev.vars.example` にある。
+3. ターミナルを 2 つ開き、片方で `pnpm dev:server`（wrangler dev、ポート 8787）を、もう片方で `pnpm dev:client`（Vite、ポート 5173）を動かす。
+4. ブラウザで http://localhost:5173 を開き、名前を入れて「入る」を押す。別のタブでも開くと、2 つの丸が同期して動く。マスをタップ（クリック）すると、自分の丸がそこまで歩く。
+
+画面の `/ws` は Vite が wrangler dev に取り次ぐ。ブラウザで開くのは Vite の URL だけでよい。
+
+## スマホで開く
+
+1. Mac とスマホを、同じ Wi-Fi の同じルーターにつなぐ。
+2. 上の 2 つを動かしたまま、スマホのブラウザで `http://<Mac の IP>:5173` を開く。Mac の IP は `ipconfig getifaddr en0` で分かる。`pnpm dev:client` の出す `Network:` の行のうち、`en0` のものと同じ。
+3. macOS が node への接続を許すか聞いてきたら、許可する。
+4. 2 台目のスマホ（または Mac のブラウザ）でも同じ URL を開くと、丸が同期する。画面を消して戻ると、自動でつなぎ直す。左上に、つながっているかが出る。
+
+段階 0 の間は、名前は自分で打ったものを使い、つなぐたびに新しい ID になる。つなぎ直すと、自分の丸は町のどこかに出直す。段階 1 で GitHub のログインに置き換える。
+
+## 確かめる
+
+- `pnpm -r typecheck` と `pnpm -r test` で、型と単体テストを確かめる。
+- `pnpm check:sync` は、`pnpm dev:server` を動かした状態で打つ。2 つの WebSocket でつなぎ、位置の同期・つなぎ直し・切れたときの知らせを確かめる。Vite を通すときは `SYNC_URL=ws://localhost:5173 pnpm check:sync` と打つ。
+- `pnpm check:webhook` は、`pnpm dev:server` を動かした状態で打つ。署名したマージ済みの PR を送って 202 が、署名の合わないものを送って 401 が返るかを確かめる。受けた活動は、`pnpm dev:server` のログに `github activity` の行として出る。
