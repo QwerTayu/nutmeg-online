@@ -6,7 +6,8 @@
     "check:sync": "node check-sync.ts",
     "check:webhook": "node check-webhook.ts",
     "check:rejoin": "node check-rejoin.ts",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "note:snapshot": "node note-snapshot.ts"
   },
   "devDependencies": {
     "@nutmeg/shared": "workspace:*",

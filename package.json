@@ -8,6 +8,7 @@
     "dev:client": "pnpm --filter @nutmeg/client dev",
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
-    "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin"
+    "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
+    "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot"
   }
 }
