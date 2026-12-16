@@ -13,6 +13,8 @@ const TIMEOUT_MS = 5000;
 const TAP_TRIES = 5;
 // ログインが切れたあと、つなぎ直しをくり返していないかを見る長さ。画面は 1・2・4 秒あけてつなぎ直すので、これだけ見れば 2 回は打つ。
 const RETRY_WATCH_MS = 5000;
+// サーバーに届かない間を作る長さ。画面は切れてから 1 秒後と 3 秒後に /auth/me を聞き、次は 7 秒後に聞く。
+const OFFLINE_MS = 4500;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
 // 画面の上の端には、つながり具合と「ログアウト」が重なる。ここのマスはタップしない。
@@ -90,6 +92,10 @@ class Page {
       if (message.method === "Network.webSocketFrameReceived") this.receive(message.params as Frame);
       if (message.method === "Network.webSocketFrameSent" && (message.params as Frame).response.payloadData === PING) {
         this.pingsSent += 1;
+      }
+      // Fetch.enable で止めた要求（/auth/me）は、通信の失敗にする。サーバーに届かないときと同じ。
+      if (message.method === "Fetch.requestPaused") {
+        void this.send("Fetch.failRequest", { requestId: (message.params as { requestId: string }).requestId, errorReason: "ConnectionRefused" });
       }
       if (message.method === "Network.webSocketCreated") this.count((message.params as { url: string }).url);
       if (message.method === "Network.requestWillBeSent") this.count((message.params as { request: { url: string } }).request.url);
@@ -436,6 +442,21 @@ async function run(port: number): Promise<void> {
     dropped && rejoined && (await snapshotOf(other, later)) !== undefined,
     "接続が切れても、ログインしたままなら、同じ ID でつなぎ直す",
     { dropped, rejoined },
+  );
+
+  // サーバーに届かない間（/auth/me が通信の失敗になる）は、ログインの画面に戻らず、1・2 秒とあけて聞き直す。届くようになったら、つなぎ直す。
+  await other.send("Fetch.enable", { patterns: [{ urlPattern: "*/auth/me" }] });
+  const offline = { ...other.calls };
+  await other.evaluate("window.dropSocket()");
+  await sleep(OFFLINE_MS);
+  const tries = { ws: other.calls.ws - offline.ws, me: other.calls.me - offline.me };
+  const inTown = await other.evaluate<boolean>(`!${LOGIN_SHOWN} && document.querySelector("#game canvas") !== null`);
+  await other.send("Fetch.disable");
+  const back = await other.waitFor(OPEN);
+  check(
+    tries.ws === 0 && tries.me === 2 && inTown && back,
+    `サーバーに届かない ${OFFLINE_MS / 1000} 秒の間は、ログインの画面に戻らず /auth/me を 2 回聞き直し、届くようになるとつなぎ直す`,
+    { tries, inTown, back },
   );
 
   // ほかのタブでログアウトしたとき（期限が切れたときも同じ）。開いたままのタブの接続が、そのあとで切れる。
