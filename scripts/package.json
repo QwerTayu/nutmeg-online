@@ -1,0 +1,14 @@
+{
+  "name": "@nutmeg/scripts",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check:sync": "node check-sync.ts",
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@nutmeg/shared": "workspace:*",
+    "@types/node": "^24.19.5",
+    "typescript": "catalog:"
+  }
+}

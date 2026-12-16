@@ -5,6 +5,7 @@
   "packageManager": "pnpm@12.21.0",
   "scripts": {
     "dev:server": "pnpm --filter @nutmeg/server dev",
-    "dev:client": "pnpm --filter @nutmeg/client dev"
+    "dev:client": "pnpm --filter @nutmeg/client dev",
+    "check:sync": "pnpm --filter @nutmeg/scripts check:sync"
   }
 }
