@@ -24,6 +24,15 @@ export type ServerMessage =
 
 export const MAX_SAY_LENGTH = 100;
 const STAMP_ID = /^[a-z0-9-]{1,32}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。画面はこれで閉じられたら、つなぎ直さない。
+export const CLOSE_REPLACED = 4000;
+
+// MemberId を作るのはここだけ。段階 1 の GitHub のログインまでは、ブラウザが作って保つ UUID を本人の ID にする。
+export function parseMemberId(raw: string | null): MemberId | null {
+  return raw !== null && UUID.test(raw) ? (raw.toLowerCase() as MemberId) : null;
+}
 
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (typeof raw !== "string") return null;
