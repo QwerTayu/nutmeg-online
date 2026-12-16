@@ -1,4 +1,5 @@
-import { CLOSE_REPLACED, type ClientMessage, type MemberId, type Presence, type ServerMessage } from "@nutmeg/shared";
+import { CLOSE_REPLACED, type ClientMessage, type MemberId, PING, PONG, type Presence, type ServerMessage } from "@nutmeg/shared";
+import { Heartbeat } from "./heartbeat";
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced";
 
@@ -10,15 +11,22 @@ export class TownConnection {
   you: MemberId | null = null;
   private clockOffset = 0;
   private socket: WebSocket | null = null;
+  private status: ConnectionStatus = "connecting";
   private retryMs = FIRST_RETRY_MS;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
-  private replaced = false;
+  // 見えている間だけ ping を送る。pong が来なければ、黙って死んだ接続として捨て、つなぎ直す。
+  private readonly heartbeat = new Heartbeat(
+    () => this.socket?.send(PING),
+    () => this.abandon(),
+  );
   private readonly onStatus: (status: ConnectionStatus) => void;
 
   constructor(onStatus: (status: ConnectionStatus) => void) {
     this.onStatus = onStatus;
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible" && this.socket === null && !this.replaced) this.connect();
+      if (document.visibilityState !== "visible") this.heartbeat.stop();
+      else if (this.status === "open") this.heartbeat.start();
+      else if (this.status === "closed") this.connect();
     });
     this.connect();
   }
@@ -31,31 +39,48 @@ export class TownConnection {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message));
   }
 
+  private setStatus(next: ConnectionStatus): void {
+    this.status = next;
+    this.onStatus(next);
+  }
+
   private connect(): void {
     clearTimeout(this.retryTimer);
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     // ブラウザは、同じオリジンのログインの Cookie を付けて握手する。サーバーは、その Cookie から本人を読む。
     const socket = new WebSocket(`${scheme}://${location.host}/ws`);
     this.socket = socket;
-    this.onStatus("connecting");
+    this.setStatus("connecting");
     socket.addEventListener("open", () => {
       this.retryMs = FIRST_RETRY_MS;
-      this.onStatus("open");
+      this.setStatus("open");
+      if (document.visibilityState === "visible") this.heartbeat.start();
     });
-    socket.addEventListener("message", (event) => this.receive(JSON.parse(String(event.data))));
-    socket.addEventListener("close", (event) => {
-      if (this.socket !== socket) return;
-      this.socket = null;
-      // 同じ ID でほかの画面がつないだ。つなぎ直すと画面どうしで取り合うので、読み直すまでつながない。
-      if (event.code === CLOSE_REPLACED) {
-        this.replaced = true;
-        this.onStatus("replaced");
-        return;
-      }
-      this.onStatus("closed");
-      if (document.visibilityState === "visible") this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
-      this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
+    socket.addEventListener("message", (event) => {
+      // pong は JSON の外の、ただの文字列。
+      if (event.data === PONG) this.heartbeat.pong();
+      else this.receive(JSON.parse(String(event.data)));
     });
+    socket.addEventListener("close", (event) => this.lost(socket, event.code === CLOSE_REPLACED ? "replaced" : "closed"));
+  }
+
+  // pong が来ない接続を捨てる。黙って死んだ接続の close は、いつ届くか分からないので待たない。
+  private abandon(): void {
+    const socket = this.socket;
+    if (socket === null) return;
+    socket.close();
+    this.lost(socket, "closed");
+  }
+
+  private lost(socket: WebSocket, next: "closed" | "replaced"): void {
+    if (this.socket !== socket) return;
+    this.socket = null;
+    this.heartbeat.stop();
+    this.setStatus(next);
+    // 同じ ID でほかの画面がつないだ（replaced）。つなぎ直すと画面どうしで取り合うので、読み直すまでつながない。
+    if (next === "replaced") return;
+    if (document.visibilityState === "visible") this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
   }
 
   private receive(message: ServerMessage): void {
