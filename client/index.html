@@ -10,15 +10,48 @@
         margin: 0;
         height: 100%;
         background: #1d2230;
+        color: #fff;
+        font-family: sans-serif;
       }
       #game {
         width: 100%;
         height: 100%;
       }
+      #join {
+        position: fixed;
+        inset: 0;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        justify-content: center;
+      }
+      #join[hidden] {
+        display: none;
+      }
+      #join input,
+      #join button {
+        font-size: 16px;
+        padding: 8px 12px;
+      }
+      #status {
+        position: fixed;
+        top: 8px;
+        left: 8px;
+        font-size: 12px;
+        opacity: 0.8;
+      }
+      #status[data-status="closed"] {
+        color: #ff8a80;
+      }
     </style>
   </head>
   <body>
     <div id="game"></div>
+    <form id="join">
+      <input id="name" maxlength="20" placeholder="名前" autocomplete="nickname" required />
+      <button>入る</button>
+    </form>
+    <div id="status"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
