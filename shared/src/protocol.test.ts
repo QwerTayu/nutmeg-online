@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { MAX_SAY_LENGTH, parseClientMessage, parseMemberId } from "./protocol";
+import { MAX_SAY_LENGTH, githubMemberId, parseClientMessage, parseMemberId } from "./protocol";
 
 describe("parseMemberId", () => {
   test("reads a UUID", () => {
@@ -20,6 +20,23 @@ describe("parseMemberId", () => {
     ["a UUID with a non-hex digit", "0b7f5c2e-3d4a-4f1b-9c8d-6e5f4a3b2c1g"],
   ])("rejects %s", (_, raw) => {
     expect(parseMemberId(raw)).toBeNull();
+  });
+});
+
+describe("githubMemberId", () => {
+  test("writes a GitHub account id in decimal", () => {
+    expect(githubMemberId(583231)).toBe("583231");
+  });
+
+  test.each([
+    ["zero", 0],
+    ["a negative id", -1],
+    ["a fractional id", 1.5],
+    ["an id past the safe integers", 2 ** 53],
+    ["an id given as a string", "583231"],
+    ["no id", undefined],
+  ])("rejects %s", (_, raw) => {
+    expect(githubMemberId(raw)).toBeNull();
   });
 });
 

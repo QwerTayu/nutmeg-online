@@ -34,6 +34,12 @@ export function parseMemberId(raw: string | null): MemberId | null {
   return raw !== null && UUID.test(raw) ? (raw.toLowerCase() as MemberId) : null;
 }
 
+// MemberId は、GitHub のアカウントの数字の ID を 10 進で書いた文字列。webhook の活動の githubUserId と同じ人を指す。
+// 呼ぶのは、ログインの Cookie を読むところと、GitHub の /user の応答を読むところだけ（server/src の session.ts と github.ts）。
+export function githubMemberId(id: unknown): MemberId | null {
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? (String(id) as MemberId) : null;
+}
+
 export function parseClientMessage(raw: unknown): ClientMessage | null {
   if (typeof raw !== "string") return null;
   const data = parseJson(raw);
