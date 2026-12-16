@@ -106,7 +106,7 @@ NOTE.md の「ホスティング」の節のとおり。
 - 通信の往復より短い間に 2 回タップすると、2 回目は捨てられることがある（推測）。2 回目は古い道をもとに作られ、そのマスがサーバーの新しい道の上にないため。
 - 同じフォルダで wrangler dev を 2 つ立ち上げると、Durable Object の SQLite（`.wrangler/state`）を取り合い、片方が `SQLITE_BUSY` で落ちる（実際に起きた）。手元で動かす wrangler は 1 つだけにする。
 - 本人の ID はブラウザに保存し、つなぎ直しても同じ人・同じ色・最後に歩いた行き先のマスで出る（0eb186b）。同じブラウザの別のタブは同じ人になり、あとから開いたタブに切り替わる（前のタブには「ほかの画面で開いています」と出る）。まだないのは生存確認（ping/pong）で、段階 2 で `setWebSocketAutoResponse` を使って入れる。
-- http の LAN アドレス（スマホから開く `http://<LAN の IP>:5173`）は secure context ではないので、`crypto.randomUUID` が使えない（測った）。ID は `crypto.getRandomValues` から作っている。
+- http の LAN アドレス（スマホから開く `http://<Mac の LAN の IP>:5173`）は secure context ではないので、`crypto.randomUUID` が使えない（測った）。ID は `crypto.getRandomValues` から作っている。
 - 手元の wrangler dev は、サーバーから閉じた Hibernation の WebSocket の TCP をすぐには切らない。Node は約 10 秒、Chrome は約 1.9 秒たってから close を出す（測った）。本番は確かめていない。
 - 段階 1 で地図（Tiled）に替えて町の大きさや壁が変わると、保存した最後のマスが町の外や壁の上になりうる。今は保存したマスを確かめずに使っているので、段階 1 で扱いを決める（捨てて町のどこかに立たせる、など）。
 - 名前を変えたとき、ほかの人の画面の名前の札は、その人が読み直すまで古いまま（札は丸を作るときにしか書かないため）。段階 3 で吹き出しを作るときに直す。
