@@ -4,6 +4,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, ServerMessage, Tile } from "@nutmeg/shared";
+import { PING, PONG } from "../shared/src/heartbeat.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
 import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 
@@ -22,6 +23,16 @@ type Point = { x: number; y: number };
 type View = { tilePx: number; width: number; height: number; at: (tile: Tile) => Point };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+// condition が TIMEOUT_MS 以内に成り立ったか。
+async function until(condition: () => boolean): Promise<boolean> {
+  const deadline = Date.now() + TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    if (condition()) return true;
+    await sleep(50);
+  }
+  return condition();
+}
 
 function check(condition: boolean, label: string, detail?: unknown): asserts condition {
   if (!condition) throw new Error(`NG  ${label}${detail === undefined ? "" : `\n    ${JSON.stringify(detail)}`}`);
@@ -54,7 +65,7 @@ async function devToolsPort(profile: string): Promise<number> {
 }
 
 type CdpMessage = { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message: string } };
-type FrameReceived = { response: { payloadData: string } };
+type Frame = { response: { payloadData: string } };
 
 class Page {
   private readonly ws: WebSocket;
@@ -63,13 +74,19 @@ class Page {
   // 町の socket が受けたメッセージ。画面に手を入れずに、自分の ID と丸のマスを読むのに使う。
   private readonly inbox: ServerMessage[] = [];
   private nextId = 1;
+  // 生存確認で、画面が送った ping と、受けた pong の数。
+  pingsSent = 0;
+  pongsReceived = 0;
 
   private constructor(ws: WebSocket) {
     this.ws = ws;
     ws.addEventListener("message", (event) => {
       const message: CdpMessage = JSON.parse(String(event.data));
       if (message.id !== undefined) this.waiting.get(message.id)?.(message);
-      if (message.method === "Network.webSocketFrameReceived") this.receive(message.params as FrameReceived);
+      if (message.method === "Network.webSocketFrameReceived") this.receive(message.params as Frame);
+      if (message.method === "Network.webSocketFrameSent" && (message.params as Frame).response.payloadData === PING) {
+        this.pingsSent += 1;
+      }
       if (message.method !== undefined) this.listeners.get(message.method)?.();
     });
   }
@@ -193,8 +210,12 @@ class Page {
     }
   }
 
-  // Vite の HMR の socket も同じページにあるが、そのメッセージは t を持たない。
-  private receive({ response }: FrameReceived): void {
+  // Vite の HMR の socket も同じページにあるが、そのメッセージは t を持たない。pong は JSON の外の、ただの文字列。
+  private receive({ response }: Frame): void {
+    if (response.payloadData === PONG) {
+      this.pongsReceived += 1;
+      return;
+    }
     const message: unknown = JSON.parse(response.payloadData);
     if (typeof message === "object" && message !== null && "t" in message) this.inbox.push(message as ServerMessage);
   }
@@ -271,6 +292,11 @@ async function run(port: number): Promise<void> {
   check(await page.waitFor(OPEN), "ログインの Cookie があれば、町に入ってつながる");
   const loginWhenOpen = await page.evaluate<boolean>(LOGIN_SHOWN);
   check(!loginAtLoad && !loginWhenOpen, "ログインしていれば、ログインのボタンは出ない", { loginAtLoad, loginWhenOpen });
+  check(
+    await until(() => page.pingsSent > 0 && page.pongsReceived > 0),
+    "つながると、画面が生存確認の ping を送り、サーバーから pong が返る",
+    { pings: page.pingsSent, pongs: page.pongsReceived },
+  );
   const oldKeys = await page.evaluate<(string | null)[]>(`${JSON.stringify(OLD_KEYS)}.map((key) => localStorage.getItem(key))`);
   check(
     oldKeys.every((value) => value === null),
