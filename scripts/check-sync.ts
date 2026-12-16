@@ -1,8 +1,12 @@
 import { isDeepStrictEqual } from "node:util";
 import type { ClientMessage, Motion, Path, Presence, ServerMessage, Tile } from "@nutmeg/shared";
+import { positionAt, tileAhead } from "../shared/src/motion.ts";
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 const TIMEOUT_MS = 3000;
+// 道の始まりを今の位置から 1 マス以内で確かめる作りでは、4 マス/秒で約 250 ms より遅れて届いた曲がり角が捨てられた。
+const TURN_LAG_MS = 300;
+const CONTINUITY_TILES = 0.05;
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 
@@ -12,11 +16,21 @@ class Peer {
   private readonly inbox: ServerMessage[] = [];
   private readonly label: string;
   private readonly ws: WebSocket;
+  private clockOffset = 0;
 
   private constructor(label: string, ws: WebSocket) {
     this.label = label;
     this.ws = ws;
-    ws.addEventListener("message", (event) => this.inbox.push(JSON.parse(String(event.data))));
+    ws.addEventListener("message", (event) => {
+      const message: ServerMessage = JSON.parse(String(event.data));
+      // 画面（client/src/connection.ts）と同じく、snapshot が届いたときに時計のずれを取る。
+      if (message.t === "snapshot") this.clockOffset = message.serverNow - Date.now();
+      this.inbox.push(message);
+    });
+  }
+
+  serverNow(): number {
+    return Date.now() + this.clockOffset;
   }
 
   static async connect(label: string): Promise<Peer> {
@@ -68,6 +82,17 @@ function walkDuration(motion: Motion): number {
   return ((motion.path.length - 1) / motion.speed) * 1000;
 }
 
+// from〜to の間で、2 つの motion の位置がいちばん近づいたときの距離（マス）。
+function closestGap(a: Motion, b: Motion, from: number, to: number): number {
+  let gap = Number.POSITIVE_INFINITY;
+  for (let t = from; t <= to; t += 0.1) {
+    const p = positionAt(a, t);
+    const q = positionAt(b, t);
+    gap = Math.min(gap, Math.hypot(p.x - q.x, p.y - q.y));
+  }
+  return gap;
+}
+
 async function main(): Promise<void> {
   const a = await Peer.connect("check-a");
   const aSnapshot = await a.next("snapshot");
@@ -102,7 +127,8 @@ async function main(): Promise<void> {
   await sleep(walkDuration(movedAtB.motion) + 100);
   const end = walk.at(-1) ?? start;
   a.send({ t: "move", path: [end, { x: end.x + dx, y: end.y + dy }] });
-  const step: Path = [end, { x: end.x, y: end.y + dy }];
+  const corner: Tile = { x: end.x, y: end.y + dy };
+  const step: Path = [end, corner];
   a.send({ t: "move", path: step });
   const afterDiagonal = await b.next("moved");
   check(
@@ -110,8 +136,35 @@ async function main(): Promise<void> {
     "斜めの move は流れず、B に次に届く moved はそのあとの正しい move",
     afterDiagonal.motion.path,
   );
-  const lastMotion = afterDiagonal.motion;
   await a.next("moved");
+
+  await sleep(walkDuration(afterDiagonal.motion) + 100);
+  const straight: Path = [corner, ...[1, 2, 3, 4, 5].map((n) => ({ x: corner.x + dx * n, y: corner.y }))];
+  a.send({ t: "move", path: straight });
+  const straightMotion = (await a.next("moved")).motion;
+  await b.next("moved");
+  // 次のマスに着く手前（1.9 マス）で曲がる。送るまでの間に、向かっていたマスを 1 マスより先まで通り過ぎる。
+  await sleep(straightMotion.startedAt + (1.9 / straightMotion.speed) * 1000 - a.serverNow());
+  const turnFrom = tileAhead(straightMotion, a.serverNow());
+  await sleep(TURN_LAG_MS);
+  const sentAt = a.serverNow();
+  const turn: Path = [turnFrom, ...[1, 2, 3, 4].map((n) => ({ x: turnFrom.x, y: turnFrom.y + dy * n }))];
+  a.send({ t: "move", path: turn });
+  const turned = await b.next("moved").catch(() => undefined);
+  check(
+    turned?.memberId === aSnapshot.you && isDeepStrictEqual(turned.motion.path.at(-1), turn.at(-1)),
+    `歩いている途中で曲がる move が ${TURN_LAG_MS} ms 遅れて届いても、B に moved で届く`,
+    { turn, turned },
+  );
+  await a.next("moved");
+  // サーバーが受けた時刻は、送ってから届くまでの間にある。前の motion が turnFrom を通ったのは送る前なので、この間には入らない。
+  const gap = closestGap(straightMotion, turned.motion, sentAt, a.serverNow() + 50);
+  check(
+    gap <= CONTINUITY_TILES,
+    `曲がった motion は、サーバーが受けた時刻に、前の motion と同じ位置にいる（${CONTINUITY_TILES} マス以内）`,
+    { gap, straightMotion, turned: turned.motion },
+  );
+  const lastMotion = turned.motion;
 
   const bClose = await b.close();
   const bLeft = await a.next("left");
