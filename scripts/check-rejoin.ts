@@ -11,6 +11,8 @@ import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 const TIMEOUT_MS = 5000;
 const TAP_TRIES = 5;
+// ログインが切れたあと、つなぎ直しをくり返していないかを見る長さ。画面は 1・2・4 秒あけてつなぎ直すので、これだけ見れば 2 回は打つ。
+const RETRY_WATCH_MS = 5000;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
 // 画面の上の端には、つながり具合と「ログアウト」が重なる。ここのマスはタップしない。
@@ -77,6 +79,8 @@ class Page {
   // 生存確認で、画面が送った ping と、受けた pong の数。
   pingsSent = 0;
   pongsReceived = 0;
+  // ページが開こうとした /ws と、送った /auth/me の数。つなぎ直しをくり返していないかを見る。
+  readonly calls = { ws: 0, me: 0 };
 
   private constructor(ws: WebSocket) {
     this.ws = ws;
@@ -87,6 +91,8 @@ class Page {
       if (message.method === "Network.webSocketFrameSent" && (message.params as Frame).response.payloadData === PING) {
         this.pingsSent += 1;
       }
+      if (message.method === "Network.webSocketCreated") this.count((message.params as { url: string }).url);
+      if (message.method === "Network.requestWillBeSent") this.count((message.params as { request: { url: string } }).request.url);
       if (message.method !== undefined) this.listeners.get(message.method)?.();
     });
   }
@@ -133,6 +139,15 @@ class Page {
     await action();
     await loaded;
     this.listeners.delete("Page.loadEventFired");
+  }
+
+  // action を打ったあと、timeoutMs 以内にページが読み直されたか。
+  async reloads(action: () => Promise<unknown>, timeoutMs: number): Promise<boolean> {
+    const loaded = new Promise<boolean>((resolve) => this.listeners.set("Page.loadEventFired", () => resolve(true)));
+    await action();
+    const done = await Promise.race([loaded, sleep(timeoutMs).then(() => false)]);
+    this.listeners.delete("Page.loadEventFired");
+    return done;
   }
 
   async waitFor(expression: string): Promise<boolean> {
@@ -208,6 +223,12 @@ class Page {
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
     }
+  }
+
+  private count(url: string): void {
+    const { pathname } = new URL(url);
+    if (pathname === "/ws") this.calls.ws += 1;
+    if (pathname === "/auth/me") this.calls.me += 1;
   }
 
   // Vite の HMR の socket も同じページにあるが、そのメッセージは t を持たない。pong は JSON の外の、ただの文字列。
@@ -396,6 +417,53 @@ async function run(port: number): Promise<void> {
     "ログアウトすると、ブラウザからログインの Cookie が消える",
     cookies.map((cookie) => cookie.name),
   );
+
+  // 接続が切れたとき。画面が開発中だけ置く window.dropSocket は、pong が来なかったときと同じく接続を捨てる。
+  const later = freshMemberId();
+  await other.send("Network.setCookie", {
+    name: SESSION_COOKIE,
+    value: signedSession({ memberId: later, login: "test-b", name: "テスト B" }),
+    url: PAGE_URL,
+    httpOnly: true,
+    sameSite: "Lax",
+  });
+  await other.loading(() => other.send("Page.reload"));
+  check(await other.waitFor(OPEN) && (await snapshotOf(other, later)) !== undefined, "もう一度ログインすると、町に入ってつながる");
+  await other.evaluate("window.dropSocket()");
+  const dropped = await other.waitFor(`${STATUS} === "closed"`);
+  const rejoined = await other.waitFor(OPEN);
+  check(
+    dropped && rejoined && (await snapshotOf(other, later)) !== undefined,
+    "接続が切れても、ログインしたままなら、同じ ID でつなぎ直す",
+    { dropped, rejoined },
+  );
+
+  // ほかのタブでログアウトしたとき（期限が切れたときも同じ）。開いたままのタブの接続が、そのあとで切れる。
+  await other.send("Network.deleteCookies", { name: SESSION_COOKIE, url: PAGE_URL });
+  const before = { ...other.calls };
+  const reloaded = await other.reloads(() => other.evaluate("window.dropSocket()"), RETRY_WATCH_MS);
+  const loginOnly = reloaded && (await other.waitFor(LOGIN_ONLY));
+  const atLogin = { ws: other.calls.ws - before.ws, me: other.calls.me - before.me };
+  await sleep(RETRY_WATCH_MS);
+  const afterLogin = { ws: other.calls.ws - before.ws - atLogin.ws, me: other.calls.me - before.me - atLogin.me };
+  check(
+    loginOnly,
+    "ログインが切れたあとで接続が切れると、つなぎ直さずに、「GitHub でログイン」のボタンだけに戻る",
+    { reloaded, atLogin, afterLogin },
+  );
+  check(
+    atLogin.ws === 0 && atLogin.me <= 2 && afterLogin.ws === 0 && afterLogin.me === 0,
+    `ログインの画面に戻るまで /ws をつなごうとせず、戻ったあと ${RETRY_WATCH_MS / 1000} 秒待っても、/ws も /auth/me も打たない`,
+    { atLogin, afterLogin },
+  );
+}
+
+// 町の socket が受けた snapshot のうち、memberId として入ったもの。
+async function snapshotOf(page: Page, memberId: string): Promise<MessageOf<"snapshot"> | undefined> {
+  for (;;) {
+    const snapshot = await page.next("snapshot");
+    if (snapshot === undefined || snapshot.you === memberId) return snapshot;
+  }
 }
 
 async function main(): Promise<void> {
