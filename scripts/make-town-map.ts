@@ -90,8 +90,9 @@ function pixel(kind: Kind, px: number, py: number): Rgb {
       return shade(base, edge ? 0.9 : (px * 7 + py * 13) % 29 === 0 ? 0.8 : 1);
     case "street":
       return shade(base, edge ? 0.9 : (px * 5 + py * 11) % 23 === 0 ? 0.9 : 1);
+    // 1 マスに石を 1 枚置く。石の継ぎ目がマスの境目になる。
     case "plaza":
-      return shade(base, px % 16 === 15 || py % 16 === 15 ? 0.85 : (Math.floor(px / 16) + Math.floor(py / 16)) % 2 ? 0.95 : 1);
+      return shade(base, px >= TILE - 2 || py >= TILE - 2 ? 0.82 : px < 2 || py < 2 ? 1.06 : 1);
     case "floor":
       return shade(base, py % 8 === 7 ? 0.8 : edge ? 0.9 : 1);
     case "wall": {
