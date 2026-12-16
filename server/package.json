@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "typecheck": "tsc -p ."
+    "typecheck": "tsc -p .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@nutmeg/shared": "workspace:*"
@@ -12,6 +13,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261214.1",
     "typescript": "catalog:",
+    "vitest": "catalog:",
     "wrangler": "^4.173.1"
   }
 }
