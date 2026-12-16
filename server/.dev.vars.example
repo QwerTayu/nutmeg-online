@@ -1,2 +1,8 @@
-# .dev.vars に写し、値は openssl rand -hex 32 で作ったものに替える。
+# .dev.vars に写し、値を替える。.dev.vars は git に入れない。
+# GitHub App の設定の画面（General）にある Client ID と、そこで作る Client secret。
+GITHUB_CLIENT_ID=replace-with-the-app-client-id
+GITHUB_CLIENT_SECRET=replace-with-the-app-client-secret
+# ログインの Cookie に署名する鍵。openssl rand -hex 32 で作る。替えると、ログインしていた人は全員ログインし直しになる。
+SESSION_SECRET=replace-with-a-random-value
+# webhook の署名を確かめる secret。openssl rand -hex 32 で作り、GitHub App の Webhook secret にも同じ値を入れる。
 GITHUB_WEBHOOK_SECRET=replace-with-a-random-value
