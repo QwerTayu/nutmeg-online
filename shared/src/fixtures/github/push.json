@@ -1,0 +1,60 @@
+{
+  "ref": "refs/heads/main",
+  "before": "6113728f27ae82c7b1a177c8d03f9e96e0adf246",
+  "after": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+  "created": false,
+  "deleted": false,
+  "forced": false,
+  "base_ref": null,
+  "compare": "https://github.com/example-org/town/compare/6113728f27ae...0d1a26e67d8f",
+  "commits": [
+    {
+      "id": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+      "tree_id": "f9d2a07e9488b91af2641b26b9407fe22a451433",
+      "distinct": true,
+      "message": "Update README.md",
+      "timestamp": "2026-12-16T09:59:30+09:00",
+      "url": "https://github.com/example-org/town/commit/0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+      "author": { "name": "The Octocat", "email": "octocat@example.com", "username": "octocat" },
+      "committer": { "name": "The Octocat", "email": "octocat@example.com", "username": "octocat" },
+      "added": [],
+      "removed": [],
+      "modified": ["README.md"]
+    },
+    {
+      "id": "2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d",
+      "tree_id": "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+      "distinct": true,
+      "message": "Fix typo",
+      "timestamp": "2026-12-16T09:59:50+09:00",
+      "url": "https://github.com/example-org/town/commit/2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d",
+      "author": { "name": "The Octocat", "email": "octocat@example.com", "username": "octocat" },
+      "committer": { "name": "The Octocat", "email": "octocat@example.com", "username": "octocat" },
+      "added": [],
+      "removed": [],
+      "modified": ["README.md"]
+    }
+  ],
+  "head_commit": {
+    "id": "2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d",
+    "message": "Fix typo",
+    "timestamp": "2026-12-16T09:59:50+09:00"
+  },
+  "repository": {
+    "id": 1296269,
+    "name": "town",
+    "full_name": "example-org/town",
+    "private": true,
+    "created_at": 1797000000,
+    "pushed_at": 1797382800
+  },
+  "pusher": { "name": "octocat", "email": "octocat@example.com" },
+  "organization": { "login": "example-org", "id": 9919 },
+  "sender": {
+    "login": "octocat",
+    "id": 583231,
+    "node_id": "MDQ6VXNlcjU4MzIzMQ==",
+    "type": "User",
+    "site_admin": false
+  }
+}

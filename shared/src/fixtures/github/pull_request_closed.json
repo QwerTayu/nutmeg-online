@@ -1,0 +1,45 @@
+{
+  "action": "closed",
+  "number": 42,
+  "pull_request": {
+    "id": 2846108571,
+    "number": 42,
+    "state": "closed",
+    "title": "Add the plaza",
+    "user": {
+      "login": "octocat",
+      "id": 583231,
+      "node_id": "MDQ6VXNlcjU4MzIzMQ==",
+      "type": "User",
+      "site_admin": false
+    },
+    "created_at": "2026-12-15T08:00:00Z",
+    "updated_at": "2026-12-16T01:05:00Z",
+    "closed_at": "2026-12-16T01:05:00Z",
+    "merged_at": "2026-12-16T01:05:00Z",
+    "merged": true,
+    "merged_by": {
+      "login": "monalisa",
+      "id": 2,
+      "type": "User"
+    },
+    "head": { "ref": "plaza", "sha": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c" },
+    "base": { "ref": "main", "sha": "6113728f27ae82c7b1a177c8d03f9e96e0adf246" }
+  },
+  "repository": {
+    "id": 1296269,
+    "name": "town",
+    "full_name": "example-org/town",
+    "private": true,
+    "created_at": "2026-12-11T10:00:00Z",
+    "pushed_at": "2026-12-16T01:05:00Z"
+  },
+  "organization": { "login": "example-org", "id": 9919 },
+  "sender": {
+    "login": "monalisa",
+    "id": 2,
+    "node_id": "MDQ6VXNlcjI=",
+    "type": "User",
+    "site_admin": false
+  }
+}

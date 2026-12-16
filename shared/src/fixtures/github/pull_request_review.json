@@ -1,0 +1,36 @@
+{
+  "action": "submitted",
+  "review": {
+    "id": 2549872341,
+    "node_id": "PRR_kwDOAAABAA4AAAAAlfqvVQ",
+    "user": {
+      "login": "monalisa",
+      "id": 2,
+      "type": "User",
+      "site_admin": false
+    },
+    "body": "Looks good",
+    "commit_id": "0d1a26e67d8f5eaf1f6ba5c57fc3c7d91ac0fd1c",
+    "submitted_at": "2026-12-16T01:10:00Z",
+    "state": "approved"
+  },
+  "pull_request": {
+    "id": 2846108571,
+    "number": 42,
+    "state": "open",
+    "user": { "login": "octocat", "id": 583231, "type": "User" }
+  },
+  "repository": {
+    "id": 1296269,
+    "name": "town",
+    "full_name": "example-org/town",
+    "private": true
+  },
+  "organization": { "login": "example-org", "id": 9919 },
+  "sender": {
+    "login": "monalisa",
+    "id": 2,
+    "type": "User",
+    "site_admin": false
+  }
+}
