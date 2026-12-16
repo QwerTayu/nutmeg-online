@@ -1,0 +1,19 @@
+{
+  "name": "@nutmeg/client",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p . && vite build",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@nutmeg/shared": "workspace:*",
+    "phaser": "^3.90.0"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vite": "^8.4.3",
+    "vitest": "catalog:"
+  }
+}
