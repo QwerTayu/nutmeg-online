@@ -1,11 +1,13 @@
-import type { ClientMessage, Presence, ServerMessage } from "@nutmeg/shared";
+import type { ClientMessage, Motion, Presence, ServerMessage } from "@nutmeg/shared";
+import { PING, PONG } from "../shared/src/heartbeat.ts";
 import { SESSION_COOKIE, signedSession } from "./dev-session.ts";
 
 const TIMEOUT_MS = 3000;
 
 export type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 
-export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// 過ぎた時刻までの待ち（負の ms）は、待たない。
+export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
 export function check(condition: boolean, label: string, detail?: unknown): asserts condition {
   if (!condition) throw new Error(`NG  ${label}${detail === undefined ? "" : `\n    ${JSON.stringify(detail)}`}`);
@@ -20,6 +22,7 @@ export class Peer {
   private readonly label: string;
   private readonly ws: WebSocket;
   private clockOffset = 0;
+  private pongs = 0;
   readonly closed: Promise<CloseEvent>;
 
   private constructor(label: string, ws: WebSocket) {
@@ -27,6 +30,11 @@ export class Peer {
     this.ws = ws;
     this.closed = new Promise((resolve) => ws.addEventListener("close", resolve, { once: true }));
     ws.addEventListener("message", (event) => {
+      // pong は JSON の外の、ただの文字列。
+      if (event.data === PONG) {
+        this.pongs += 1;
+        return;
+      }
       const message: ServerMessage = JSON.parse(String(event.data));
       // 画面と同じく、snapshot が届いたときに時計のずれを取る。
       if (message.t === "snapshot") this.clockOffset = message.serverNow - Date.now();
@@ -51,9 +59,14 @@ export class Peer {
     return peer;
   }
 
-  async next<T extends ServerMessage["t"]>(t: T): Promise<MessageOf<T>> {
-    const isWanted = (message: ServerMessage): message is MessageOf<T> => message.t === t;
-    const deadline = Date.now() + TIMEOUT_MS;
+  // まだ読んでいない t のメッセージ（matches を渡せば、それに合うもの）のうち、最初の 1 つ。
+  async next<T extends ServerMessage["t"]>(
+    t: T,
+    matches: (message: MessageOf<T>) => boolean = () => true,
+    timeoutMs = TIMEOUT_MS,
+  ): Promise<MessageOf<T>> {
+    const isWanted = (message: ServerMessage): message is MessageOf<T> => message.t === t && matches(message as MessageOf<T>);
+    const deadline = Date.now() + timeoutMs;
     for (;;) {
       const index = this.inbox.findIndex(isWanted);
       const message = this.inbox[index];
@@ -61,9 +74,26 @@ export class Peer {
         this.inbox.splice(index, 1);
         return message;
       }
-      if (Date.now() > deadline) throw new Error(`${this.label} に ${t} が ${TIMEOUT_MS}ms 以内に届かない`);
+      if (Date.now() > deadline) throw new Error(`${this.label} に ${t} が ${timeoutMs}ms 以内に届かない`);
       await sleep(20);
     }
+  }
+
+  // 画面に出ている、その人の motion。
+  motionOf(memberId: string): Motion | undefined {
+    return this.view.get(memberId)?.motion;
+  }
+
+  // ping を送り、timeoutMs 以内に pong が返ったか。
+  async ping(timeoutMs = TIMEOUT_MS): Promise<boolean> {
+    const before = this.pongs;
+    this.ws.send(PING);
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      if (this.pongs > before) return true;
+      await sleep(20);
+    }
+    return false;
   }
 
   // まだ読んでいないメッセージに、合うものがあるか。
@@ -97,6 +127,11 @@ export class Peer {
       case "left":
         this.view.delete(message.memberId);
         return;
+      case "moved": {
+        const presence = this.view.get(message.memberId);
+        if (presence) this.view.set(message.memberId, { ...presence, motion: message.motion });
+        return;
+      }
       default:
         return;
     }
