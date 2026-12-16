@@ -6,6 +6,7 @@
   "scripts": {
     "dev:server": "pnpm --filter @nutmeg/server dev",
     "dev:client": "pnpm --filter @nutmeg/client dev",
+    "db:migrate": "pnpm --filter @nutmeg/server db:migrate",
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",

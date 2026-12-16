@@ -7,6 +7,12 @@
     "bindings": [{ "name": "TOWN", "class_name": "Town" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Town"] }],
+  // メンバーなど、代をまたいで残すもの。表は migrations/ の SQL で作る（手元は pnpm db:migrate）。
+  "d1_databases": [{ "binding": "DB", "database_name": "nutmeg-online" }],
+  "vars": {
+    // ログインさせる GitHub の Organization。ここにいる人だけが町に入れる。
+    "GITHUB_ORG": "nutfes"
+  },
   "dev": {
     "ip": "0.0.0.0",
     "port": 8787

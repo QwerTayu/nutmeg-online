@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply nutmeg-online --local",
     "typecheck": "tsc -p .",
     "test": "vitest run"
   },
