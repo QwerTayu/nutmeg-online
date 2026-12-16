@@ -11,7 +11,9 @@
     "check:auth": "node check-auth.ts",
     "typecheck": "tsc -p .",
     "map:town": "node make-town-map.ts",
-    "note:snapshot": "node note-snapshot.ts"
+    "note:snapshot": "node note-snapshot.ts",
+    "dev:bots": "node dev-bots.ts",
+    "dev:guest": "node dev-guest.ts"
   },
   "devDependencies": {
     "@nutmeg/shared": "workspace:*",
