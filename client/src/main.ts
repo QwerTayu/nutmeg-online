@@ -10,6 +10,7 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
   open: "つながっています",
   closed: "切れました。つなぎ直します",
   replaced: "ほかの画面で開いています",
+  loggedOut: "ログインが切れました",
 };
 
 const login = document.getElementById("login");
@@ -22,6 +23,8 @@ const enter = (): void => {
   const town = new TownConnection((next) => {
     status.textContent = STATUS_TEXT[next];
     status.dataset.status = next;
+    // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
+    if (next === "loggedOut") location.reload();
   });
   new Phaser.Game({
     type: Phaser.AUTO,

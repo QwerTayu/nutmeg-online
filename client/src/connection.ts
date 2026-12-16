@@ -1,7 +1,7 @@
 import { CLOSE_REPLACED, type ClientMessage, type MemberId, PING, PONG, type Presence, type ServerMessage } from "@nutmeg/shared";
 import { Heartbeat } from "./heartbeat";
 
-export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced";
+export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced" | "loggedOut";
 
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
@@ -26,7 +26,7 @@ export class TownConnection {
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") this.heartbeat.stop();
       else if (this.status === "open") this.heartbeat.start();
-      else if (this.status === "closed") this.connect();
+      else if (this.status === "closed") void this.reconnect();
     });
     // 確かめるスクリプト（scripts/check-rejoin.ts）が、pong が来なかったときと同じく接続を捨てさせる。開発中だけ置く。
     if (import.meta.env.DEV) Object.assign(window, { dropSocket: () => this.abandon() });
@@ -47,7 +47,6 @@ export class TownConnection {
   }
 
   private connect(): void {
-    clearTimeout(this.retryTimer);
     const scheme = location.protocol === "https:" ? "wss" : "ws";
     // ブラウザは、同じオリジンのログインの Cookie を付けて握手する。サーバーは、その Cookie から本人を読む。
     const socket = new WebSocket(`${scheme}://${location.host}/ws`);
@@ -78,11 +77,27 @@ export class TownConnection {
     if (this.socket !== socket) return;
     this.socket = null;
     this.heartbeat.stop();
-    this.setStatus(next);
     // 同じ ID でほかの画面がつないだ（replaced）。つなぎ直すと画面どうしで取り合うので、読み直すまでつながない。
-    if (next === "replaced") return;
-    if (document.visibilityState === "visible") this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
+    if (next === "replaced") this.setStatus("replaced");
+    else this.retryLater();
+  }
+
+  // 少し待ってからつなぎ直す。続けて失敗するたびに、待つ時間を倍にする。見えていない間は待たず、見えたときにつなぎ直す。
+  private retryLater(): void {
+    this.setStatus("closed");
+    if (document.visibilityState === "visible") this.retryTimer = setTimeout(() => void this.reconnect(), this.retryMs);
     this.retryMs = Math.min(this.retryMs * 2, MAX_RETRY_MS);
+  }
+
+  // つなぎ直す前に、ログインが切れていないかを聞く。ブラウザからは WebSocket の 401 が見えないので、
+  // 聞かずにつなぐと、ログアウトや期限切れのあと、つなぎ直しをくり返す。サーバーに届かないときは、また少し待つ。
+  private async reconnect(): Promise<void> {
+    clearTimeout(this.retryTimer);
+    this.setStatus("connecting");
+    const me = await fetch("/auth/me").catch(() => null);
+    if (me?.ok) this.connect();
+    else if (me?.status === 401) this.setStatus("loggedOut");
+    else this.retryLater();
   }
 
   private receive(message: ServerMessage): void {
