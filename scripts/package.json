@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "check:sync": "node check-sync.ts",
+    "check:webhook": "node check-webhook.ts",
     "typecheck": "tsc -p ."
   },
   "devDependencies": {
