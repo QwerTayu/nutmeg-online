@@ -2,6 +2,8 @@ import { DurableObject } from "cloudflare:workers";
 import {
   CLOSE_REPLACED,
   type MemberId,
+  PING,
+  PONG,
   type Presence,
   type ServerMessage,
   TOWN_MAP,
@@ -25,6 +27,8 @@ export class Town extends DurableObject<Env> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS last_tile (member_id TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL)",
     );
+    // 画面の生存確認の ping には、ランタイムが pong を返す。眠っている Durable Object を起こさず、webSocketMessage も呼ばない。
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
   override async fetch(request: Request): Promise<Response> {

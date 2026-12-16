@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { PING } from "./heartbeat";
 import { MAX_SAY_LENGTH, githubMemberId, parseClientMessage } from "./protocol";
 
 describe("githubMemberId", () => {
@@ -65,5 +66,11 @@ describe("parseClientMessage", () => {
 
   test("rejects a binary frame", () => {
     expect(parseClientMessage(new ArrayBuffer(8))).toBeNull();
+  });
+
+  // ping はサーバーのランタイムが自動で pong を返し、webSocketMessage に届かない（手元の wrangler dev で測った）。
+  // 届いても、町のメッセージとしては読まない。
+  test("ignores the heartbeat ping", () => {
+    expect(parseClientMessage(PING)).toBeNull();
   });
 });
