@@ -1,10 +1,12 @@
 import { DurableObject } from "cloudflare:workers";
 import {
   CLOSE_REPLACED,
+  CLOSE_STALE,
   type MemberId,
   PING,
   PONG,
   type Presence,
+  STALE_SWEEP_MS,
   type ServerMessage,
   TOWN_MAP,
   type Tile,
@@ -15,9 +17,17 @@ import {
 import { arrivalTile } from "./arrival";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
+import { isStale } from "./stale";
 
 const CLOSE_NO_STATUS = 1005;
 const CLOSE_ABNORMAL = 1006;
+
+// socket ごとに持つもの。Durable Object が眠っても消えないよう、socket の attachment に入れる。
+type Attachment = {
+  readonly presence: Presence;
+  // つないだ時刻。まだ ping を受けていない socket が黙って死んだかを、ここから数える。
+  readonly acceptedAt: number;
+};
 
 export class Town extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
@@ -51,11 +61,13 @@ export class Town extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const socket = pair[1];
     this.ctx.acceptWebSocket(socket, [memberId]);
-    socket.serializeAttachment(presence);
+    socket.serializeAttachment({ presence, acceptedAt: now } satisfies Attachment);
 
     const snapshot: ServerMessage = { t: "snapshot", you: memberId, members: this.presences(), serverNow: now };
     socket.send(JSON.stringify(snapshot));
     this.broadcast({ t: "joined", presence }, socket);
+    // 人がいる間は、黙って死んだ socket を探す見回りを alarm で回す。次の見回りは、alarm が入れる。
+    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + STALE_SWEEP_MS);
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -64,13 +76,14 @@ export class Town extends DurableObject<Env> {
     if (message === null) return;
     switch (message.t) {
       case "move": {
-        const me: Presence = ws.deserializeAttachment();
-        const rerouted = rerouteMove({ current: me.motion, path: message.path, now: Date.now(), map: TOWN_MAP });
+        const me: Attachment = ws.deserializeAttachment();
+        const { memberId, motion } = me.presence;
+        const rerouted = rerouteMove({ current: motion, path: message.path, now: Date.now(), map: TOWN_MAP });
         if (!rerouted.ok) return;
-        ws.serializeAttachment({ ...me, motion: rerouted.motion } satisfies Presence);
+        ws.serializeAttachment({ ...me, presence: { ...me.presence, motion: rerouted.motion } } satisfies Attachment);
         const { path } = rerouted.motion;
-        this.storeTile(me.memberId, path.at(-1) ?? path[0]);
-        this.broadcast({ t: "moved", memberId: me.memberId, motion: rerouted.motion });
+        this.storeTile(memberId, path.at(-1) ?? path[0]);
+        this.broadcast({ t: "moved", memberId, motion: rerouted.motion });
         return;
       }
       case "say":
@@ -92,11 +105,26 @@ export class Town extends DurableObject<Env> {
     this.leave(ws);
   }
 
+  // 見回り。最後の ping（まだなければ、つないだ時刻）から STALE_AFTER_MS たった socket を閉じ、ほかの人に left を流す。
+  // 閉じた socket の画面が生きていて Close に返事をすると、webSocketClose からもう 1 回 left が流れる。画面は、いない人の left を気にしない。
+  override async alarm(): Promise<void> {
+    const now = Date.now();
+    for (const ws of this.openSockets()) {
+      const { acceptedAt }: Attachment = ws.deserializeAttachment();
+      const lastPingAt = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null;
+      if (!isStale({ acceptedAt, lastPingAt, now })) continue;
+      ws.close(CLOSE_STALE, "stale");
+      this.leave(ws);
+    }
+    // 人が残っていれば、次の見回りを入れる。誰もいなければ止め、次に人が来たときに fetch が入れ直す。
+    if (this.openSockets().length > 0) await this.ctx.storage.setAlarm(now + STALE_SWEEP_MS);
+  }
+
   private leave(ws: WebSocket): void {
-    const me: Presence = ws.deserializeAttachment();
+    const { memberId } = (ws.deserializeAttachment() as Attachment).presence;
     // 同じ人がほかの socket でつなぎ直していれば、まだ町にいる。
-    if (this.openSockets(me.memberId).some((other) => other !== ws)) return;
-    this.broadcast({ t: "left", memberId: me.memberId });
+    if (this.openSockets(memberId).some((other) => other !== ws)) return;
+    this.broadcast({ t: "left", memberId });
   }
 
   private storedTile(memberId: MemberId): Tile | null {
@@ -120,7 +148,7 @@ export class Town extends DurableObject<Env> {
   }
 
   private presences(): Presence[] {
-    return this.openSockets().map((ws) => ws.deserializeAttachment());
+    return this.openSockets().map((ws) => (ws.deserializeAttachment() as Attachment).presence);
   }
 
   private broadcast(message: ServerMessage, except?: WebSocket): void {
