@@ -9,6 +9,7 @@
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
+    "map:town": "pnpm --filter @nutmeg/scripts map:town",
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot"
   }
 }
