@@ -6,6 +6,7 @@
     "check:sync": "node check-sync.ts",
     "check:webhook": "node check-webhook.ts",
     "check:walk": "node check-walk.ts",
+    "check:stale": "node check-stale.ts",
     "check:rejoin": "node check-rejoin.ts",
     "check:auth": "node check-auth.ts",
     "typecheck": "tsc -p .",

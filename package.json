@@ -10,6 +10,7 @@
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
+    "check:stale": "pnpm --filter @nutmeg/scripts check:stale",
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
     "check:auth": "pnpm --filter @nutmeg/scripts check:auth",
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
