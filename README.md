@@ -27,3 +27,4 @@ Node 24 と pnpm を使う。
 - `pnpm -r typecheck` と `pnpm -r test` で、型と単体テストを確かめる。
 - `pnpm check:sync` は、`pnpm dev:server` を動かした状態で打つ。2 つの WebSocket でつなぎ、位置の同期・つなぎ直し・切れたときの知らせを確かめる。Vite を通すときは `SYNC_URL=ws://localhost:5173 pnpm check:sync` と打つ。
 - `pnpm check:webhook` は、`pnpm dev:server` を動かした状態で打つ。署名したマージ済みの PR を送って 202 が、署名の合わないものを送って 401 が返るかを確かめる。受けた活動は、`pnpm dev:server` のログに `github activity` の行として出る。
+- `pnpm check:rejoin` は、`pnpm dev:server` と `pnpm dev:client` を動かした状態で打つ。ヘッドレスの Chrome で画面を開き、名前を入れて入ったあと、読み直しても名前の画面が出ずにつながるか、「名前を変える」で名前の画面に戻るかを確かめる。Chrome は Playwright の chrome-headless-shell を探して使う。ほかの Chrome を使うときは `CHROME` に実行ファイルの場所を、Vite 以外の URL を開くときは `REJOIN_URL` を入れる。
