@@ -1,10 +1,13 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { request } from "node:http";
 import { isDeepStrictEqual } from "node:util";
-import type { ClientMessage, Motion, Path, Presence, ServerMessage, Tile } from "@nutmeg/shared";
+import type { ClientMessage, Motion, Path, Presence, ServerMessage, Tile, TownMap } from "@nutmeg/shared";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
+import { parseTownMap } from "../shared/src/town-map.ts";
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
+const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 const TIMEOUT_MS = 3000;
 // 道の始まりを今の位置から 1 マス以内で確かめる作りでは、4 マス/秒で約 250 ms より遅れて届いた曲がり角が捨てられた。
 const TURN_LAG_MS = 300;
@@ -135,6 +138,34 @@ function closestGap(a: Motion, b: Motion, from: number, to: number): number {
   return gap;
 }
 
+// A が歩き回る 10×6 マス（曲がる時刻が 1 マスずれても収まる広さ）が、全部歩けるマスになる向き。
+function roomToWalk(map: TownMap, start: Tile): { dx: number; dy: number } {
+  for (const dy of [-1, 1]) {
+    for (const dx of [1, -1]) {
+      const area = Array.from({ length: 60 }, (_, i) => ({ x: start.x + dx * (i % 10), y: start.y + dy * Math.floor(i / 10) }));
+      if (area.every(map.walkable)) return { dx, dy };
+    }
+  }
+  throw new Error(`A の立つマス ${start.x},${start.y} のまわりに、歩き回れる 10×6 マスがない`);
+}
+
+// start からまっすぐ歩いて、初めの歩けないマスを通り抜ける道。4 つの向きのうち、いちばん短いもの。
+function pathThroughWall(map: TownMap, start: Tile): Path {
+  const inside = (t: Tile) => t.x >= 0 && t.y >= 0 && t.x < map.width && t.y < map.height;
+  const paths: Path[] = [];
+  for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+    const rest: Tile[] = [];
+    let tile = { x: start.x + dx, y: start.y + dy };
+    for (; map.walkable(tile); tile = { x: tile.x + dx, y: tile.y + dy }) rest.push(tile);
+    if (!inside(tile)) continue;
+    const beyond = { x: tile.x + dx, y: tile.y + dy };
+    paths.push([start, ...rest, tile, ...(inside(beyond) ? [beyond] : [])]);
+  }
+  const [shortest] = paths.sort((p, q) => p.length - q.length);
+  if (shortest === undefined) throw new Error(`${start.x},${start.y} からまっすぐ行ける壁がない`);
+  return shortest;
+}
+
 // WebSocket の API では、断られたときの状態コードが読めない。node:http で握手だけを送って読む。
 function handshakeStatus(query: string): Promise<number> {
   const url = new URL(`/ws?${query}`, BASE_URL.replace(/^ws/, "http"));
@@ -181,8 +212,7 @@ async function main(): Promise<void> {
   check(bJoined.presence.memberId === bSnapshot.you, "A に B の joined が届く", bJoined);
 
   const start: Tile = aSelf.motion.path[0];
-  const dx = start.x < 10 ? 1 : -1;
-  const dy = start.y < 7 ? 1 : -1;
+  const { dx, dy } = roomToWalk(TOWN, start);
   const walk: Path = [start, ...[1, 2, 3].map((step) => ({ x: start.x + dx * step, y: start.y }))];
   a.send({ t: "move", path: walk });
   const movedAtA = await a.next("moved");
@@ -197,6 +227,17 @@ async function main(): Promise<void> {
 
   await sleep(walkDuration(movedAtB.motion) + 100);
   const end = walk.at(-1) ?? start;
+  const throughWall = pathThroughWall(TOWN, end);
+  a.send({ t: "move", path: throughWall });
+  a.send({ t: "move", path: [end] });
+  const afterWall = await b.next("moved");
+  check(
+    isDeepStrictEqual(afterWall.motion.path, [end]),
+    "壁を通り抜ける move は流れず、B に次に届く moved はそのあとの正しい move",
+    { throughWall, received: afterWall.motion.path },
+  );
+  await a.next("moved");
+
   a.send({ t: "move", path: [end, { x: end.x + dx, y: end.y + dy }] });
   const corner: Tile = { x: end.x, y: end.y + dy };
   const step: Path = [end, corner];

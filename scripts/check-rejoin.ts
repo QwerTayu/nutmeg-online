@@ -4,11 +4,12 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, ServerMessage, Tile } from "@nutmeg/shared";
-import { TOWN_BOUNDS } from "../shared/src/motion.ts";
+import { parseTownMap } from "../shared/src/town-map.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 const TIMEOUT_MS = 5000;
 const TAP_TRIES = 5;
+const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 type Point = { x: number; y: number };
@@ -149,8 +150,8 @@ class Page {
     for (let i = 0; i < TAP_TRIES; i++) {
       const center = await this.evaluate<Point | null>(
         `(() => { const r = document.querySelector("#game canvas")?.getBoundingClientRect();` +
-          ` return r && r.width > 0 ? { x: r.x + ${(tile.x + 0.5) / TOWN_BOUNDS.width} * r.width,` +
-          ` y: r.y + ${(tile.y + 0.5) / TOWN_BOUNDS.height} * r.height } : null; })()`,
+          ` return r && r.width > 0 ? { x: r.x + ${(tile.x + 0.5) / TOWN.width} * r.width,` +
+          ` y: r.y + ${(tile.y + 0.5) / TOWN.height} * r.height } : null; })()`,
       );
       if (center !== null) await this.press(center);
       const moved = await this.next("moved", 1000);
@@ -197,7 +198,13 @@ async function run(port: number): Promise<void> {
   const firstSelf = you(first);
   check(first !== undefined && firstSelf !== undefined, "入ると、snapshot に自分の丸がいる", first);
   const from = firstSelf.motion.path[0];
-  const target: Tile = { x: from.x + (from.x < TOWN_BOUNDS.width / 2 ? 3 : -3), y: from.y };
+  const target = [
+    { x: from.x + 3, y: from.y },
+    { x: from.x - 3, y: from.y },
+    { x: from.x, y: from.y + 3 },
+    { x: from.x, y: from.y - 3 },
+  ].find(TOWN.walkable);
+  check(target !== undefined, "入ったマスから 3 マス先に、歩けるマスがある", from);
   const walked = await page.walkTo(target, first.you);
   check(
     walked !== undefined && isDeepStrictEqual(walked.motion.path.at(-1), target),

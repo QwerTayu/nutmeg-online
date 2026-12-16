@@ -1,4 +1,4 @@
-import { type MemberId, type Presence, TOWN_BOUNDS, type Tile, positionAt, tileAhead } from "@nutmeg/shared";
+import { type MemberId, type Presence, TOWN_MAP, type Tile, positionAt, tileAhead } from "@nutmeg/shared";
 import Phaser from "phaser";
 import type { TownConnection } from "./connection";
 import { lPath } from "./path";
@@ -18,8 +18,8 @@ export class TownScene extends Phaser.Scene {
 
   create(): void {
     const grid = this.add.graphics({ lineStyle: { width: 1, color: 0x3a4258 } });
-    for (let x = 0; x <= TOWN_BOUNDS.width; x++) grid.lineBetween(x * TILE_PX, 0, x * TILE_PX, TOWN_BOUNDS.height * TILE_PX);
-    for (let y = 0; y <= TOWN_BOUNDS.height; y++) grid.lineBetween(0, y * TILE_PX, TOWN_BOUNDS.width * TILE_PX, y * TILE_PX);
+    for (let x = 0; x <= TOWN_MAP.width; x++) grid.lineBetween(x * TILE_PX, 0, x * TILE_PX, TOWN_MAP.height * TILE_PX);
+    for (let y = 0; y <= TOWN_MAP.height; y++) grid.lineBetween(0, y * TILE_PX, TOWN_MAP.width * TILE_PX, y * TILE_PX);
 
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       this.walkTo({ x: Math.floor(pointer.worldX / TILE_PX), y: Math.floor(pointer.worldY / TILE_PX) });
@@ -56,7 +56,7 @@ export class TownScene extends Phaser.Scene {
   }
 
   private walkTo(target: Tile): void {
-    if (target.x < 0 || target.y < 0 || target.x >= TOWN_BOUNDS.width || target.y >= TOWN_BOUNDS.height) return;
+    if (target.x < 0 || target.y < 0 || target.x >= TOWN_MAP.width || target.y >= TOWN_MAP.height) return;
     const me = this.town.you === null ? undefined : this.town.members.get(this.town.you);
     if (me === undefined) return;
     this.town.send({ t: "move", path: lPath(tileAhead(me.motion, this.town.serverNow()), target) });

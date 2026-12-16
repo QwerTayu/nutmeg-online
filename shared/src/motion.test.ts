@@ -11,6 +11,18 @@ import {
   standingAt,
   tileAhead,
 } from "./motion";
+import type { TownMap } from "./town-map";
+
+// 文字で書いた地図。# は歩けないマス。
+function mapOf(rows: readonly string[]): TownMap {
+  return {
+    width: rows[0]?.length ?? 0,
+    height: rows.length,
+    regions: [],
+    spawn: { x: 0, y: 0 },
+    walkable: ({ x, y }) => rows[y]?.[x] === ".",
+  };
+}
 
 const walk: Motion = {
   path: [
@@ -62,7 +74,9 @@ describe("tileAhead", () => {
 });
 
 describe("rerouteMove", () => {
-  const bounds = { width: 20, height: 14 };
+  const open = mapOf(Array.from({ length: 14 }, () => ".".repeat(20)));
+  // x = 7 の 4〜6 行目が壁。
+  const walled = mapOf(Array.from({ length: 14 }, (_, y) => (y >= 4 && y <= 6 ? ".......#............" : ".".repeat(20))));
   const T0 = 1_797_000_000_000;
   const after = (tiles: number) => (tiles / WALK_SPEED) * 1000;
   const along: Motion = {
@@ -77,7 +91,7 @@ describe("rerouteMove", () => {
     speed: WALK_SPEED,
   };
   const standing = standingAt({ x: 5, y: 5 }, T0);
-  const reroute = (current: Motion, now: number, path: Path) => rerouteMove({ current, path, now, bounds });
+  const reroute = (current: Motion, now: number, path: Path) => rerouteMove({ current, path, now, map: open });
   const accepted = (result: Reroute): Motion => {
     if (!result.ok) throw new Error(`rejected: ${result.reason}`);
     return result.motion;
@@ -235,5 +249,41 @@ describe("rerouteMove", () => {
         { x: 19, y: 14 },
       ]),
     ).toEqual({ ok: false, reason: "out-of-bounds" });
+  });
+
+  test("rejects a path that walks through a wall", () => {
+    const through: Path = [
+      { x: 6, y: 5 },
+      { x: 7, y: 5 },
+      { x: 8, y: 5 },
+    ];
+    const current = standingAt({ x: 6, y: 5 }, T0);
+    expect(rerouteMove({ current, path: through, now: T0, map: open }).ok).toBe(true);
+    expect(rerouteMove({ current, path: through, now: T0, map: walled })).toEqual({ ok: false, reason: "blocked" });
+  });
+
+  test("accepts a path that goes around a wall", () => {
+    const around: Path = [
+      { x: 6, y: 5 },
+      { x: 6, y: 4 },
+      { x: 6, y: 3 },
+      { x: 7, y: 3 },
+      { x: 8, y: 3 },
+      { x: 8, y: 4 },
+      { x: 8, y: 5 },
+    ];
+    const motion = accepted(rerouteMove({ current: standingAt({ x: 6, y: 5 }, T0), path: around, now: T0, map: walled }));
+    expect(motion.path).toEqual(around);
+  });
+
+  // 今の道が壁を通るのは、歩いている途中で地図が替わったときだけ。今の道に沿って戻ると壁を通るなら、断る。
+  test("rejects a path that is joined to the current path across a wall", () => {
+    const now = T0 + after(3.25);
+    const back: Path = [
+      { x: 6, y: 5 },
+      { x: 6, y: 6 },
+    ];
+    expect(rerouteMove({ current: along, path: back, now, map: open }).ok).toBe(true);
+    expect(rerouteMove({ current: along, path: back, now, map: walled })).toEqual({ ok: false, reason: "blocked" });
   });
 });

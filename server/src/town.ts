@@ -4,13 +4,14 @@ import {
   type MemberId,
   type Presence,
   type ServerMessage,
-  TOWN_BOUNDS,
+  TOWN_MAP,
   type Tile,
   parseClientMessage,
   parseMemberId,
   rerouteMove,
   standingAt,
 } from "@nutmeg/shared";
+import { arrivalTile } from "./arrival";
 import type { Env } from "./env";
 
 const MAX_NAME_LENGTH = 20;
@@ -41,7 +42,8 @@ export class Town extends DurableObject<Env> {
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
 
     const now = Date.now();
-    const tile = this.storedTile(memberId) ?? randomTile();
+    // 保存したマスが今の地図で歩けなければ、出発点の近くに立たせ、そのマスで書き直す。
+    const tile = arrivalTile(TOWN_MAP, this.storedTile(memberId));
     this.storeTile(memberId, tile);
     const presence: Presence = { memberId, name, motion: standingAt(tile, now) };
     const pair = new WebSocketPair();
@@ -61,7 +63,7 @@ export class Town extends DurableObject<Env> {
     switch (message.t) {
       case "move": {
         const me: Presence = ws.deserializeAttachment();
-        const rerouted = rerouteMove({ current: me.motion, path: message.path, now: Date.now(), bounds: TOWN_BOUNDS });
+        const rerouted = rerouteMove({ current: me.motion, path: message.path, now: Date.now(), map: TOWN_MAP });
         if (!rerouted.ok) return;
         ws.serializeAttachment({ ...me, motion: rerouted.motion } satisfies Presence);
         const { path } = rerouted.motion;
@@ -129,11 +131,4 @@ function parseDisplayName(raw: string | null): string | null {
   const name = raw?.trim();
   if (!name || [...name].length > MAX_NAME_LENGTH) return null;
   return name;
-}
-
-function randomTile(): Tile {
-  return {
-    x: Math.floor(Math.random() * TOWN_BOUNDS.width),
-    y: Math.floor(Math.random() * TOWN_BOUNDS.height),
-  };
 }

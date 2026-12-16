@@ -1,3 +1,5 @@
+import type { TownMap } from "./town-map";
+
 export type Tile = { readonly x: number; readonly y: number };
 
 export type Point = { readonly x: number; readonly y: number };
@@ -10,9 +12,6 @@ export type Motion = {
   readonly speed: number;
 };
 
-export type Bounds = { readonly width: number; readonly height: number };
-
-export const TOWN_BOUNDS: Bounds = { width: 20, height: 14 };
 export const WALK_SPEED = 4;
 // 40×30 の町では、いちばん遠い 2 マスの間の道が 65 マスになる（shared/src/town-map.test.ts で数える）。
 // Tiled で壁を足して道が延びても収まるように、倍の余裕を見る。道が 128 マスでも、socket の attachment は約 2 KB。
@@ -42,7 +41,7 @@ export function tileAhead(motion: Motion, now: number): Tile {
   return motion.path[Math.ceil(tilesTravelled(motion, now))] ?? motion.path[0];
 }
 
-export type MoveRejection = "too-long" | "out-of-bounds" | "not-adjacent" | "off-path";
+export type MoveRejection = "too-long" | "out-of-bounds" | "blocked" | "not-adjacent" | "off-path";
 
 export type Reroute = { readonly ok: true; readonly motion: Motion } | { readonly ok: false; readonly reason: MoveRejection };
 
@@ -52,17 +51,18 @@ export function rerouteMove({
   current,
   path,
   now,
-  bounds,
+  map,
 }: {
   current: Motion;
   path: Path;
   now: number;
-  bounds: Bounds;
+  map: TownMap;
 }): Reroute {
   if (path.length > MAX_PATH_TILES) return { ok: false, reason: "too-long" };
-  if (!path.every((tile) => tile.x >= 0 && tile.y >= 0 && tile.x < bounds.width && tile.y < bounds.height)) {
+  if (!path.every((tile) => tile.x >= 0 && tile.y >= 0 && tile.x < map.width && tile.y < map.height)) {
     return { ok: false, reason: "out-of-bounds" };
   }
+  if (!path.every(map.walkable)) return { ok: false, reason: "blocked" };
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1];
     const b = path[i];
@@ -83,6 +83,7 @@ export function rerouteMove({
   const here = Math.floor(travelled);
   const from = join <= here && travelled > here ? here + 1 : here;
   const lead = from <= join ? current.path.slice(from, join) : current.path.slice(join + 1, from + 1).reverse();
+  if (!lead.every(map.walkable)) return { ok: false, reason: "blocked" };
   const [start = path[0], ...rest] = [...lead, ...path];
   const tiles: Path = [start, ...rest];
   if (tiles.length > MAX_PATH_TILES) return { ok: false, reason: "too-long" };

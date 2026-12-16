@@ -1,4 +1,4 @@
-import { TOWN_BOUNDS } from "@nutmeg/shared";
+import { TOWN_MAP } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { savedMemberId } from "./member-id";
@@ -31,8 +31,8 @@ const enter = (name: string): void => {
   new Phaser.Game({
     type: Phaser.AUTO,
     parent: "game",
-    width: TOWN_BOUNDS.width * TILE_PX,
-    height: TOWN_BOUNDS.height * TILE_PX,
+    width: TOWN_MAP.width * TILE_PX,
+    height: TOWN_MAP.height * TILE_PX,
     backgroundColor: "#2b3245",
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     scene: new TownScene(town),

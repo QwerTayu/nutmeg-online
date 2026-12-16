@@ -1,4 +1,3 @@
-import { TOWN_BOUNDS, rerouteMove, standingAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
 import { lPath } from "./path";
 
@@ -24,13 +23,5 @@ describe("lPath", () => {
 
   test("is just the start when the target is the start", () => {
     expect(lPath({ x: 4, y: 4 }, { x: 4, y: 4 })).toEqual([{ x: 4, y: 4 }]);
-  });
-
-  test("the server accepts the path between the far corners of the town", () => {
-    const from = { x: 0, y: 0 };
-    const to = { x: TOWN_BOUNDS.width - 1, y: TOWN_BOUNDS.height - 1 };
-    const path = lPath(from, to);
-    expect(path.at(-1)).toEqual(to);
-    expect(rerouteMove({ current: standingAt(from, 0), path, now: 0, bounds: TOWN_BOUNDS }).ok).toBe(true);
   });
 });
