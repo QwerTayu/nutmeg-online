@@ -9,8 +9,9 @@ import { Peer, check, sleep } from "./peer.ts";
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 // 見回りの alarm が遅れて動く分の余裕。
 const SLACK_MS = 10_000;
-// 手元の wrangler dev では、サーバーから閉じた socket の close は、Node に約 10 秒遅れて届く（check-sync）。
-const CLOSE_TIMEOUT_MS = 15_000;
+// 手元の wrangler dev では、サーバーから閉じた socket の close は、Node に約 10 秒遅れて届く（これだけを打って測った）。
+// ほかの確かめを同時に打っていると 15 秒を超えた（測った）。
+const CLOSE_TIMEOUT_MS = 30_000;
 
 async function main(): Promise<void> {
   const silentId = freshMemberId();
@@ -41,6 +42,13 @@ async function main(): Promise<void> {
     elapsed > STALE_AFTER_MS,
     `S が閉じられるのは、つないでから ${STALE_AFTER_MS / 1000} 秒より後（${(elapsed / 1000).toFixed(1)} 秒）`,
   );
+  // S は自分では閉じていないので、閉じかけ（CLOSING）になっていれば、サーバーから Close が届いている。
+  let closing = false;
+  for (let waited = 0; waited < 1000 && !closing; waited += 50) {
+    closing = silent.readyState === WebSocket.CLOSING || silent.readyState === WebSocket.CLOSED;
+    if (!closing) await sleep(50);
+  }
+  check(closing, "S は自分では閉じていないのに、left が届いたときには、サーバーからの Close で閉じかけている", silent.readyState);
   const closed = await Promise.race([silent.closed, sleep(CLOSE_TIMEOUT_MS).then(() => undefined)]);
   check(closed?.code === CLOSE_STALE, `S の socket は ${CLOSE_STALE} で閉じられる`, { code: closed?.code, reason: closed?.reason });
 

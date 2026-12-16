@@ -47,6 +47,10 @@ export class Peer {
     return Date.now() + this.clockOffset;
   }
 
+  get readyState(): number {
+    return this.ws.readyState;
+  }
+
   // 画面と同じく、ログインの Cookie を付けてつなぐ。Cookie は手元の SESSION_SECRET で、仮のメンバーとして作る。
   static async connect(baseUrl: string, label: string, memberId: string): Promise<Peer> {
     const cookie = `${SESSION_COOKIE}=${signedSession({ memberId, login: `test-${memberId}`, name: label })}`;
