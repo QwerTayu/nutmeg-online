@@ -1,4 +1,5 @@
 export * from "./activity";
+export * from "./growth";
 export * from "./heartbeat";
 export { isRecord, parseJson } from "./json";
 export * from "./motion";
