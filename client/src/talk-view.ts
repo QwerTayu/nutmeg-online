@@ -37,15 +37,21 @@ export type BubbleDrawn = {
   readonly right: number;
 };
 export type StampDrawn = { readonly emoji: string; readonly x: number; readonly y: number };
+// 出す吹き出しやスタンプの、横の範囲と高さ（町の px）と、出た時刻。近くの人の吹き出しと重ならないよう、積むときに使う（client/src/stack.ts）。
+export type Extent = { readonly left: number; readonly right: number; readonly height: number; readonly at: number };
 
 // 丸の頭の上の吹き出し。文が替わったときだけ、文と枠を描き直す。文は Phaser の Text で描き、HTML にしない。
 // しっぽの先は丸の真上に置き、枠と文は、画面に収まるように横にずらす。
+// 近くの人の吹き出しと重ならないよう上げたときは、しっぽの先から頭の上まで細い線（stem）を引き、誰の吹き出しかが分かるようにする。
 export class SpeechBubble {
   private readonly box: Phaser.GameObjects.Graphics;
   private readonly tail: Phaser.GameObjects.Graphics;
   private readonly text: Phaser.GameObjects.Text;
   private readonly container: Phaser.GameObjects.Container;
+  // 線は、どの吹き出しよりも下に描く（ほかの人の吹き出しの前を横切らない）。
+  private readonly stem: Phaser.GameObjects.Graphics;
   private drawnFor: Said | undefined;
+  private stemFor = 0;
   private width = 0;
   private height = 0;
 
@@ -63,14 +69,17 @@ export class SpeechBubble {
       })
       .setOrigin(0.5, 1);
     this.container = scene.add.container(0, 0, [this.box, this.tail, this.text]).setDepth(2).setVisible(false);
+    this.stem = scene.add.graphics().setDepth(1.5).setVisible(false);
   }
 
-  // しっぽの先を (x, bottom) に置いて said を出し、吹き出しの上の端の y を返す。出す時間を過ぎていれば隠し、bottom を返す。
+  // said を出す用意をする。出すなら、しっぽの先を x に置いたときの、枠の横の範囲と、しっぽを含めた高さを返す。
+  // 出す時間を過ぎていれば隠し、null を返す。
   // 枠は、町の見えている範囲（view）から EDGE 内側に収まるように横にずらす。しっぽが枠の下から外れるほどはずらさない。
-  show(said: Said | undefined, x: number, bottom: number, now: number, view: Phaser.Geom.Rectangle): number {
+  prepare(said: Said | undefined, x: number, now: number, view: Phaser.Geom.Rectangle): Extent | null {
     const alpha = said === undefined ? 0 : fade(now - said.at, SAY_SHOWN_MS);
-    this.container.setVisible(alpha > 0);
-    if (said === undefined || alpha === 0) return bottom;
+    this.container.setVisible(alpha > 0).setAlpha(alpha);
+    this.stem.setVisible(alpha > 0).setAlpha(alpha);
+    if (said === undefined || alpha === 0) return null;
     if (said !== this.drawnFor) this.draw(said);
     const half = this.width / 2;
     const reach = half - CORNER - TAIL;
@@ -78,8 +87,19 @@ export class SpeechBubble {
     const boxX = Phaser.Math.Clamp(shift, -reach, reach);
     this.box.setX(boxX);
     this.text.setX(boxX);
-    this.container.setPosition(x, bottom).setAlpha(alpha);
-    return bottom - this.height;
+    return { left: x + boxX - half, right: x + boxX + half, height: this.height, at: said.at };
+  }
+
+  // 用意した吹き出しの、しっぽの先を (x, bottom - lift) に置き、吹き出しの上の端の y を返す。
+  place(x: number, bottom: number, lift: number): number {
+    this.container.setPosition(x, bottom - lift);
+    this.stem.setPosition(x, bottom - lift);
+    if (lift !== this.stemFor) {
+      this.stemFor = lift;
+      this.stem.clear();
+      if (lift > 0) this.stem.lineStyle(1.5, 0x1d2230, 0.5).lineBetween(0, 0, 0, lift);
+    }
+    return bottom - lift - this.height;
   }
 
   drawn(): BubbleDrawn | null {
@@ -90,6 +110,7 @@ export class SpeechBubble {
 
   destroy(): void {
     this.container.destroy();
+    this.stem.destroy();
   }
 
   private draw(said: Said): void {
@@ -119,14 +140,21 @@ export class StampMark {
       .setVisible(false);
   }
 
-  // 下の端の真ん中を (x, bottom) に置いて stamped を出す。出す時間を過ぎていれば隠す。
-  show(stamped: Stamped | undefined, x: number, bottom: number, now: number): void {
+  // stamped を出す用意をする。出すなら、真ん中を x に置いたときの横の範囲と高さ（大きくなりきったとき）を返す。
+  // 出す時間を過ぎていれば隠し、null を返す。
+  prepare(stamped: Stamped | undefined, x: number, now: number): Extent | null {
     const age = stamped === undefined ? 0 : now - stamped.at;
     const alpha = stamped === undefined ? 0 : fade(age, STAMP_SHOWN_MS);
     this.text.setVisible(alpha > 0);
-    if (stamped === undefined || alpha === 0) return;
+    if (stamped === undefined || alpha === 0) return null;
     const grow = Phaser.Math.Clamp(0.6 + (0.4 * age) / STAMP_GROW_MS, 0.6, 1);
-    this.text.setText(STAMPS[stamped.stampId].emoji).setPosition(x, bottom).setAlpha(alpha).setScale(grow);
+    this.text.setText(STAMPS[stamped.stampId].emoji).setAlpha(alpha).setScale(grow);
+    return { left: x - this.text.width / 2, right: x + this.text.width / 2, height: this.text.height, at: stamped.at };
+  }
+
+  // 用意したスタンプの、下の端の真ん中を (x, bottom) に置く。
+  place(x: number, bottom: number): void {
+    this.text.setPosition(x, bottom);
   }
 
   drawn(): StampDrawn | null {

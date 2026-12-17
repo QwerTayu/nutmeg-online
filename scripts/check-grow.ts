@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { Facility, ServerMessage, Tile, TileRect } from "@nutmeg/shared";
+import { findPath } from "../client/src/path.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
-import { Page, type View, tappable, withChrome } from "./browser.ts";
+import { type AvatarOnScreen, Page, TIMEOUT_MS, type View, tappable, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1, sqlText } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
@@ -16,8 +17,10 @@ import { type Actor, type FakeKind, fakeEvent, postWebhook } from "./webhook.ts"
 const WORKER_URL = process.env.GROW_WORKER_URL ?? "http://127.0.0.1:8787";
 const WS_URL = WORKER_URL.replace(/^http/, "ws");
 const PAGE_URL = process.env.GROW_URL ?? "http://localhost:5173";
-// 時計塔とモニターと上に出る速報が映った画面を PNG にして書く場所。入れたときだけ書く。
+// となりの 2 人の吹き出しと、上に出た速報が映った画面を PNG にして書く場所。入れたときだけ書く。
 const GROW_SCREENSHOT = process.env.GROW_SCREENSHOT;
+// 時計塔とモニターだけが映った画面を PNG にして書く場所。入れたときだけ書く。
+const PLAZA_SCREENSHOT = process.env.PLAZA_SCREENSHOT;
 // 流れなかったことを確かめるときに待つ長さ。Worker は町に知らせ終わってから 202 を返すので、届くならこれより早く届く。
 const QUIET_MS = 500;
 const MINUTE_MS = 60_000;
@@ -265,6 +268,52 @@ function rectOnScreen(rect: TileRect, view: View): Box {
   };
 }
 
+type Bubble = NonNullable<AvatarOnScreen["bubble"]>;
+
+// 2 つの吹き出しの枠（しっぽの先まで）が、重なっていないか。y はしっぽの先。
+function apart(a: Bubble, b: Bubble): boolean {
+  return a.right <= b.left || b.right <= a.left || a.y <= b.top || b.y <= a.top;
+}
+
+// となりのマスに立つ 2 人が続けて話すと、吹き出しが重ならず、あとから話した人の吹き出しが上に積まれる。
+// となりの人（B）は仮のメンバーの WebSocket でつなぐ。返す B は、上の速報を撮り終えてから閉じる。
+async function neighbours(page: Page, m: Member, town: string, view: View): Promise<Peer> {
+  const bId = freshMemberId();
+  const b = await Peer.connect(WS_URL, "テスト となりの人", bId, { town });
+  const bFrom = (await b.next("snapshot")).members.find((presence) => presence.memberId === bId)?.motion.path[0];
+  const beside = [1, -1]
+    .map((dx) => ({ x: PLAZA_VIEWPOINT.x + dx, y: PLAZA_VIEWPOINT.y }))
+    .find((tile) => TOWN.walkable(tile) && tappable(view, tile));
+  const path = bFrom && beside && findPath(TOWN, bFrom, beside);
+  check(path != null, "自分の丸のとなりに、B が歩いて立てるマスが映っている", { bFrom, beside });
+  if (path.length > 1) {
+    b.send({ t: "move", path });
+    const moved = await b.next("moved", (message) => message.memberId === bId);
+    await sleep(((moved.motion.path.length - 1) / moved.motion.speed) * 1000 + 300);
+  }
+  await page.click("#say");
+  await page.send("Input.insertText", { text: "となりの人と話す" });
+  await page.pressEnter();
+  const said = await page.next("said", TIMEOUT_MS, (message) => message.memberId === m.id);
+  check(said !== undefined, "自分の吹き出しが町に流れる");
+  b.send({ t: "say", text: "吹き出しは重ならない" });
+  const theirs = await page.avatarUntil(bId, (avatar) => avatar.bubble !== null);
+  const mine = (await page.avatars()).find((avatar) => avatar.memberId === m.id);
+  check(
+    theirs?.bubble != null && mine?.bubble != null && apart(mine.bubble, theirs.bubble),
+    "となりのマスに立つ 2 人の吹き出しは、重ならない",
+    { mine, theirs },
+  );
+  check(
+    theirs.bubble.y <= mine.bubble.top &&
+      Math.abs(theirs.bubble.x - theirs.body.x) < 1 &&
+      Math.abs(mine.bubble.x - mine.body.x) < 1,
+    "あとから話した B の吹き出しが、自分の吹き出しの上に積まれ、どちらのしっぽも話した人の真上にある",
+    { mine, theirs },
+  );
+  return b;
+}
+
 // 時計塔とモニターのマスは歩けない。それぞれのまん中に近いマスをタップしても、自分の丸は歩かない。
 async function tapStructures(page: Page, me: string, view: View): Promise<void> {
   const tiles = Object.values(TOWN.structures).map((rect) => ({
@@ -326,6 +375,10 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     { drawn: before.facility, tiles: towerTiles },
   );
   await tapStructures(page, m.id, view);
+  if (PLAZA_SCREENSHOT !== undefined) {
+    await page.screenshot(PLAZA_SCREENSHOT);
+    console.log(`    時計塔とモニターが映った画面を ${PLAZA_SCREENSHOT} に書いた`);
+  }
 
   await page.click("#menu-button");
   check(await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`), "右上の「メニュー」を押すと、活動を読む希望の切り替えが出る");
@@ -353,6 +406,7 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
 
   const view2 = await page.view(PLAZA_VIEWPOINT);
   check(view2 !== undefined, "読み直したあとも、カメラが自分の丸に合う");
+  const neighbour = await neighbours(page, m, town, view2);
   await send("merged", actor(m), Date.now() + MINUTE_MS, town);
   const grew = await page.next("grew");
   const text = "テスト 画面 さんの PR がマージされ、時計塔が 1 段建った（2/5）";
@@ -371,8 +425,9 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     // 上に出る速報は、0.2 秒かけて濃くなる。濃くなりきってから撮る。
     await sleep(400);
     await page.screenshot(GROW_SCREENSHOT);
-    console.log(`    時計塔とモニターと上の速報が映った画面を ${GROW_SCREENSHOT} に書いた`);
+    console.log(`    となりの 2 人の吹き出しと上の速報が映った画面を ${GROW_SCREENSHOT} に書いた`);
   }
+  await neighbour.close();
   const hidden = await page.waitFor(`${TOAST}.hidden`, TOAST_MAX_MS + 1000);
   const shownFor = Date.now() - shownAt;
   check(

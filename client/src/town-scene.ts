@@ -7,7 +7,12 @@ import { type Covered, framing } from "./framing";
 import { findPath } from "./path";
 import { type Box, ClockTower, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
-import { SpeechBubble, StampMark } from "./talk-view";
+import { type TalkColumn, stackTalk } from "./stack";
+import { type Extent, SpeechBubble, StampMark } from "./talk-view";
+
+// 吹き出しとスタンプの間と、上に積んだ列どうしの間（町の px）。
+const STAMP_GAP = 1;
+const TALK_GAP = 2;
 
 type Avatar = {
   readonly body: Phaser.GameObjects.Arc;
@@ -15,6 +20,9 @@ type Avatar = {
   readonly bubble: SpeechBubble;
   readonly stamp: StampMark;
 };
+
+// 頭の上に吹き出しかスタンプを出している人。column は、吹き出しとスタンプを積んだ列。
+type Talking = { readonly avatar: Avatar; readonly x: number; readonly column: TalkColumn; readonly bubble: boolean; readonly stamp: boolean };
 
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
@@ -89,17 +97,36 @@ export class TownScene extends Phaser.Scene {
     }
     const now = this.town.serverNow();
     const view = this.cameras.main.worldView;
+    // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
+    // 1 人の吹き出しとスタンプを 1 つの列にし、近くの人の列と重なれば、あとから出た列を上に積む。
+    const talking: Talking[] = [];
     for (const presence of this.town.members.values()) {
-      const avatar = this.avatars.get(presence.memberId) ?? this.addAvatar(presence);
+      const { memberId } = presence;
+      const avatar = this.avatars.get(memberId) ?? this.addAvatar(presence);
       const { x, y } = positionAt(presence.motion, now);
       const centerX = (x + 0.5) * TILE_PX;
       avatar.body.setPosition(centerX, (y + 0.5) * TILE_PX);
       // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
       avatar.label.setText(presence.name).setPosition(centerX, y * TILE_PX - 2);
-      // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
-      const overLabel = avatar.label.y - avatar.label.height - 1;
-      const overBubble = avatar.bubble.show(this.town.said.get(presence.memberId), centerX, overLabel, now, view);
-      avatar.stamp.show(this.town.stamped.get(presence.memberId), centerX, overBubble - 1, now);
+      const bubble = avatar.bubble.prepare(this.town.said.get(memberId), centerX, now, view);
+      const stamp = avatar.stamp.prepare(this.town.stamped.get(memberId), centerX, now);
+      const shown = [bubble, stamp].filter((extent) => extent !== null);
+      if (shown.length === 0) continue;
+      const column: TalkColumn = {
+        id: memberId,
+        at: Math.min(...shown.map((extent) => extent.at)),
+        left: Math.min(...shown.map((extent) => extent.left)),
+        right: Math.max(...shown.map((extent) => extent.right)),
+        bottom: avatar.label.y - avatar.label.height - 1,
+        height: (bubble?.height ?? 0) + (stamp === null ? 0 : stamp.height + STAMP_GAP),
+      };
+      talking.push({ avatar, x: centerX, column, bubble: bubble !== null, stamp: stamp !== null });
+    }
+    const lifts = stackTalk(talking.map((t) => t.column), TALK_GAP);
+    for (const { avatar, x, column, bubble, stamp } of talking) {
+      const lift = lifts.get(column.id) ?? 0;
+      const top = bubble ? avatar.bubble.place(x, column.bottom, lift) : column.bottom - lift;
+      if (stamp) avatar.stamp.place(x, top - STAMP_GAP);
     }
   }
 
