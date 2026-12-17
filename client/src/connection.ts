@@ -41,9 +41,12 @@ export class TownConnection {
     () => this.abandon(),
   );
   private readonly onStatus: (status: ConnectionStatus) => void;
+  private readonly onNews: (news: NewsItem) => void;
 
-  constructor(onStatus: (status: ConnectionStatus) => void) {
+  // onNews は、つないでいる間に届いた速報ごとに呼ぶ（snapshot に入っていた速報では呼ばない）。
+  constructor({ onStatus, onNews }: { onStatus: (status: ConnectionStatus) => void; onNews: (news: NewsItem) => void }) {
     this.onStatus = onStatus;
+    this.onNews = onNews;
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") this.heartbeat.stop();
       else if (this.status === "open") this.heartbeat.start();
@@ -136,6 +139,7 @@ export class TownConnection {
       case "grew":
         this.facility = message.facility;
         this.news = [...this.news, message.news].slice(-NEWS_KEPT);
+        this.onNews(message.news);
         return;
       case "joined":
         this.members.set(message.presence.memberId, message.presence);

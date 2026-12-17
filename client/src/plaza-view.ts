@@ -1,0 +1,183 @@
+import { FACILITY, type Facility, type NewsItem } from "@nutmeg/shared";
+import Phaser from "phaser";
+import { measurer, wrapText } from "./wrap";
+
+// 大きさと位置は町の px（1 マス 32 px）。カメラが 44/32 倍に寄せるので、CSS px ではこの約 1.4 倍になる。
+// 文はどれも Phaser の Text で描き、HTML にしない。
+
+// 町の上の四角。check:grow が、画面に収まっているかを見る。
+export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
+
+// 時計塔の積み木。下の段ほど幅が広い。
+const BLOCK_H = 14;
+const BASE_W = 56;
+const NARROWING = 4;
+const BAR_H = 5;
+const LABEL_PX = 12;
+const CLOCK_R = 9;
+const STONE = 0xd8b47a;
+const MORTAR = 0x5a4632;
+
+// 広場の時計塔（仮の絵）。建った段は積み木を重ね、まだの段は薄い枠だけを描く。できあがると、てっぺんに時計を描く。
+// 下に「時計塔 2/5」の札と、次の段までの進み具合の棒を出す。段が上がったときは、新しい段を白く光らせる。
+export class ClockTower {
+  private readonly scene: Phaser.Scene;
+  private readonly x: number;
+  private readonly baseY: number;
+  private readonly blocks: Phaser.GameObjects.Graphics;
+  private readonly label: Phaser.GameObjects.Text;
+  private readonly bar: Phaser.GameObjects.Graphics;
+  private drawnFor: Facility | undefined;
+
+  // x は真ん中、baseY は積み木のいちばん下。
+  constructor(scene: Phaser.Scene, x: number, baseY: number) {
+    this.scene = scene;
+    this.x = x;
+    this.baseY = baseY;
+    this.blocks = scene.add.graphics();
+    this.label = scene.add
+      .text(x, baseY + 3, "", {
+        fontFamily: "sans-serif",
+        fontSize: `${LABEL_PX}px`,
+        color: "#ffffff",
+        stroke: "#1d2230",
+        strokeThickness: 3,
+        resolution: 2,
+      })
+      .setOrigin(0.5, 0);
+    this.bar = scene.add.graphics();
+  }
+
+  show(facility: Facility): void {
+    if (facility === this.drawnFor) return;
+    const grewTo = this.drawnFor !== undefined && facility.stage > this.drawnFor.stage ? facility.stage : null;
+    this.drawnFor = facility;
+    this.blocks.clear();
+    for (let i = 0; i < FACILITY.stages; i++) {
+      const { left, top, width } = this.block(i);
+      if (i < facility.stage) {
+        this.blocks.fillStyle(STONE).fillRect(left, top, width, BLOCK_H - 1).lineStyle(1, MORTAR).strokeRect(left, top, width, BLOCK_H - 1);
+      } else {
+        this.blocks.fillStyle(0xffffff, 0.08).fillRect(left, top, width, BLOCK_H - 1).lineStyle(1, 0xffffff, 0.35).strokeRect(left, top, width, BLOCK_H - 1);
+      }
+    }
+    if (facility.stage === FACILITY.stages) {
+      const cy = this.baseY - FACILITY.stages * BLOCK_H - CLOCK_R;
+      this.blocks
+        .fillStyle(0xf5f0e6)
+        .fillCircle(this.x, cy, CLOCK_R)
+        .lineStyle(2, MORTAR)
+        .strokeCircle(this.x, cy, CLOCK_R)
+        .lineBetween(this.x, cy, this.x, cy - CLOCK_R + 3)
+        .lineBetween(this.x, cy, this.x + CLOCK_R - 4, cy);
+    }
+    this.label.setText(`${FACILITY.name} ${facility.stage}/${FACILITY.stages}`);
+    const barY = this.label.y + this.label.height + 1;
+    this.bar
+      .clear()
+      .fillStyle(0x000000, 0.45)
+      .fillRect(this.x - BASE_W / 2, barY, BASE_W, BAR_H)
+      .fillStyle(0x7fd17f)
+      .fillRect(this.x - BASE_W / 2, barY, BASE_W * this.barFraction(facility), BAR_H);
+    if (grewTo !== null) this.flash(grewTo - 1);
+  }
+
+  // 札の文と、棒の進み具合（0〜1）と、時計塔の全体（いちばん上の段の枠から棒まで）の四角。
+  drawn(): { label: string; bar: number; box: Box } | null {
+    const facility = this.drawnFor;
+    if (facility === undefined) return null;
+    const top = this.block(FACILITY.stages - 1).top - (facility.stage === FACILITY.stages ? CLOCK_R * 2 : 0);
+    return {
+      label: this.label.text,
+      bar: this.barFraction(facility),
+      box: { left: this.x - BASE_W / 2, top, right: this.x + BASE_W / 2, bottom: this.label.y + this.label.height + 1 + BAR_H },
+    };
+  }
+
+  private barFraction({ stage, progress }: Facility): number {
+    return stage === FACILITY.stages ? 1 : progress / FACILITY.cost;
+  }
+
+  // 下から i 段目（0 から）の積み木。
+  private block(i: number): { left: number; top: number; width: number } {
+    const width = BASE_W - NARROWING * i;
+    return { left: this.x - width / 2, top: this.baseY - (i + 1) * BLOCK_H, width };
+  }
+
+  private flash(i: number): void {
+    const { left, top, width } = this.block(i);
+    const glow = this.scene.add.rectangle(left, top, width, BLOCK_H - 1, 0xffffff).setOrigin(0, 0);
+    this.scene.tweens.add({ targets: glow, alpha: 0, duration: 800, onComplete: () => glow.destroy() });
+  }
+}
+
+const MONITOR_W = 160;
+const MONITOR_H = 104;
+const BEZEL = 4;
+const PAD = 5;
+const HEADER_PX = 9;
+const NEWS_PX = 10;
+const LINE_SPACING = 2;
+const measureNews = measurer(NEWS_PX);
+
+// 広場のモニター。新しい速報から順に、時刻と文を折り返して、入るだけ出す。
+export class NewsMonitor {
+  private readonly body: Phaser.GameObjects.Text;
+  private readonly maxLines: number;
+  private readonly box: Box;
+  private drawnFor: readonly NewsItem[] | undefined;
+
+  // left, top は、モニターの枠の左上。
+  constructor(scene: Phaser.Scene, left: number, top: number) {
+    this.box = { left, top, right: left + MONITOR_W, bottom: top + MONITOR_H };
+    scene.add
+      .graphics()
+      .fillStyle(0x2b2f3a)
+      .fillRoundedRect(left, top, MONITOR_W, MONITOR_H, 4)
+      .fillStyle(0x10261a)
+      .fillRect(left + BEZEL, top + BEZEL, MONITOR_W - BEZEL * 2, MONITOR_H - BEZEL * 2);
+    const textLeft = left + BEZEL + PAD;
+    const header = scene.add.text(textLeft, top + BEZEL + PAD - 2, "広場の速報", {
+      fontFamily: "sans-serif",
+      fontSize: `${HEADER_PX}px`,
+      color: "#9fe3a8",
+      resolution: 2,
+    });
+    const bodyTop = header.y + header.height + 2;
+    this.body = scene.add.text(textLeft, bodyTop, "", {
+      fontFamily: "sans-serif",
+      fontSize: `${NEWS_PX}px`,
+      color: "#d8f5dc",
+      lineSpacing: LINE_SPACING,
+      resolution: 2,
+    });
+    const lineHeight = this.body.setText("あ").height + LINE_SPACING;
+    this.maxLines = Math.floor((this.box.bottom - BEZEL - PAD - bodyTop + LINE_SPACING) / lineHeight);
+  }
+
+  show(news: readonly NewsItem[]): void {
+    if (news === this.drawnFor) return;
+    this.drawnFor = news;
+    const width = MONITOR_W - (BEZEL + PAD) * 2;
+    const lines: string[] = [];
+    for (const item of [...news].reverse()) {
+      const wrapped = wrapText(`${timeOf(item.at)} ${item.text}`, width, measureNews);
+      if (lines.length > 0 && lines.length + wrapped.length > this.maxLines) break;
+      lines.push(...wrapped);
+    }
+    if (lines.length > this.maxLines) lines.splice(this.maxLines - 1, Infinity, `${lines[this.maxLines - 1] ?? ""}…`);
+    this.body.setText(news.length === 0 ? "速報はまだありません" : lines.join("\n"));
+  }
+
+  // 出している文と、モニターの枠の四角。
+  drawn(): { text: string; box: Box } {
+    return { text: this.body.text, box: this.box };
+  }
+}
+
+// 今日なら「12:34」、ほかの日なら「12/16 12:34」。
+function timeOf(at: number): string {
+  const date = new Date(at);
+  const time = date.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
+  return date.toDateString() === new Date().toDateString() ? time : `${date.getMonth() + 1}/${date.getDate()} ${time}`;
+}

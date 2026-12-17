@@ -20,7 +20,7 @@ const RETRY_WATCH_MS = 5000;
 const OFFLINE_MS = 4500;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
-// 画面の上の端には、つながり具合と「ログアウト」が重なる。ここのマスはタップしない。下の端の吹き出しを打つ欄に重なるマスも、タップしない。
+// 画面の上の端には、つながり具合と「メニュー」が重なる。ここのマスはタップしない。下の端の吹き出しを打つ欄に重なるマスも、タップしない。
 const TOP_BAR_CSS_PX = 40;
 // 下の端の欄より、マスの真ん中がこれだけ上にあれば、タップは町に届く。
 const ABOVE_TALK_BAR_CSS_PX = 4;
@@ -77,10 +77,10 @@ function walkDuration(motion: Motion): number {
 }
 
 const LOGIN_SHOWN = `!document.getElementById("login").hidden`;
-// 「GitHub でログイン」のボタンだけが出ていて、町も、つながり具合も、「ログアウト」も、吹き出しを打つ欄も出ていない。
+// 「GitHub でログイン」のボタンだけが出ていて、町も、つながり具合も、「メニュー」も、吹き出しを打つ欄も出ていない。
 const LOGIN_ONLY =
   `${LOGIN_SHOWN} && document.getElementById("login").getAttribute("href") === "/auth/login"` +
-  ` && document.getElementById("logout").hidden && document.querySelector("#game canvas") === null` +
+  ` && document.getElementById("menu-button").hidden && document.getElementById("menu").hidden && document.querySelector("#game canvas") === null` +
   ` && document.getElementById("status").textContent === "" && document.getElementById("talk").hidden`;
 const TALK_STOPPED = `document.getElementById("send").disabled && document.getElementById("stamp-button").disabled`;
 const STATUS = `document.getElementById("status").dataset.status`;
@@ -207,8 +207,9 @@ async function run(port: number): Promise<void> {
     tabs,
   );
 
+  await other.click("#menu-button");
   await other.loading(() => other.click("#logout"));
-  check(await other.waitFor(LOGIN_ONLY), "「ログアウト」を押すと、「GitHub でログイン」のボタンだけが出る");
+  check(await other.waitFor(LOGIN_ONLY), "「メニュー」を開いて「ログアウト」を押すと、「GitHub でログイン」のボタンだけが出る");
   const { cookies } = (await other.send("Network.getCookies", { urls: [PAGE_URL] })) as { cookies: { name: string }[] };
   check(
     !cookies.some((cookie) => cookie.name === SESSION_COOKIE),

@@ -4,6 +4,7 @@ import townJson from "../../assets/maps/town.json";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
 import { findPath } from "./path";
+import { type Box, ClockTower, NewsMonitor } from "./plaza-view";
 import { SpeechBubble, StampMark } from "./talk-view";
 
 const TILE_PX = 32;
@@ -20,6 +21,8 @@ type Avatar = {
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
   private readonly avatars = new Map<MemberId, Avatar>();
+  private tower: ClockTower | undefined;
+  private monitor: NewsMonitor | undefined;
 
   constructor(town: TownConnection) {
     super("town");
@@ -51,6 +54,12 @@ export class TownScene extends Phaser.Scene {
         .setAlpha(0.5);
     }
 
+    // 広場の上の方に、時計塔と、その右にモニターを置く。出発点のまわりから、どちらも画面に映る。丸はその上を歩ける。
+    const plaza = TOWN_MAP.regions.find((region) => region.kind === "plaza");
+    if (plaza === undefined) throw new Error("町の地図に、広場がない");
+    this.tower = new ClockTower(this, (plaza.x + 2.5) * TILE_PX, (plaza.y + 3) * TILE_PX);
+    this.monitor = new NewsMonitor(this, (plaza.x + 4.5) * TILE_PX, (plaza.y + 0.25) * TILE_PX);
+
     this.cameras.main
       .setBounds(0, 0, TOWN_MAP.width * TILE_PX, TOWN_MAP.height * TILE_PX)
       .setZoom(TILE_CSS_PX / TILE_PX);
@@ -65,11 +74,14 @@ export class TownScene extends Phaser.Scene {
       Object.assign(window, {
         tileOnScreen: (tile: Tile) => this.tileOnScreen(tile),
         avatarsOnScreen: () => this.avatarsOnScreen(),
+        plazaOnScreen: () => this.plazaOnScreen(),
       });
     }
   }
 
   override update(): void {
+    this.tower?.show(this.town.facility);
+    this.monitor?.show(this.town.news);
     for (const [memberId, avatar] of this.avatars) {
       if (this.town.members.has(memberId)) continue;
       avatar.body.destroy();
@@ -132,6 +144,24 @@ export class TownScene extends Phaser.Scene {
     return {
       x: canvas.left + onCamera(point.x, camera.scrollX, camera.width) * cssPerPx,
       y: canvas.top + onCamera(point.y, camera.scrollY, camera.height) * cssPerPx,
+    };
+  }
+
+  // 町の上の四角が、ページのどこ（CSS px）に描かれているか。
+  private boxOnScreen(box: Box): Box {
+    const topLeft = this.worldOnScreen({ x: box.left, y: box.top });
+    const bottomRight = this.worldOnScreen({ x: box.right, y: box.bottom });
+    return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
+  }
+
+  // 時計塔の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。
+  private plazaOnScreen() {
+    const tower = this.tower?.drawn();
+    const monitor = this.monitor?.drawn();
+    if (tower == null || monitor === undefined) return null;
+    return {
+      facility: { label: tower.label, bar: tower.bar, ...this.boxOnScreen(tower.box) },
+      monitor: { text: monitor.text, ...this.boxOnScreen(monitor.box) },
     };
   }
 

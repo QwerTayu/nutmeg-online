@@ -1,6 +1,8 @@
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
+import { Menu } from "./menu";
 import { TalkBar } from "./talk-bar";
+import { Toast } from "./toast";
 import { TownScene } from "./town-scene";
 
 // 段階 0 の画面が保存していた、ブラウザで作った仮の ID と、打った名前。ログインに替えたので、開いたときに消す。
@@ -20,15 +22,19 @@ const logout = document.getElementById("logout");
 if (login === null || status === null || logout === null) throw new Error("index.html に #login・#status・#logout がない");
 
 const enter = (): void => {
-  logout.hidden = false;
+  new Menu().show();
+  const toast = new Toast();
   const talk = new TalkBar((message) => town.send(message));
   talk.show();
-  const town = new TownConnection((next) => {
-    status.textContent = STATUS_TEXT[next];
-    status.dataset.status = next;
-    talk.setOpen(next === "open");
-    // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
-    if (next === "loggedOut") location.reload();
+  const town = new TownConnection({
+    onStatus: (next) => {
+      status.textContent = STATUS_TEXT[next];
+      status.dataset.status = next;
+      talk.setOpen(next === "open");
+      // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
+      if (next === "loggedOut") location.reload();
+    },
+    onNews: (news) => toast.show(news.text),
   });
   new Phaser.Game({
     type: Phaser.AUTO,
