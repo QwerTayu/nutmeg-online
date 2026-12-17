@@ -1,3 +1,4 @@
+import type { Facility, NewsItem } from "./growth";
 import { isRecord, parseJson } from "./json";
 import type { Motion, Path, Tile } from "./motion";
 import { type StampId, isStampId, normalizeSay } from "./talk";
@@ -16,7 +17,17 @@ export type ClientMessage =
   | { readonly t: "stamp"; readonly id: StampId };
 
 export type ServerMessage =
-  | { readonly t: "snapshot"; readonly you: MemberId; readonly members: readonly Presence[]; readonly serverNow: number }
+  | {
+      readonly t: "snapshot";
+      readonly you: MemberId;
+      readonly members: readonly Presence[];
+      readonly serverNow: number;
+      // 広場の設備の進み具合と、最近の速報（古い順、NEWS_KEPT 件まで）。
+      readonly facility: Facility;
+      readonly news: readonly NewsItem[];
+    }
+  // 活動 1 件で、設備が育ち、速報が出た。
+  | { readonly t: "grew"; readonly facility: Facility; readonly news: NewsItem }
   | { readonly t: "joined"; readonly presence: Presence }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly memberId: MemberId; readonly motion: Motion }

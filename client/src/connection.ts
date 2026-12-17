@@ -1,4 +1,16 @@
-import { CLOSE_REPLACED, type ClientMessage, type MemberId, PING, PONG, type Presence, type ServerMessage } from "@nutmeg/shared";
+import {
+  CLOSE_REPLACED,
+  type ClientMessage,
+  type Facility,
+  type MemberId,
+  NEWS_KEPT,
+  type NewsItem,
+  PING,
+  PONG,
+  type Presence,
+  type ServerMessage,
+  facilityAt,
+} from "@nutmeg/shared";
 import { Heartbeat } from "./heartbeat";
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced" | "loggedOut";
@@ -14,6 +26,9 @@ export class TownConnection {
   // メンバーごとに、いちばん新しい吹き出しとスタンプ。いつまで出すかは、描くときに at から決める。
   readonly said = new Map<MemberId, Said>();
   readonly stamped = new Map<MemberId, Stamped>();
+  // 広場の設備と、最近の速報（古い順）。変わるたびに、新しい値に置き換える。
+  facility: Facility = facilityAt(0);
+  news: readonly NewsItem[] = [];
   you: MemberId | null = null;
   private clockOffset = 0;
   private socket: WebSocket | null = null;
@@ -115,6 +130,12 @@ export class TownConnection {
         this.said.clear();
         this.stamped.clear();
         for (const presence of message.members) this.members.set(presence.memberId, presence);
+        this.facility = message.facility;
+        this.news = message.news;
+        return;
+      case "grew":
+        this.facility = message.facility;
+        this.news = [...this.news, message.news].slice(-NEWS_KEPT);
         return;
       case "joined":
         this.members.set(message.presence.memberId, message.presence);

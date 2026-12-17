@@ -3,6 +3,8 @@ import {
   CLOSE_REPLACED,
   CLOSE_STALE,
   type MemberId,
+  NEWS_KEPT,
+  type NewsItem,
   PING,
   PONG,
   type Presence,
@@ -12,6 +14,7 @@ import {
   type TalkLog,
   type Tile,
   admitTalk,
+  facilityAt,
   parseClientMessage,
   rerouteMove,
   standingAt,
@@ -41,6 +44,14 @@ export class Town extends DurableObject<Env> {
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS last_tile (member_id TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL)",
     );
+    // 広場の設備に積んだ資源の合計（place は 'plaza' の 1 行）。段と進み具合は、ここから facilityAt で出す。
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS facility (place TEXT PRIMARY KEY, built INTEGER NOT NULL)");
+    // 最近の速報。NEWS_KEPT 件より古いものは消す。activity_id は、もとになった活動の id（D1 の activities）。
+    ctx.storage.sql.exec(
+      "CREATE TABLE IF NOT EXISTS news (activity_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL)",
+    );
+    // 町に積んだ活動の id。Worker が同じ活動を 2 回渡しても（GitHub の送り直し）、1 回だけ積む。速報と違い、消さない。
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS counted_activity (activity_id INTEGER PRIMARY KEY)");
     // 画面の生存確認の ping には、ランタイムが pong を返す。眠っている Durable Object を起こさず、webSocketMessage も呼ばない。
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
@@ -67,7 +78,14 @@ export class Town extends DurableObject<Env> {
     this.ctx.acceptWebSocket(socket, [memberId]);
     socket.serializeAttachment({ presence, acceptedAt: now, talk: [] } satisfies Attachment);
 
-    const snapshot: ServerMessage = { t: "snapshot", you: memberId, members: this.presences(), serverNow: now };
+    const snapshot: ServerMessage = {
+      t: "snapshot",
+      you: memberId,
+      members: this.presences(),
+      serverNow: now,
+      facility: facilityAt(this.built()),
+      news: this.recentNews(),
+    };
     socket.send(JSON.stringify(snapshot));
     this.broadcast({ t: "joined", presence }, socket);
     // 人がいる間は、黙って死んだ socket を探す見回りを alarm で回す。次の見回りは、alarm が入れる。
@@ -156,6 +174,23 @@ export class Town extends DurableObject<Env> {
       tile.x,
       tile.y,
     );
+  }
+
+  private built(): number {
+    const [row] = this.ctx.storage.sql.exec<{ built: number }>("SELECT built FROM facility WHERE place = 'plaza'").toArray();
+    return row?.built ?? 0;
+  }
+
+  // 最近の速報を、古い順に。
+  private recentNews(): NewsItem[] {
+    return this.ctx.storage.sql
+      .exec<{ activity_id: number; at: number; text: string }>(
+        "SELECT activity_id, at, text FROM news ORDER BY at DESC, activity_id DESC LIMIT ?",
+        NEWS_KEPT,
+      )
+      .toArray()
+      .reverse()
+      .map((row) => ({ id: row.activity_id, at: row.at, text: row.text }));
   }
 
   private openSockets(memberId?: MemberId): WebSocket[] {
