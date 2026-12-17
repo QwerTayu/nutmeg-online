@@ -18,6 +18,7 @@
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot",
     "dev:bots": "pnpm --filter @nutmeg/scripts dev:bots",
-    "dev:guest": "pnpm --filter @nutmeg/scripts dev:guest"
+    "dev:guest": "pnpm --filter @nutmeg/scripts dev:guest",
+    "dev:activity": "pnpm --filter @nutmeg/scripts dev:activity"
   }
 }

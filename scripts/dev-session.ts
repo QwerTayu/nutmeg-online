@@ -13,7 +13,7 @@ export function freshMemberId(): string {
   return String(randomInt(10 ** 12, 10 ** 13));
 }
 
-// 手元の wrangler dev でだけ、この Cookie で別の町を選べる（server/src/index.ts の townName）。
+// 手元の wrangler dev でだけ、この Cookie で別の町を選べる（server/src/index.ts の townOf）。
 // 確かめるスクリプトが、手元の町の時計塔を建て終えてしまわないように、走らせるたびに新しい町で確かめる。
 export const DEV_TOWN_COOKIE = "dev_town";
 

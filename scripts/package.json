@@ -15,7 +15,8 @@
     "map:town": "node make-town-map.ts",
     "note:snapshot": "node note-snapshot.ts",
     "dev:bots": "node dev-bots.ts",
-    "dev:guest": "node dev-guest.ts"
+    "dev:guest": "node dev-guest.ts",
+    "dev:activity": "node dev-activity.ts"
   },
   "devDependencies": {
     "@nutmeg/shared": "workspace:*",
