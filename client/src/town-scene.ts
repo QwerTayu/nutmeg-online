@@ -79,6 +79,7 @@ export class TownScene extends Phaser.Scene {
       this.avatars.delete(memberId);
     }
     const now = this.town.serverNow();
+    const view = this.cameras.main.worldView;
     for (const presence of this.town.members.values()) {
       const avatar = this.avatars.get(presence.memberId) ?? this.addAvatar(presence);
       const { x, y } = positionAt(presence.motion, now);
@@ -88,7 +89,7 @@ export class TownScene extends Phaser.Scene {
       avatar.label.setText(presence.name).setPosition(centerX, y * TILE_PX - 2);
       // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
       const overLabel = avatar.label.y - avatar.label.height - 1;
-      const overBubble = avatar.bubble.show(this.town.said.get(presence.memberId), centerX, overLabel, now);
+      const overBubble = avatar.bubble.show(this.town.said.get(presence.memberId), centerX, overLabel, now, view);
       avatar.stamp.show(this.town.stamped.get(presence.memberId), centerX, overBubble - 1, now);
     }
   }
@@ -149,6 +150,8 @@ export class TownScene extends Phaser.Scene {
           text: bubbleDrawn.text,
           ...this.worldOnScreen(bubbleDrawn),
           top: this.worldOnScreen({ x: bubbleDrawn.x, y: bubbleDrawn.top }).y,
+          left: this.worldOnScreen({ x: bubbleDrawn.left, y: bubbleDrawn.y }).x,
+          right: this.worldOnScreen({ x: bubbleDrawn.right, y: bubbleDrawn.y }).x,
         },
         stamp: stampDrawn && { emoji: stampDrawn.emoji, ...this.worldOnScreen(stampDrawn) },
       };

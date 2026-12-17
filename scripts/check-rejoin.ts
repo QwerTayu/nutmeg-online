@@ -39,7 +39,7 @@ type AvatarOnScreen = {
   name: string;
   body: Point;
   radius: number;
-  bubble: (Point & { text: string; top: number }) | null;
+  bubble: (Point & { text: string; top: number; left: number; right: number }) | null;
   stamp: (Point & { emoji: string }) | null;
 };
 // ページ（CSS px）の上での、町のマスの大きさと位置。talkBarTop は、下の端の吹き出しを打つ欄の上の端。
@@ -614,6 +614,12 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     other.bubble !== null && overHead(other.bubble, other) && other.stamp.y <= other.bubble.top + 1,
     "B の吹き出しも B の頭の上に出て、あとの吹き出しが前のものに替わる。スタンプは吹き出しの上に出る",
     other,
+  );
+  // B は自分の丸から 2〜3 マス横（画面の端の近く）に立つ。吹き出しは、しっぽを B に向けたまま、画面の中に寄る。
+  check(
+    other.bubble.left >= 0 && other.bubble.right <= view.width,
+    "画面の端の近くの人の吹き出しも、画面からはみ出さない",
+    { bubble: other.bubble, body: other.body, width: view.width },
   );
   if (TALK_SCREENSHOT !== undefined) {
     await page.screenshot(TALK_SCREENSHOT);
