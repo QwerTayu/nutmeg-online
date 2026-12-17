@@ -1,24 +1,51 @@
+import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
+// NOTE.md の写しを、それを取り込んで PLAN.md を変えたコミットの ID の名前で notes/ に残す（AGENTS.md の流れ）。
+// PLAN.md を変えてコミットしたあとに打つ。notes/ も NOTE.md も git に入れない。
+
+const root = fileURLToPath(new URL("..", import.meta.url));
 const note = new URL("../NOTE.md", import.meta.url);
 const dir = new URL("../notes/", import.meta.url);
-const SNAPSHOT = /^NOTE\.(\d{8}-\d{4})\.md$/;
+const SNAPSHOT = /^NOTE\.([0-9a-f]{7,40})\.md$/;
 
-if (!existsSync(note)) throw new Error("NOTE.md がない");
+const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+
+function stop(message: string): never {
+  console.error(message);
+  process.exit(1);
+}
+
+if (!existsSync(note)) stop("NOTE.md がない");
+if (git("status", "--porcelain", "--", "PLAN.md") !== "") {
+  stop("PLAN.md にコミットしていない変更がある。先に PLAN.md をコミットしてから打つ");
+}
+const changed = git("diff-tree", "--root", "--no-commit-id", "--name-only", "-r", "HEAD").split("\n");
+if (!changed.includes("PLAN.md")) {
+  stop("直前のコミットは PLAN.md を変えていない。NOTE.md を取り込んで PLAN.md を変えたコミットのあとに打つ");
+}
+
+const head = git("rev-parse", "--short=7", "HEAD");
+const name = `NOTE.${head}.md`;
 mkdirSync(dir, { recursive: true });
+if (existsSync(new URL(name, dir))) stop(`notes/${name} はもうある`);
 
-const latest = readdirSync(dir)
-  .filter((name) => SNAPSHOT.test(name))
-  .sort()
-  .at(-1);
-const current = readFileSync(note);
-if (latest !== undefined && readFileSync(new URL(latest, dir)).equals(current)) {
-  console.log(`変わっていないので写さない。最新の写しは notes/${latest}`);
+// いちばん新しい写しは、PLAN.md を変えたコミットを新しい順に見て、写しのある最初のもの。
+const snapshots = new Map(
+  readdirSync(dir).flatMap((file) => {
+    const id = SNAPSHOT.exec(file)?.[1];
+    return id === undefined ? [] : [[git("rev-parse", "--short=7", id), file] as const];
+  }),
+);
+const latest = git("log", "--format=%h", "--abbrev=7", "--", "PLAN.md")
+  .split("\n")
+  .map((id) => snapshots.get(id))
+  .find((file) => file !== undefined);
+
+if (latest !== undefined && readFileSync(new URL(latest, dir)).equals(readFileSync(note))) {
+  console.log(`NOTE.md は notes/${latest} から変わっていないので、写さない`);
 } else {
-  const now = new Date();
-  const pad = (n: number) => String(n).padStart(2, "0");
-  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
-  const name = `NOTE.${stamp}.md`;
   copyFileSync(note, new URL(name, dir));
-  console.log(`notes/${name} に写した`);
+  console.log(`notes/${name} に写した（${git("log", "-1", "--format=%s", "HEAD")}）`);
 }

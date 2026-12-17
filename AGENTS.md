@@ -3,7 +3,11 @@
 - 実装は PLAN.md を正本にして進める。段階の順番・技術の構成・データの形は PLAN.md に従い、変えるときは先に PLAN.md の「決めたこと」に足す。
 - ゲームの構想の正本は NOTE.md。構想の側のセッションが書き足しているので、実装の側から書き換えるときはユーザーに確かめる。
 - PLAN.md と NOTE.md が食い違ったら、どちらかに合わせる前にユーザーに確かめる。
-- NOTE.md は git に入れない（.gitignore）。NOTE.md の中身を PLAN.md に取り込むときは、先に `pnpm note:snapshot` で `notes/NOTE.<日時>.md` に写しを作り（notes/ も git に入れない）、PLAN.md の「取り込んだ NOTE.md の版」に、その写しの名前と取り込んだことを書く。
+- NOTE.md は git に入れない（.gitignore）。NOTE.md から PLAN.md への取り込みは、次の流れでくり返す。
+  1. 構想の側が NOTE.md で構想を立てる。
+  2. まとまったら、PLAN.md に取り込んでコミットする。PLAN.md は公開されるので、個人の情報などは入れない（下の「公開リポジトリにする前提」）。
+  3. そのコミットのあとに `pnpm note:snapshot` を打つ。取り込んだ NOTE.md の写しが、そのコミットの ID の名前で `notes/NOTE.<コミットID>.md` に残る（notes/ も git に入れない）。直前のコミットが PLAN.md を変えていなければ、写さずに止まる。
+  4. NOTE.md の構想がまたまとまったら、1〜3 をくり返す。前の版との違いは `diff notes/NOTE.<前のID>.md NOTE.md` で、そのとき PLAN.md をどう変えたかは `git show <コミットID>` で見る。
 
 ## 公開リポジトリにする前提
 
