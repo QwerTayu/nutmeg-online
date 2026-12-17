@@ -7,3 +7,4 @@ export * from "./protocol";
 export * from "./talk";
 export * from "./town";
 export * from "./town-map";
+export * from "./visits";
