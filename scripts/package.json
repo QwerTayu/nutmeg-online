@@ -13,6 +13,7 @@
     "check:grow": "node check-grow.ts",
     "typecheck": "tsc -p .",
     "map:town": "node make-town-map.ts",
+    "pwa:icons": "node make-app-icons.ts",
     "note:snapshot": "node note-snapshot.ts",
     "dev:bots": "node dev-bots.ts",
     "dev:guest": "node dev-guest.ts",
