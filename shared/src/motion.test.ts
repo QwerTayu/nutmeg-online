@@ -19,6 +19,8 @@ function mapOf(rows: readonly string[]): TownMap {
     width: rows[0]?.length ?? 0,
     height: rows.length,
     regions: [],
+    // 道の確かめでは使わない。歩けないマスは # で書く。
+    structures: { tower: { x: 0, y: 0, width: 0, height: 0 }, monitor: { x: 0, y: 0, width: 0, height: 0 } },
     spawn: { x: 0, y: 0 },
     walkable: ({ x, y }) => rows[y]?.[x] === ".",
   };

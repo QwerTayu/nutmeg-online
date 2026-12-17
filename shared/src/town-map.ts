@@ -5,23 +5,25 @@ import type { Tile } from "./motion";
 export const REGION_KINDS = ["plaza", "room", "street"] as const;
 export type RegionKind = (typeof REGION_KINDS)[number];
 
-// 区画。範囲はマスで持つ。x, y が左上のマスで、width, height がマスの数。
-export type Region = {
-  readonly name: string;
-  readonly kind: RegionKind;
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-};
+// マスで持つ四角。x, y が左上のマスで、width, height がマスの数。
+export type TileRect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
+
+// 区画。
+export type Region = TileRect & { readonly name: string; readonly kind: RegionKind };
+
+// 広場に建てたもの。画面はこの四角の中に、時計塔とモニターを描く。
+export const STRUCTURE_NAMES = ["tower", "monitor"] as const;
+export type StructureName = (typeof STRUCTURE_NAMES)[number];
 
 export type TownMap = {
   readonly width: number;
   readonly height: number;
   readonly regions: readonly Region[];
+  // 建てたものの置き場所。この四角のマスは歩けない。
+  readonly structures: Readonly<Record<StructureName, TileRect>>;
   // つないだ人を立たせるところ。歩けるマス。
   readonly spawn: Tile;
-  // 町の中の、歩けるマスか。町の外と、歩けないタイル（壁・木）のあるマスは false。
+  // 町の中の、歩けるマスか。町の外と、歩けないタイル（壁・木）のあるマスと、建てたものの下のマスは false。
   readonly walkable: (tile: Tile) => boolean;
 };
 
@@ -110,25 +112,43 @@ export function parseTownMap(raw: unknown): TownMap {
     if (value % tileSize !== 0) fail(`${what} がマスの境目にない`);
     return value / tileSize;
   };
-  const regionLayer = layers.find((layer) => layer.type === "objectgroup" && layer.name === "regions");
-  if (regionLayer === undefined) fail("区画のレイヤー regions がない");
-  const regions = objects(regionLayer).map((region): Region => {
+  // マスの境目に合わせて置いた四角のオブジェクトを、マスの四角にする。
+  const tileRect = (o: Json, what: string): TileRect => {
+    if (o.ellipse || o.point || o.polygon || o.polyline || o.gid !== undefined) fail(`${what} が四角でない`);
+    return {
+      x: toTiles(o.x, `${what} の x`),
+      y: toTiles(o.y, `${what} の y`),
+      width: toTiles(o.width, `${what} の width`),
+      height: toTiles(o.height, `${what} の height`),
+    };
+  };
+  const objectLayer = (name: string, what: string) =>
+    layers.find((layer) => layer.type === "objectgroup" && layer.name === name) ?? fail(`${what}のレイヤー ${name} がない`);
+
+  const regions = objects(objectLayer("regions", "区画")).map((region): Region => {
     const name = region.name;
     if (typeof name !== "string" || name === "") fail("名前のない区画がある");
-    if (region.ellipse || region.point || region.polygon || region.polyline || region.gid !== undefined) {
-      fail(`区画 ${name} が四角でない`);
-    }
+    const rect = tileRect(region, `区画 ${name}`);
     const kind = property(region, "kind");
     const known = REGION_KINDS.find((k) => k === kind);
     if (known === undefined) fail(`区画 ${name} の kind が ${REGION_KINDS.join("・")} のどれでもない`);
-    const rect = {
-      x: toTiles(region.x, `区画 ${name} の x`),
-      y: toTiles(region.y, `区画 ${name} の y`),
-      width: toTiles(region.width, `区画 ${name} の width`),
-      height: toTiles(region.height, `区画 ${name} の height`),
-    };
     return { name, kind: known, ...rect };
   });
+
+  // 建てたものは、名前（tower・monitor）ごとに 1 つずつ置く。その下のマスは歩けなくする。
+  const placed = new Map<StructureName, TileRect>();
+  for (const o of objects(objectLayer("structures", "建てたもの"))) {
+    const name = STRUCTURE_NAMES.find((n) => n === o.name) ?? fail(`建てたもの ${String(o.name)} は ${STRUCTURE_NAMES.join("・")} のどれでもない`);
+    if (placed.has(name)) fail(`建てたもの ${name} が 2 つある`);
+    placed.set(name, tileRect(o, `建てたもの ${name}`));
+  }
+  const structure = (name: StructureName) => placed.get(name) ?? fail(`建てたもの ${name} がない`);
+  const structures = { tower: structure("tower"), monitor: structure("monitor") };
+  for (const rect of placed.values()) {
+    for (let y = rect.y; y < rect.y + rect.height; y++) {
+      for (let x = rect.x; x < rect.x + rect.width; x++) if (walkable({ x, y })) grid[y * width + x] = 0;
+    }
+  }
 
   const spawnObject = layers
     .filter((layer) => layer.type === "objectgroup")
@@ -141,5 +161,5 @@ export function parseTownMap(raw: unknown): TownMap {
   };
   if (!walkable(spawn)) fail(`出発点 ${spawn.x},${spawn.y} が歩けるマスでない`);
 
-  return { width, height, regions, spawn, walkable };
+  return { width, height, regions, structures, spawn, walkable };
 }

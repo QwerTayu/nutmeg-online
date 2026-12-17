@@ -1,8 +1,8 @@
 import { describe, expect, test } from "vitest";
 import townJson from "../../assets/maps/town.json";
-import { MAX_PATH_TILES, type Tile } from "./motion";
+import { MAX_PATH_TILES, type Tile, rerouteMove, standingAt } from "./motion";
 import { TOWN_MAP } from "./town";
-import { type Region, type TownMap, parseTownMap, regionAt } from "./town-map";
+import { type Region, type TileRect, type TownMap, parseTownMap, regionAt } from "./town-map";
 
 const STEPS: readonly Tile[] = [
   { x: 1, y: 0 },
@@ -33,6 +33,10 @@ function stepsFrom(map: TownMap, from: Tile): Map<string, number> {
     }
   }
   return steps;
+}
+
+function tilesIn({ x, y, width, height }: TileRect): Tile[] {
+  return Array.from({ length: width * height }, (_, i) => ({ x: x + (i % width), y: y + Math.floor(i / width) }));
 }
 
 function edgeTiles({ x, y, width, height }: Region): Tile[] {
@@ -83,6 +87,27 @@ describe("the town map (assets/maps/town.json)", () => {
     }
   });
 
+  // 画面もサーバーも、同じ TOWN_MAP.walkable で道を作り・確かめるので、時計塔とモニターの上を丸が歩かない。
+  test("keeps people off the tiles under the clock tower and the monitor, which stand in the plaza", () => {
+    for (const [name, rect] of Object.entries(TOWN_MAP.structures)) {
+      const under = tilesIn(rect);
+      expect(under.length, name).toBeGreaterThan(0);
+      expect(under.filter((tile) => TOWN_MAP.walkable(tile)), name).toEqual([]);
+      expect(under.every((tile) => regionAt(TOWN_MAP, tile)?.kind === "plaza"), name).toBe(true);
+    }
+  });
+
+  test("lets the server refuse a walk onto the clock tower from the tile below it", () => {
+    const { tower } = TOWN_MAP.structures;
+    const below = { x: tower.x, y: tower.y + tower.height };
+    const onTower = { x: tower.x, y: tower.y + tower.height - 1 };
+    expect(TOWN_MAP.walkable(below)).toBe(true);
+    expect(rerouteMove({ current: standingAt(below, 0), path: [below, onTower], now: 0, map: TOWN_MAP })).toEqual({
+      ok: false,
+      reason: "blocked",
+    });
+  });
+
   test("lets you walk from the spawn to every walkable tile", () => {
     const reached = stepsFrom(TOWN_MAP, TOWN_MAP.spawn);
     const unreached = walkableTiles(TOWN_MAP).filter((tile) => !reached.has(`${tile.x},${tile.y}`));
@@ -103,6 +128,7 @@ describe("parseTownMap", () => {
     expect(walkableTiles(again)).toEqual(walkableTiles(TOWN_MAP));
     expect(again.regions).toEqual(TOWN_MAP.regions);
     expect(again.spawn).toEqual(TOWN_MAP.spawn);
+    expect(again.structures).toEqual(TOWN_MAP.structures);
   });
 
   test("ignores Tiled's flip flags when it reads a wall", () => {
@@ -129,6 +155,12 @@ describe("parseTownMap", () => {
     ["a region that is not a rectangle", (raw) => void (raw.layers[1].objects[0].ellipse = true)],
     ["no spawn", (raw) => void (raw.layers[2].objects = [])],
     ["a spawn on a wall", (raw) => void Object.assign(raw.layers[2].objects[0], { x: 16, y: 16 })],
+    ["no structures layer", (raw) => void (raw.layers[3].name = "things")],
+    ["no monitor", (raw) => void (raw.layers[3].objects = raw.layers[3].objects.filter((o: { name: string }) => o.name !== "monitor"))],
+    ["two clock towers", (raw) => void raw.layers[3].objects.push({ ...raw.layers[3].objects[0], id: 99 })],
+    ["an unknown structure", (raw) => void (raw.layers[3].objects[0].name = "fountain")],
+    ["a structure off the grid", (raw) => void (raw.layers[3].objects[0].x += 5)],
+    ["a structure over the spawn", (raw) => void Object.assign(raw.layers[3].objects[0], { x: 19 * 32, y: 14 * 32 })],
   ])("rejects %s", (_, spoil) => {
     const raw = rawTown();
     spoil(raw);
@@ -142,6 +174,7 @@ describe("regionAt", () => {
     height: 10,
     spawn: { x: 0, y: 0 },
     walkable: () => true,
+    structures: { tower: { x: 8, y: 8, width: 1, height: 1 }, monitor: { x: 9, y: 8, width: 1, height: 1 } },
     regions: [
       { name: "広場", kind: "plaza", x: 2, y: 2, width: 3, height: 2 },
       { name: "部屋", kind: "room", x: 5, y: 2, width: 2, height: 2 },

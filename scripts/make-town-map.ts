@@ -44,6 +44,12 @@ const GROVES: readonly Rect[] = [
   { x: 3, y: 22, width: 3, height: 3 },
 ];
 const SPAWN: Tile = { x: 19, y: 14 };
+// 広場の上の方に建てたもの。画面はこの四角の中に描き、丸はこの上を歩けない。
+// 時計塔は、積み木と下の札・棒が収まる 3×4 マス。モニターは、その右の 5×4 マス。出発点のまわりから、どちらも画面に映る。
+const STRUCTURES: readonly { name: "tower" | "monitor"; rect: Rect }[] = [
+  { name: "tower", rect: { x: 15, y: 7, width: 3, height: 4 } },
+  { name: "monitor", rect: { x: 18, y: 7, width: 5, height: 4 } },
+];
 
 const REGIONS: readonly { name: string; kind: "plaza" | "room" | "street"; rect: Rect }[] = [
   { name: "広場", kind: "plaza", rect: PLAZA },
@@ -132,6 +138,17 @@ function townJson(ground: readonly Kind[]): string {
     x: px(SPAWN.x) + TILE / 2,
     y: px(SPAWN.y) + TILE / 2,
   };
+  const structures = STRUCTURES.map(({ name, rect }, i) => ({
+    height: px(rect.height),
+    id: spawn.id + 1 + i,
+    name,
+    rotation: 0,
+    type: "",
+    visible: true,
+    width: px(rect.width),
+    x: px(rect.x),
+    y: px(rect.y),
+  }));
   const GROUND = "@ground@";
   const map = {
     compressionlevel: -1,
@@ -141,9 +158,10 @@ function townJson(ground: readonly Kind[]): string {
       { data: GROUND, height: HEIGHT, id: 1, name: "ground", opacity: 1, type: "tilelayer", visible: true, width: WIDTH, x: 0, y: 0 },
       { draworder: "topdown", id: 2, name: "regions", objects: regions, opacity: 1, type: "objectgroup", visible: true, x: 0, y: 0 },
       { draworder: "topdown", id: 3, name: "points", objects: [spawn], opacity: 1, type: "objectgroup", visible: true, x: 0, y: 0 },
+      { draworder: "topdown", id: 4, name: "structures", objects: structures, opacity: 1, type: "objectgroup", visible: true, x: 0, y: 0 },
     ],
-    nextlayerid: 4,
-    nextobjectid: spawn.id + 1,
+    nextlayerid: 5,
+    nextobjectid: spawn.id + 1 + structures.length,
     orientation: "orthogonal",
     renderorder: "right-down",
     tiledversion: "1.11.2",

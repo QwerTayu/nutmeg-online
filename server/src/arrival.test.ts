@@ -22,6 +22,9 @@ describe("arrivalTile", () => {
   test.each([
     ["a wall", aWall()],
     ["outside the town", { x: TOWN_MAP.width + 3, y: 2 }],
+    // 時計塔とモニターのマスを歩けなくする前に、そこまで歩いて止まった人。
+    ["under the clock tower", { x: TOWN_MAP.structures.tower.x, y: TOWN_MAP.structures.tower.y }],
+    ["under the monitor", { x: TOWN_MAP.structures.monitor.x + 1, y: TOWN_MAP.structures.monitor.y + 1 }],
   ])("stands a member whose stored tile is now %s on a walkable tile near the spawn", (_, stored) => {
     expect(TOWN_MAP.walkable(stored)).toBe(false);
     for (const random of draws) {
