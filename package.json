@@ -14,6 +14,7 @@
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
     "check:auth": "pnpm --filter @nutmeg/scripts check:auth",
     "check:talk": "pnpm --filter @nutmeg/scripts check:talk",
+    "check:grow": "pnpm --filter @nutmeg/scripts check:grow",
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot",
     "dev:bots": "pnpm --filter @nutmeg/scripts dev:bots",

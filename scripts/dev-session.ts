@@ -1,4 +1,4 @@
-import { createHmac, randomInt } from "node:crypto";
+import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 // ログインの Cookie の名前（server/src/session.ts の SESSION_COOKIE と同じ）。
@@ -11,6 +11,14 @@ export type FakeMember = { readonly memberId: string; readonly login: string; re
 // 同じ ID だと前に走らせたときのマスから始まる。今の GitHub の ID よりずっと大きい数にして、本物の人と重ならないようにする。
 export function freshMemberId(): string {
   return String(randomInt(10 ** 12, 10 ** 13));
+}
+
+// 手元の wrangler dev でだけ、この Cookie で別の町を選べる（server/src/index.ts の townName）。
+// 確かめるスクリプトが、手元の町の時計塔を建て終えてしまわないように、走らせるたびに新しい町で確かめる。
+export const DEV_TOWN_COOKIE = "dev_town";
+
+export function freshTown(): string {
+  return `check-${randomBytes(8).toString("hex")}`;
 }
 
 // server/.dev.vars の値を読む。確かめるスクリプトは、読んだ値を表に出さない。

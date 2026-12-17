@@ -1,6 +1,6 @@
 import type { ClientMessage, Motion, Presence, ServerMessage } from "@nutmeg/shared";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
-import { SESSION_COOKIE, signedSession } from "./dev-session.ts";
+import { DEV_TOWN_COOKIE, SESSION_COOKIE, signedSession } from "./dev-session.ts";
 
 const TIMEOUT_MS = 3000;
 
@@ -66,8 +66,10 @@ export class Peer {
   }
 
   // 画面と同じく、ログインの Cookie を付けてつなぐ。Cookie は手元の SESSION_SECRET で、仮のメンバーとして作る。
-  static async connect(baseUrl: string, label: string, memberId: string): Promise<Peer> {
-    const cookie = `${SESSION_COOKIE}=${signedSession({ memberId, login: `test-${memberId}`, name: label })}`;
+  // town を渡すと、手元の wrangler dev でだけ、その町につなぐ（dev-session.ts の DEV_TOWN_COOKIE）。
+  static async connect(baseUrl: string, label: string, memberId: string, { town }: { town?: string } = {}): Promise<Peer> {
+    const session = `${SESSION_COOKIE}=${signedSession({ memberId, login: `test-${memberId}`, name: label })}`;
+    const cookie = town === undefined ? session : `${session}; ${DEV_TOWN_COOKIE}=${town}`;
     const ws = new WebSocket(`${baseUrl}/ws`, { headers: { Cookie: cookie } });
     const peer = new Peer(label, ws);
     await new Promise<void>((resolve, reject) => {
