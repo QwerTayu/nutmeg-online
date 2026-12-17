@@ -1,7 +1,7 @@
 import { SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS } from "@nutmeg/shared";
 import Phaser from "phaser";
 import type { Said, Stamped } from "./connection";
-import { wrapText } from "./wrap";
+import { measurer, wrapText } from "./wrap";
 
 // 大きさは町の px。カメラが 44/32 倍に寄せるので（client/src/town-scene.ts）、CSS px ではこの約 1.4 倍になる。
 // 吹き出しの字は CSS px で約 18、吹き出しの幅は CSS px で約 200 まで。
@@ -19,10 +19,7 @@ const STAMP_GROW_MS = 150;
 const FADE_MS = 400;
 
 // 折り返しの幅を測る。吹き出しの字と同じ書体で測る。
-const measurer = document.createElement("canvas").getContext("2d");
-if (measurer === null) throw new Error("文の幅を測る canvas が作れない");
-measurer.font = `${FONT_PX}px sans-serif`;
-const measure = (s: string) => measurer.measureText(s).width;
+const measure = measurer(FONT_PX);
 
 // 出てから age たったときの濃さ。life の FADE_MS 手前から薄くなり、life で 0（消える）。
 function fade(age: number, life: number): number {

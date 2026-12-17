@@ -1,3 +1,11 @@
+// 大きさ fontPx の sans-serif で描いたときの、文の幅を測る関数。wrapText の measure に渡す。
+export function measurer(fontPx: number): (s: string) => number {
+  const context = document.createElement("canvas").getContext("2d");
+  if (context === null) throw new Error("文の幅を測る canvas が作れない");
+  context.font = `${fontPx}px sans-serif`;
+  return (s) => context.measureText(s).width;
+}
+
 const WORDS = new Intl.Segmenter("ja", { granularity: "word" });
 const GRAPHEMES = new Intl.Segmenter("ja", { granularity: "grapheme" });
 

@@ -9,16 +9,11 @@ import {
   normalizeSay,
   talkOpensAt,
 } from "@nutmeg/shared";
+import { element } from "./element";
 
 // サーバーは届いた時刻で連投を数え、こちらは送った時刻で数える。届くまでの遅れが毎回少し違っても、
 // サーバーに捨てられる分を送らないように、窓を長めに取る。
 const WINDOW_MS = TALK_WINDOW_MS + 500;
-
-function element<T extends HTMLElement>(id: string, type: new () => T): T {
-  const found = document.getElementById(id);
-  if (!(found instanceof type)) throw new Error(`index.html に #${id} がない`);
-  return found;
-}
 
 // 画面の下の、吹き出しを打つ欄・送るボタン・スタンプのボタンとパレット。
 // つながっていない間と、連投の上限に当たっている間は、ボタンを止める。欄は止めず、打った文は残す。
