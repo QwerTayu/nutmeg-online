@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import {
   CLOSE_REPLACED,
   CLOSE_STALE,
+  type CountedActivity,
   type MemberId,
   NEWS_KEPT,
   type NewsItem,
@@ -15,6 +16,7 @@ import {
   type Tile,
   admitTalk,
   facilityAt,
+  growTown,
   parseClientMessage,
   rerouteMove,
   standingAt,
@@ -123,6 +125,36 @@ export class Town extends DurableObject<Env> {
         return;
       }
     }
+  }
+
+  // Worker が D1 に書いた活動を、広場の設備に積み、育つたびに全員に grew を流す（Worker から RPC で呼ぶ）。
+  // 前に積んだ活動（counted_activity にあるもの）は積まないので、GitHub が同じ配達を送り直しても、町は 1 回だけ育つ。
+  grow(activities: readonly CountedActivity[]): void {
+    const { sql } = this.ctx.storage;
+    const grew = this.ctx.storage.transactionSync(() => {
+      const ids = activities.map((activity) => activity.id);
+      const counted = sql
+        .exec<{ activity_id: number }>(
+          `SELECT activity_id FROM counted_activity WHERE activity_id IN (${ids.map(() => "?").join(", ")})`,
+          ...ids,
+        )
+        .toArray();
+      const result = growTown(this.built(), activities, new Set(counted.map((row) => row.activity_id)), Date.now());
+      for (const { news } of result.grew) {
+        sql.exec("INSERT INTO counted_activity (activity_id) VALUES (?)", news.id);
+        sql.exec("INSERT INTO news (activity_id, at, text) VALUES (?, ?, ?)", news.id, news.at, news.text);
+      }
+      sql.exec(
+        "INSERT INTO facility (place, built) VALUES ('plaza', ?) ON CONFLICT (place) DO UPDATE SET built = excluded.built",
+        result.built,
+      );
+      sql.exec(
+        "DELETE FROM news WHERE activity_id NOT IN (SELECT activity_id FROM news ORDER BY at DESC, activity_id DESC LIMIT ?)",
+        NEWS_KEPT,
+      );
+      return result.grew;
+    });
+    for (const { facility, news } of grew) this.broadcast({ t: "grew", facility, news });
   }
 
   override webSocketClose(ws: WebSocket, code: number, reason: string): void {

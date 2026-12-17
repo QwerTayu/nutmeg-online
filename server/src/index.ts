@@ -1,9 +1,9 @@
-import { parseGithubWebhook } from "@nutmeg/shared";
+import { readOptIn, receiveGithubWebhook, writeOptIn } from "./activity";
 import { callback, login, logout, me } from "./auth";
 import type { Env } from "./env";
 import type { GithubUser } from "./github";
-import { sessionOf } from "./session";
-import { verifyGithubSignature } from "./signature";
+import { readCookie, sessionOf } from "./session";
+import type { Town } from "./town";
 
 export { Town } from "./town";
 
@@ -11,7 +11,7 @@ type Route = (request: Request, env: Env) => Promise<Response> | Response;
 
 const ROUTES: Record<string, Route> = {
   "GET /ws": enterTown,
-  "POST /webhooks/github": receiveGithubWebhook,
+  "POST /webhooks/github": (request, env) => receiveGithubWebhook(request, env, townOf(request, env)),
   "GET /auth/login": login,
   "GET /auth/callback": (request, env) =>
     callback(request, env, {
@@ -20,6 +20,8 @@ const ROUTES: Record<string, Route> = {
       now: Date.now(),
     }),
   "GET /auth/me": (request, env) => me(request, env, Date.now()),
+  "GET /auth/me/activity": (request, env) => readOptIn(request, env, Date.now()),
+  "POST /auth/me/activity": (request, env) => writeOptIn(request, env, Date.now()),
   "POST /auth/logout": logout,
 };
 
@@ -30,30 +32,27 @@ export default {
   },
 } satisfies ExportedHandler<Env>;
 
+// 町は 1 つ。手元の wrangler dev でだけ、確かめるスクリプト（scripts/check-grow.ts）が Cookie の dev_town で別の町を選べる。
+// 走らせるたびに新しい町で確かめ、手元の町の時計塔を建て終えないようにするため。process.env.NODE_ENV は wrangler が
+// バンドルするときに置き換える文字列で、wrangler deploy では "production" になるので、本番の Worker ではいつも同じ町になる。
+const TOWN = "town";
+const DEV_TOWN_COOKIE = "dev_town";
+const DEV_TOWN = /^check-[0-9a-f]{16}$/;
+
+function townOf(request: Request, env: Env): DurableObjectStub<Town> {
+  const dev = process.env.NODE_ENV === "development" ? readCookie(request, DEV_TOWN_COOKIE) : null;
+  return env.TOWN.getByName(dev !== null && DEV_TOWN.test(dev) ? dev : TOWN);
+}
+
 // 町に入る。ログインの Cookie がなければ、町の Durable Object を起こさずに 401 で断る。
 async function enterTown(request: Request, env: Env): Promise<Response> {
   const session = await sessionOf(request, env.SESSION_SECRET, Date.now());
   if (session === null) return new Response("login required", { status: 401 });
-  return env.TOWN.getByName("town").fetch(request);
-}
-
-async function receiveGithubWebhook(request: Request, env: Env): Promise<Response> {
-  const body = new Uint8Array(await request.arrayBuffer());
-  const signature = request.headers.get("X-Hub-Signature-256");
-  if (!(await verifyGithubSignature({ secret: env.GITHUB_WEBHOOK_SECRET, body, signature }))) {
-    return new Response("bad signature", { status: 401 });
-  }
-  const events = parseGithubWebhook({
-    event: request.headers.get("X-GitHub-Event"),
-    deliveryId: request.headers.get("X-GitHub-Delivery"),
-    body: new TextDecoder().decode(body),
-  });
-  if (events === null) return new Response("malformed payload", { status: 400 });
-  console.log("github activity", JSON.stringify(events));
-  return new Response(null, { status: 202 });
+  return townOf(request, env).fetch(request);
 }
 
 // 初めてログインした人はメンバーの表に足し、2 回目からはログイン名・表示名・アバターと最後にログインした時刻を書き直す。
+// 活動を読む希望（activity_opt_in・opted_in_at）は書き換えない。
 async function saveMember(db: D1Database, user: GithubUser, now: number): Promise<void> {
   await db
     .prepare(

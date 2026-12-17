@@ -151,17 +151,19 @@ async function counting(town: string, a: Member, c: Member): Promise<void> {
   await setting(c, true);
   await nothingGrew("bot として届いた活動は、その ID の人が希望していても数えない", await send("merged", actor(c, true), later, town), o, p);
   await send("review", actor(c), later, town);
-  const review = await o.next("grew");
+  const { atA: review, atB: reviewAtP } = await grewAtBoth(o, p);
   check(
-    same(review.facility, { stage: 1, progress: 2 }) &&
+    same(review, reviewAtP) &&
+      same(review.facility, { stage: 1, progress: 2 }) &&
       review.news.text === "テスト C さんがレビューし、時計塔に資源が 2 届いた（次の段まで 2/10）",
     "希望した C のレビューは、2 資源を積む",
     review,
   );
   await send("push", actor(a), later, town);
-  const push = await o.next("grew");
+  const { atA: push, atB: pushAtP } = await grewAtBoth(o, p);
   check(
-    same(push.facility, { stage: 1, progress: 3 }) &&
+    same(push, pushAtP) &&
+      same(push.facility, { stage: 1, progress: 3 }) &&
       push.news.text === "テスト A さんが push し、時計塔に資源が 1 届いた（次の段まで 3/10）",
     "希望した A の push は、1 資源を積む",
     push,
