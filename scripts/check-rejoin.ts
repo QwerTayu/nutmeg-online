@@ -155,6 +155,17 @@ async function run(port: number): Promise<void> {
     "端末の px が CSS px の 3 倍の画面では、町の canvas は画面いっぱいの大きさで、中は 3 倍の細かさで描く",
     canvas,
   );
+  const bars = await page.evaluate<{ top: number; talkTop: number }>(
+    `(() => { const rect = (id) => document.getElementById(id).getBoundingClientRect();` +
+      ` return { top: Math.max(rect("status").bottom, rect("menu-button").bottom), talkTop: rect("talk").top }; })()`,
+  );
+  const middle = (bars.top + bars.talkTop) / 2;
+  const avatarY = firstView.at(from).y;
+  check(
+    Math.abs(avatarY - middle) <= 2,
+    "カメラは、自分の丸を、上のつながり具合と「メニュー」の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く",
+    { avatarY, middle, ...bars },
+  );
   const walked = await page.walkTo(target, first.you, firstView);
   check(
     walked !== undefined && isDeepStrictEqual(walked.motion.path.at(-1), target),
@@ -356,6 +367,9 @@ async function homeScreen(page: Page): Promise<void> {
 const NOTCH = { top: 47, bottom: 34, left: 0, right: 0 };
 
 async function safeArea(page: Page): Promise<void> {
+  // 町は、つながったときではなく、絵を読み込んでから描き始め、そのときに上下の欄の高さを測る（client/src/town-scene.ts の frame）。
+  // 画面の大きさが変わらないので、作った切り欠きを測ったまま残らないよう、描き始めてから切り欠きを作る。
+  check(await page.waitFor("typeof window.tileOnScreen === 'function'"), "町を描き始める");
   await page.send("Emulation.setSafeAreaInsetsOverride", { insets: NOTCH });
   const shown = await page.evaluate<{ status: number; menuButton: number; say: number; talk: number; height: number }>(
     `(() => {

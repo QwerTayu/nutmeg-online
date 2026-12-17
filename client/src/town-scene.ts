@@ -3,9 +3,10 @@ import Phaser from "phaser";
 import townJson from "../../assets/maps/town.json";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
+import { type Covered, framing } from "./framing";
 import { findPath } from "./path";
 import { type Box, ClockTower, NewsMonitor } from "./plaza-view";
-import { TILE_PX, canvasPxPerTownPx } from "./scale";
+import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
 import { SpeechBubble, StampMark } from "./talk-view";
 
 type Avatar = {
@@ -20,6 +21,8 @@ export class TownScene extends Phaser.Scene {
   private readonly avatars = new Map<MemberId, Avatar>();
   private tower: ClockTower | undefined;
   private monitor: NewsMonitor | undefined;
+  // カメラの真ん中を、自分の丸からどれだけずらすか（frame が決める）。
+  private followOffsetY = 0;
 
   constructor(town: TownConnection) {
     super("town");
@@ -55,11 +58,8 @@ export class TownScene extends Phaser.Scene {
     this.tower = new ClockTower(this, boxOf(TOWN_MAP.structures.tower));
     this.monitor = new NewsMonitor(this, boxOf(TOWN_MAP.structures.monitor));
 
-    // 1 マスを TILE_CSS_PX の大きさに見せる。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
-    const zoom = () => this.cameras.main.setZoom(canvasPxPerTownPx());
-    this.cameras.main.setBounds(0, 0, TOWN_MAP.width * TILE_PX, TOWN_MAP.height * TILE_PX);
-    zoom();
-    this.scale.on(Phaser.Scale.Events.RESIZE, zoom);
+    this.frame();
+    this.scale.on(Phaser.Scale.Events.RESIZE, () => this.frame());
 
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       const { x, y } = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
@@ -103,12 +103,38 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
+  // カメラの倍率と、自分の丸を置くところを決める。画面の大きさが変わるたびに決め直す。
+  // 1 マスを TILE_CSS_PX の大きさに見せる。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
+  // 自分の丸は、上のつながり具合と「メニュー」の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く。
+  private frame(): void {
+    const { followOffsetY, bounds } = framing(
+      this.coveredByBars(),
+      { width: TOWN_MAP.width * TILE_PX, height: TOWN_MAP.height * TILE_PX },
+      TILE_CSS_PX / TILE_PX,
+    );
+    this.followOffsetY = followOffsetY;
+    this.cameras.main
+      .setZoom(canvasPxPerTownPx())
+      .setBounds(bounds.x, bounds.y, bounds.width, bounds.height)
+      .setFollowOffset(0, followOffsetY);
+  }
+
+  // 町の canvas の上と下に、HTML の欄が重なっている高さ（CSS px）。
+  private coveredByBars(): Covered {
+    const canvas = this.game.canvas.getBoundingClientRect();
+    const rect = (id: string) => document.getElementById(id)?.getBoundingClientRect();
+    const topRow = Math.max(...["status", "menu-button"].map((id) => rect(id)?.bottom ?? canvas.top));
+    const talk = document.getElementById("talk");
+    const talkTop = talk === null || talk.hidden ? canvas.bottom : talk.getBoundingClientRect().top;
+    return { top: Math.max(0, topRow - canvas.top), bottom: Math.max(0, canvas.bottom - talkTop) };
+  }
+
   private addAvatar(presence: Presence): Avatar {
     const isYou = presence.memberId === this.town.you;
     const body = this.add.circle(0, 0, TILE_PX * 0.38, colorOf(presence.memberId));
     if (isYou) {
       body.setStrokeStyle(3, 0xffffff);
-      this.cameras.main.startFollow(body, true);
+      this.cameras.main.startFollow(body, true, 1, 1, 0, this.followOffsetY);
     }
     const label = this.add
       .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: canvasPxPerTownPx() })
