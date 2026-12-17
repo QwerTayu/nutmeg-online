@@ -7,8 +7,8 @@
     "bindings": [{ "name": "TOWN", "class_name": "Town" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Town"] }],
-  // 仮の公開先（2026-12-17。PLAN.md の決めたこと）。
-  "routes": [{ "pattern": "nutmeg-online.miruomo.com", "custom_domain": true }],
+  // 仮の公開先（nutmeg-online.miruomo.com）は、ここに routes として書かず、pnpm deploy:prod が --domain で渡す。
+  // ここに書くと、wrangler dev が届いたリクエストの URL をそのドメインに書き換え、手元のログインの戻り先が本番になる（2026-12-17 に測った）。
   // 画面は、ビルドした client を Worker から配る（pnpm deploy が先にビルドする）。/ws・/auth・/webhooks だけを Worker のコードが受ける。
   "assets": {
     "directory": "../client/dist",

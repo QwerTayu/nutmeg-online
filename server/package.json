@@ -8,7 +8,7 @@
     "typecheck": "tsc -p .",
     "test": "vitest run",
     "db:migrate:remote": "wrangler d1 migrations apply nutmeg-online --remote",
-    "deploy:prod": "wrangler deploy"
+    "deploy:prod": "wrangler deploy --domain nutmeg-online.miruomo.com"
   },
   "dependencies": {
     "@nutmeg/shared": "workspace:*"
