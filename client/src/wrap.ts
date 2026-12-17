@@ -8,9 +8,31 @@ export function measurer(fontPx: number): (s: string) => number {
 
 const WORDS = new Intl.Segmenter("ja", { granularity: "word" });
 const GRAPHEMES = new Intl.Segmenter("ja", { granularity: "grapheme" });
+// 行の頭に置かない字（閉じかっこと句読点）と、行の終わりに置かない字（開きかっこ）。
+const NO_LINE_START = /^[、。，．,.!?！？)）」』】〕］｝〉》]+$/u;
+const NO_LINE_END = /^[(（「『【〔［｛〈《]+$/u;
 
-// 吹き出しの文を、幅 width に収まる行に分ける。語の切れ目（日本語は辞書で区切った語）で折り返し、
-// 1 語で width を超えるときだけ、字の切れ目で折る。絵文字の途中では切らない。行の端の空白は落とす。
+// 語の切れ目で分け、閉じかっこと句読点は前の語に、開きかっこは次の語に付ける。
+function words(text: string): string[] {
+  const joined: string[] = [];
+  let opening = "";
+  for (const { segment } of WORDS.segment(text)) {
+    if (NO_LINE_END.test(segment)) {
+      opening += segment;
+    } else if (opening === "" && joined.length > 0 && NO_LINE_START.test(segment)) {
+      joined[joined.length - 1] += segment;
+    } else {
+      joined.push(opening + segment);
+      opening = "";
+    }
+  }
+  if (opening !== "") joined.push(opening);
+  return joined;
+}
+
+// 吹き出しやモニターの文を、幅 width に収まる行に分ける。語の切れ目（日本語は辞書で区切った語）で折り返し、
+// 1 語で width を超えるときだけ、字の切れ目で折る。かっこと句読点は、語に付けて折る。絵文字の途中では切らない。
+// 行の端の空白は落とす。
 export function wrapText(text: string, width: number, measure: (s: string) => number): string[] {
   const lines: string[] = [];
   let line = "";
@@ -18,7 +40,7 @@ export function wrapText(text: string, width: number, measure: (s: string) => nu
     if (line.trim() !== "") lines.push(line.trimEnd());
     line = "";
   };
-  for (const { segment } of WORDS.segment(text)) {
+  for (const segment of words(text)) {
     if (measure(line + segment) <= width) {
       line += segment;
       continue;
