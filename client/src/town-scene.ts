@@ -84,7 +84,8 @@ export class TownScene extends Phaser.Scene {
       const { x, y } = positionAt(presence.motion, now);
       const centerX = (x + 0.5) * TILE_PX;
       avatar.body.setPosition(centerX, (y + 0.5) * TILE_PX);
-      avatar.label.setPosition(centerX, y * TILE_PX - 2);
+      // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
+      avatar.label.setText(presence.name).setPosition(centerX, y * TILE_PX - 2);
       // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
       const overLabel = avatar.label.y - avatar.label.height - 1;
       const overBubble = avatar.bubble.show(this.town.said.get(presence.memberId), centerX, overLabel, now);
