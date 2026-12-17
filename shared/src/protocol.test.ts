@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { PING } from "./heartbeat";
-import { MAX_SAY_LENGTH, githubMemberId, parseClientMessage } from "./protocol";
+import { githubMemberId, parseClientMessage } from "./protocol";
+import { MAX_SAY_LENGTH, STAMP_IDS } from "./talk";
 
 describe("githubMemberId", () => {
   test("writes a GitHub account id in decimal", () => {
@@ -47,6 +48,15 @@ describe("parseClientMessage", () => {
     expect(parseClientMessage(JSON.stringify({ t: "stamp", id: "clap" }))).toEqual({ t: "stamp", id: "clap" });
   });
 
+  test("reads a say as one line without the spaces around it", () => {
+    const raw = JSON.stringify({ t: "say", text: "  おはよう\n\n  みなさん\t" });
+    expect(parseClientMessage(raw)).toEqual({ t: "say", text: "おはよう みなさん" });
+  });
+
+  test.each(STAMP_IDS)("reads the stamp %s from the list", (id) => {
+    expect(parseClientMessage(JSON.stringify({ t: "stamp", id }))).toEqual({ t: "stamp", id });
+  });
+
   test.each([
     ["not JSON", "{"],
     ["a JSON array", "[]"],
@@ -58,8 +68,13 @@ describe("parseClientMessage", () => {
     ["a move with a string coordinate", JSON.stringify({ t: "move", path: [{ x: "1", y: 1 }] })],
     ["a move with a null tile", JSON.stringify({ t: "move", path: [null] })],
     ["an empty say", JSON.stringify({ t: "say", text: "" })],
+    ["a say of only spaces and newlines", JSON.stringify({ t: "say", text: " \n \t " })],
+    ["a say whose text is not a string", JSON.stringify({ t: "say", text: 42 })],
     ["a say over the length cap", JSON.stringify({ t: "say", text: "あ".repeat(MAX_SAY_LENGTH + 1) })],
     ["a stamp with a strange id", JSON.stringify({ t: "stamp", id: "<script>" })],
+    ["a stamp that is not in the list", JSON.stringify({ t: "stamp", id: "nope" })],
+    ["a stamp named after an object property", JSON.stringify({ t: "stamp", id: "__proto__" })],
+    ["a stamp without an id", JSON.stringify({ t: "stamp" })],
   ])("rejects %s", (_, raw) => {
     expect(parseClientMessage(raw)).toBeNull();
   });

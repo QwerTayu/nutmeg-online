@@ -1,5 +1,6 @@
 import { isRecord, parseJson } from "./json";
 import type { Motion, Path, Tile } from "./motion";
+import { type StampId, isStampId, normalizeSay } from "./talk";
 
 export type MemberId = string & { readonly __brand: "MemberId" };
 
@@ -12,7 +13,7 @@ export type Presence = {
 export type ClientMessage =
   | { readonly t: "move"; readonly path: Path }
   | { readonly t: "say"; readonly text: string }
-  | { readonly t: "stamp"; readonly id: string };
+  | { readonly t: "stamp"; readonly id: StampId };
 
 export type ServerMessage =
   | { readonly t: "snapshot"; readonly you: MemberId; readonly members: readonly Presence[]; readonly serverNow: number }
@@ -20,10 +21,7 @@ export type ServerMessage =
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly memberId: MemberId; readonly motion: Motion }
   | { readonly t: "said"; readonly memberId: MemberId; readonly text: string; readonly at: number }
-  | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: string; readonly at: number };
-
-export const MAX_SAY_LENGTH = 100;
-const STAMP_ID = /^[a-z0-9-]{1,32}$/;
+  | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: StampId; readonly at: number };
 
 // 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。画面はこれで閉じられたら、つなぎ直さない。
 export const CLOSE_REPLACED = 4000;
@@ -44,15 +42,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return path ? { t: "move", path } : null;
     }
     case "say": {
-      const { text } = data;
-      if (typeof text !== "string") return null;
-      const length = [...text].length;
-      return length > 0 && length <= MAX_SAY_LENGTH ? { t: "say", text } : null;
+      const text = typeof data.text === "string" ? normalizeSay(data.text) : null;
+      return text === null ? null : { t: "say", text };
     }
-    case "stamp": {
-      const { id } = data;
-      return typeof id === "string" && STAMP_ID.test(id) ? { t: "stamp", id } : null;
-    }
+    case "stamp":
+      return isStampId(data.id) ? { t: "stamp", id: data.id } : null;
     default:
       return null;
   }
