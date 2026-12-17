@@ -1,6 +1,7 @@
-import { FACILITY, type Facility, type NewsItem } from "@nutmeg/shared";
+import { FACILITY, type Facility, type NewsItem, type Point } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { canvasPxPerTownPx } from "./scale";
+import { clampScroll, maxScroll, moreBelow, scrollAfterAddedAbove, scrollThumb } from "./scroll";
 import { measurer, wrapText } from "./wrap";
 
 // 大きさと位置は町の px（1 マス 32 px）。カメラが 44/32 倍に寄せるので、CSS px ではこの約 1.4 倍になる。
@@ -127,15 +128,28 @@ const PAD = 5;
 const HEADER_PX = 9;
 const NEWS_PX = 10;
 const LINE_SPACING = 2;
+// 右の端の、どこを読んでいるかの棒の幅と、下にまだあることを知らせる、文を薄くする帯の高さ。
+const THUMB_W = 2;
+const FADE_H = 10;
+const FADE_STEPS = 5;
+const SCREEN = 0x10261a;
 const measureNews = measurer(NEWS_PX);
 
 // 広場のモニター。地図の structures の monitor の四角いっぱいに描く。丸はその上を歩けない。
-// 新しい速報から順に、時刻と文を折り返して、入るだけ出す。
+// 新しい速報を上にして、時刻と文を折り返して全部並べ、枠の中に入る分だけを見せる。指で縦になぞる（マウスのホイールを回す）と、
+// 古い速報まで送って読める（town-scene.ts）。入りきらないときは、右の端に棒を出し、下にまだあれば下の端を薄くする。
 export class NewsMonitor {
   private readonly body: Phaser.GameObjects.Text;
-  private readonly maxLines: number;
+  private readonly thumb: Phaser.GameObjects.Graphics;
+  private readonly fade: Phaser.GameObjects.Graphics;
   private readonly box: Box;
+  // 文を見せる窓の上の端と高さ。
+  private readonly viewTop: number;
+  private readonly viewHeight: number;
+  private readonly lineHeight: number;
   private drawnFor: readonly NewsItem[] | undefined;
+  private content = 0;
+  private offset = 0;
 
   // box は町の px の四角。枠の外側がこの四角に重なる。
   constructor(scene: Phaser.Scene, box: Box) {
@@ -147,7 +161,7 @@ export class NewsMonitor {
       .graphics()
       .fillStyle(0x2b2f3a)
       .fillRoundedRect(left, top, width, height, 4)
-      .fillStyle(0x10261a)
+      .fillStyle(SCREEN)
       .fillRect(left + BEZEL, top + BEZEL, width - BEZEL * 2, height - BEZEL * 2);
     const textLeft = left + BEZEL + PAD;
     const header = scene.add.text(textLeft, top + BEZEL + PAD - 2, "広場の速報", {
@@ -156,35 +170,83 @@ export class NewsMonitor {
       color: "#9fe3a8",
       resolution: canvasPxPerTownPx(),
     });
-    const bodyTop = header.y + header.height + 2;
-    this.body = scene.add.text(textLeft, bodyTop, "", {
+    this.viewTop = header.y + header.height + 2;
+    this.viewHeight = box.bottom - BEZEL - PAD - this.viewTop;
+    this.body = scene.add.text(textLeft, this.viewTop, "", {
       fontFamily: "sans-serif",
       fontSize: `${NEWS_PX}px`,
       color: "#d8f5dc",
       lineSpacing: LINE_SPACING,
       resolution: canvasPxPerTownPx(),
     });
-    const lineHeight = this.body.setText("あ").height + LINE_SPACING;
-    this.maxLines = Math.floor((this.box.bottom - BEZEL - PAD - bodyTop + LINE_SPACING) / lineHeight);
+    this.lineHeight = this.body.setText("あ").height + LINE_SPACING;
+    // 窓の外に送った行は、枠の上と下に出さない。
+    const shape = scene.make.graphics({}, false).fillRect(left + BEZEL, this.viewTop, width - BEZEL * 2, this.viewHeight);
+    this.body.setMask(shape.createGeometryMask());
+    this.fade = scene.add.graphics();
+    this.thumb = scene.add.graphics();
   }
 
   show(news: readonly NewsItem[]): void {
     if (news === this.drawnFor) return;
+    const newestBefore = this.drawnFor?.at(-1)?.id;
     this.drawnFor = news;
-    const width = this.box.right - this.box.left - (BEZEL + PAD) * 2;
+    // 右の端の棒に、文が重ならないようにする。
+    const width = this.box.right - this.box.left - (BEZEL + PAD) * 2 - THUMB_W - 2;
     const lines: string[] = [];
+    // 前に描いたときより新しい速報の行の数。上に足されるので、下を読んでいた人の見ているところをその分ずらす。
+    let addedLines = 0;
     for (const item of [...news].reverse()) {
       const wrapped = wrapText(`${timeOf(item.at)} ${item.text}`, width, measureNews);
-      if (lines.length > 0 && lines.length + wrapped.length > this.maxLines) break;
       lines.push(...wrapped);
+      if (newestBefore !== undefined && item.id > newestBefore) addedLines += wrapped.length;
     }
-    if (lines.length > this.maxLines) lines.splice(this.maxLines - 1, Infinity, `${lines[this.maxLines - 1] ?? ""}…`);
     this.body.setText(news.length === 0 ? "速報はまだありません" : lines.join("\n"));
+    this.content = this.body.height;
+    this.offset = scrollAfterAddedAbove(this.offset, addedLines * this.lineHeight, this.content, this.viewHeight);
+    this.place();
   }
 
-  // 出している文と、モニターの枠の四角。
-  drawn(): { text: string; box: Box } {
-    return { text: this.body.text, box: this.box };
+  // 町の px の点が、モニターの枠の中か。
+  holds({ x, y }: Point): boolean {
+    return x >= this.box.left && x < this.box.right && y >= this.box.top && y < this.box.bottom;
+  }
+
+  // 文を dy（町の px）だけ上に送る。負なら下に戻す。
+  scrollBy(dy: number): void {
+    const next = clampScroll(this.offset + dy, this.content, this.viewHeight);
+    if (next === this.offset) return;
+    this.offset = next;
+    this.place();
+  }
+
+  // 出している文（窓の外に送った行も含む）と、モニターの枠の四角と、どれだけ送っているか（max はいちばん下まで読んだときの値）。
+  drawn(): { text: string; box: Box; scroll: { offset: number; max: number } } {
+    return { text: this.body.text, box: this.box, scroll: { offset: this.offset, max: maxScroll(this.content, this.viewHeight) } };
+  }
+
+  private place(): void {
+    this.body.setY(this.viewTop - this.offset);
+    const right = this.box.right - BEZEL - 1;
+    const thumb = scrollThumb(this.offset, this.content, this.viewHeight);
+    this.thumb.clear();
+    if (thumb !== null) {
+      this.thumb
+        .fillStyle(0xffffff, 0.15)
+        .fillRect(right - THUMB_W, this.viewTop, THUMB_W, this.viewHeight)
+        .fillStyle(0x9fe3a8, 0.9)
+        .fillRect(right - THUMB_W, this.viewTop + thumb.top * this.viewHeight, THUMB_W, thumb.height * this.viewHeight);
+    }
+    this.fade.clear();
+    if (moreBelow(this.offset, this.content, this.viewHeight)) {
+      // 色の移り変わり（fillGradientStyle）は WebGL でしか描けないので、濃さを変えた細い帯を重ねる。
+      const bottom = this.viewTop + this.viewHeight;
+      const width = this.box.right - this.box.left - BEZEL * 2 - THUMB_W - 2;
+      for (let i = 1; i <= FADE_STEPS; i++) {
+        const h = FADE_H / FADE_STEPS;
+        this.fade.fillStyle(SCREEN, i / FADE_STEPS).fillRect(this.box.left + BEZEL, bottom - FADE_H + (i - 1) * h, width, h);
+      }
+    }
   }
 }
 

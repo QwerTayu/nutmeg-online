@@ -279,6 +279,21 @@ export class Page {
     }
   }
 
+  // from から to まで、ボタンを押したまま（指でなぞるのと同じく）マウスを動かして離す。
+  async drag(from: Point, to: Point, steps = 8): Promise<void> {
+    await this.send("Input.dispatchMouseEvent", { type: "mousePressed", ...from, button: "left", buttons: 1, clickCount: 1 });
+    for (let i = 1; i <= steps; i++) {
+      const at = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps };
+      await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "left", buttons: 1 });
+    }
+    await this.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...to, button: "left", buttons: 0, clickCount: 1 });
+  }
+
+  // point の上で、マウスのホイールを deltaY（CSS px、正で下へ）だけ回す。
+  async wheel(point: Point, deltaY: number): Promise<void> {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY });
+  }
+
   private count(url: string): void {
     const { pathname } = new URL(url);
     if (pathname === "/ws") this.calls.ws += 1;

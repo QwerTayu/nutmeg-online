@@ -237,7 +237,11 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
 
 // 画面が開発中だけ置く window.plazaOnScreen が返す、時計塔の札・進み具合の棒・モニターの文と、ページの上の位置（CSS px）。
 type Box = { left: number; top: number; right: number; bottom: number };
-type PlazaOnScreen = { facility: Box & { label: string; bar: number }; monitor: Box & { text: string } };
+// scroll は、モニターの文をどれだけ上に送っているか（町の px）と、いちばん下まで読んだときの値。
+type PlazaOnScreen = {
+  facility: Box & { label: string; bar: number };
+  monitor: Box & { text: string; scroll: { offset: number; max: number } };
+};
 
 const OPEN = `document.getElementById("status").dataset.status === "open"`;
 const MENU_SHOWN = `!document.getElementById("menu").hidden`;
@@ -446,6 +450,7 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
   );
   const toastAfterPush = await page.waitFor(`!${TOAST}.hidden`, QUIET_MS * 2);
   check(onMonitor && !toastAfterPush, "push の速報はモニターに出て、画面の上には出ない", { onMonitor, toastAfterPush });
+  await scrollMonitor(page, m, town);
 
   await page.click("#menu-button");
   await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`);
@@ -454,6 +459,55 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     (await page.waitFor(`!${OPT_IN}.checked && ${OPT_IN_READY}`)) && (await setting(m)).setting?.optedInAt === null,
     "メニューからオフに戻せる",
   );
+}
+
+// モニターに入りきらない速報を、なぞって・ホイールで送って読めるか。送っている間とタップでは、丸が歩かないか。
+async function scrollMonitor(page: Page, m: Member, town: string): Promise<void> {
+  const MONITOR = "window.plazaOnScreen().monitor";
+  const shown = await plaza(page);
+  check(
+    shown !== null && shown.monitor.scroll.max > 0 && shown.monitor.scroll.offset === 0,
+    "速報がモニターに入りきらないときも、初めはいちばん新しい速報を上にして見せる",
+    shown?.monitor,
+  );
+  const { left, right, top, bottom } = shown.monitor;
+  const middle = { x: (left + right) / 2, y: (top + bottom) / 2 };
+  const notWalked = async () => (await page.next("moved", 600, (message) => message.memberId === m.id)) === undefined;
+
+  await page.drag({ x: middle.x, y: bottom - 8 }, { x: middle.x, y: top + 8 });
+  const dragged = (await plaza(page))?.monitor.scroll;
+  check(
+    dragged !== undefined && dragged.offset > 0 && (await notWalked()),
+    "モニターを指で上になぞると、文が上に流れて古い速報が読め、自分の丸は歩かない",
+    dragged,
+  );
+  await page.tap(middle);
+  check(await notWalked(), "モニターをタップしても、自分の丸は歩かない");
+
+  await page.wheel(middle, 2000);
+  const wheeled = (await plaza(page))?.monitor.scroll;
+  check(wheeled !== undefined && wheeled.offset === wheeled.max, "モニターの上でホイールを下に回すと、いちばん古い速報まで送る", wheeled);
+
+  // 下を読んでいる間に速報が届いても、読んでいる行は動かない（上に足された分だけ送る）。
+  await page.wheel(middle, -Math.ceil(wheeled.max / 2));
+  const reading = (await plaza(page))?.monitor.scroll;
+  await send("push", actor(m), Date.now() + MINUTE_MS, town);
+  check((await page.next("grew")) !== undefined, "下を読んでいる間に、新しい速報が届く");
+  const kept = await page.waitFor(`${MONITOR}.scroll.offset > ${reading?.offset ?? 0}`);
+  check(
+    reading !== undefined && reading.offset > 0 && kept,
+    "下を読んでいる間に届いた速報では、読んでいるところが動かない",
+    { reading, after: (await plaza(page))?.monitor.scroll },
+  );
+
+  await page.drag({ x: middle.x, y: top + 8 }, { x: middle.x, y: bottom + 400 });
+  const back = (await plaza(page))?.monitor.scroll;
+  check(back?.offset === 0, "下になぞると、いちばん上（新しい速報）に戻り、それより上には行かない", back);
+  await send("push", actor(m), Date.now() + MINUTE_MS, town);
+  const newest = await page.next("grew");
+  const topNews = await page.waitFor(`${MONITOR}.text.replace(/\\s+/g, "").includes(${JSON.stringify(squeeze(newest?.news.text ?? "?"))})`);
+  const atTop = (await plaza(page))?.monitor.scroll;
+  check(topNews && atTop?.offset === 0, "いちばん上を見ている間に届いた速報は、上に出る", atTop);
 }
 
 // 建ち終わったあとは積まない。新しい町で、マージを 10 件積んで建て終え、11 件目も送る。

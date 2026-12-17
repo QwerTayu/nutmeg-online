@@ -29,6 +29,8 @@ export class TownScene extends Phaser.Scene {
   private readonly avatars = new Map<MemberId, Avatar>();
   private tower: ClockTower | undefined;
   private monitor: NewsMonitor | undefined;
+  // モニターの文を指でなぞって送っている間の、その指と、前に動いたときの y（canvas の px）。
+  private monitorDrag: { readonly pointerId: number; readonly y: number } | null = null;
   // カメラの真ん中を、自分の丸からどれだけずらすか（frame が決める）。
   private followOffsetY = 0;
 
@@ -69,9 +71,30 @@ export class TownScene extends Phaser.Scene {
     this.frame();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.frame());
 
+    // モニターの上で押したら、歩かずに、指（マウス）を離すまで縦の動きでモニターの文を送る。ほかのところなら、そのマスまで歩く。
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
-      const { x, y } = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
-      this.walkTo({ x: Math.floor(x / TILE_PX), y: Math.floor(y / TILE_PX) });
+      const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
+      if (this.monitor?.holds(world)) {
+        this.monitorDrag = { pointerId: pointer.id, y: pointer.y };
+        return;
+      }
+      this.walkTo({ x: Math.floor(world.x / TILE_PX), y: Math.floor(world.y / TILE_PX) });
+    });
+    this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
+      const drag = this.monitorDrag;
+      if (drag?.pointerId !== pointer.id) return;
+      // 指を上に動かすと、文が上に流れ、古い速報が下から出てくる。pointer.y は canvas の px なので、カメラの倍率で町の px に直す。
+      this.monitor?.scrollBy((drag.y - pointer.y) / this.cameras.main.zoom);
+      this.monitorDrag = { ...drag, y: pointer.y };
+    });
+    const endDrag = (pointer: Phaser.Input.Pointer) => {
+      if (this.monitorDrag?.pointerId === pointer.id) this.monitorDrag = null;
+    };
+    this.input.on("pointerup", endDrag);
+    this.input.on("pointerupoutside", endDrag);
+    // ホイールの量は CSS px。
+    this.input.on("wheel", (pointer: Phaser.Input.Pointer, _over: unknown, _dx: number, dy: number) => {
+      if (this.monitor?.holds(this.cameras.main.getWorldPoint(pointer.x, pointer.y))) this.monitor.scrollBy(dy / (TILE_CSS_PX / TILE_PX));
     });
 
     // 確かめるスクリプト（scripts/check-rejoin.ts）が、マスを画面のどこでタップすればよいかと、丸の頭の上に何が出ているかを読む。開発中だけ置く。
@@ -211,7 +234,7 @@ export class TownScene extends Phaser.Scene {
     if (tower == null || monitor === undefined) return null;
     return {
       facility: { label: tower.label, bar: tower.bar, ...this.boxOnScreen(tower.box) },
-      monitor: { text: monitor.text, ...this.boxOnScreen(monitor.box) },
+      monitor: { text: monitor.text, scroll: monitor.scroll, ...this.boxOnScreen(monitor.box) },
     };
   }
 
