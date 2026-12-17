@@ -34,8 +34,8 @@ export function normalizeSay(raw: string): string | null {
 }
 
 // 吹き出しは SAY_SHOWN_MS、スタンプは STAMP_SHOWN_MS で消える。どちらも、サーバーが受けた時刻（at）から数える。
-export const SAY_SHOWN_MS = 5000;
-export const STAMP_SHOWN_MS = 3000;
+export const SAY_SHOWN_MS = 10_000;
+export const STAMP_SHOWN_MS = 6000;
 
 // 連投の上限。1 人あたり TALK_WINDOW_MS の間に TALK_LIMIT 回まで（吹き出しとスタンプを合わせて）。
 export const TALK_LIMIT = 5;
