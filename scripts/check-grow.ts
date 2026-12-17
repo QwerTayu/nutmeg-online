@@ -4,7 +4,7 @@ import { findPath } from "../client/src/path.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
 import { type AvatarOnScreen, Page, TIMEOUT_MS, type View, tappable, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
-import { localD1, sqlText } from "./local-d1.ts";
+import { type LocalMember as Member, addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
 import { type Actor, type FakeKind, fakeEvent, postWebhook } from "./webhook.ts";
 
@@ -31,7 +31,6 @@ const TOAST_MAX_MS = 6000;
 const PLAZA_VIEWPOINT: Tile = { x: 19, y: 13 };
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
-type Member = { readonly id: string; readonly login: string; readonly name: string };
 type Setting = { readonly optedInAt: number | null; readonly org: string };
 
 function member(login: string, name: string): Member {
@@ -40,25 +39,6 @@ function member(login: string, name: string): Member {
 
 function actor(m: Member, bot = false): Actor {
   return { id: Number(m.id), login: m.login, bot };
-}
-
-// ログインしたときと同じく、D1 の members に足す。活動を読む希望は、初めの値（オフ）のまま。
-function addMembers(members: readonly Member[]): void {
-  const now = Date.now();
-  localD1(
-    members
-      .map(
-        (m) =>
-          `INSERT INTO members (github_id, login, name, avatar_url, first_seen_at, last_login_at) ` +
-          `VALUES (${Number(m.id)}, ${sqlText(m.login)}, ${sqlText(m.name)}, '', ${now}, ${now})`,
-      )
-      .join("; "),
-  );
-}
-
-function removeMembers(members: readonly Member[]): void {
-  const ids = members.map((m) => Number(m.id)).join(", ");
-  localD1(`DELETE FROM activities WHERE member_id IN (${ids}); DELETE FROM members WHERE github_id IN (${ids})`);
 }
 
 // その人のログインの Cookie で、活動を読む希望を読む（optIn を渡すと、切り替える）。

@@ -16,3 +16,26 @@ export function localD1(sql: string): unknown[][] {
 export function sqlText(value: string): string {
   return `'${value.replaceAll("'", "''")}'`;
 }
+
+// 確かめるスクリプトが手元の D1 に足す仮のメンバー。id は dev-session.ts の freshMemberId で作る。
+export type LocalMember = { readonly id: string; readonly login: string; readonly name: string };
+
+// ログインしたときと同じく、D1 の members に足す。活動を読む希望と、町に来た時刻を記録するかは、初めの値のまま。
+export function addMembers(members: readonly LocalMember[]): void {
+  const now = Date.now();
+  localD1(
+    members
+      .map(
+        (m) =>
+          `INSERT INTO members (github_id, login, name, avatar_url, first_seen_at, last_login_at) ` +
+          `VALUES (${Number(m.id)}, ${sqlText(m.login)}, ${sqlText(m.name)}, '', ${now}, ${now})`,
+      )
+      .join("; "),
+  );
+}
+
+// 足したメンバーを、その人の活動の行と一緒に消す。
+export function removeMembers(members: readonly LocalMember[]): void {
+  const ids = members.map((m) => Number(m.id)).join(", ");
+  localD1(`DELETE FROM activities WHERE member_id IN (${ids}); DELETE FROM members WHERE github_id IN (${ids})`);
+}

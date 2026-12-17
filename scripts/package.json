@@ -11,6 +11,7 @@
     "check:auth": "node check-auth.ts",
     "check:talk": "node check-talk.ts",
     "check:grow": "node check-grow.ts",
+    "check:visits": "node check-visits.ts",
     "typecheck": "tsc -p .",
     "map:town": "node make-town-map.ts",
     "pwa:icons": "node make-app-icons.ts",

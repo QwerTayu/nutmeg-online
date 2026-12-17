@@ -15,6 +15,7 @@
     "check:auth": "pnpm --filter @nutmeg/scripts check:auth",
     "check:talk": "pnpm --filter @nutmeg/scripts check:talk",
     "check:grow": "pnpm --filter @nutmeg/scripts check:grow",
+    "check:visits": "pnpm --filter @nutmeg/scripts check:visits",
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
     "pwa:icons": "pnpm --filter @nutmeg/scripts pwa:icons",
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot",
