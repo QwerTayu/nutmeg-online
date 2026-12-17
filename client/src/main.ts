@@ -1,6 +1,8 @@
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
+import { element } from "./element";
 import { Menu } from "./menu";
+import { deviceRatio } from "./scale";
 import { TalkBar } from "./talk-bar";
 import { Toast } from "./toast";
 import { TownScene } from "./town-scene";
@@ -36,15 +38,33 @@ const enter = (): void => {
     },
     onNews: (news) => toast.show(news.text),
   });
-  new Phaser.Game({
+  // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
+  // canvas の大きさは Phaser に任せず、ここで決める（Phaser の RESIZE は、中の細かさを CSS px のままにするため）。
+  const parent = element("game", HTMLDivElement);
+  const game = new Phaser.Game({
     type: Phaser.AUTO,
-    parent: "game",
+    parent,
     backgroundColor: "#1d2230",
-    // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
-    scale: { mode: Phaser.Scale.RESIZE },
+    scale: { mode: Phaser.Scale.NONE },
     scene: new TownScene(town),
   });
+  const fit = (): void => fitCanvas(game, parent);
+  fit();
+  window.addEventListener("resize", fit);
 };
+
+// canvas を parent いっぱいの CSS の大きさにし、中は端末の解像度（CSS px の deviceRatio 倍）で描く。
+// 画面の大きさが変わるたび（向きを変えたとき、ほかの画面に窓を移したとき）に呼ぶ。シーンは Phaser の resize で知る。
+function fitCanvas(game: Phaser.Game, parent: HTMLElement): void {
+  const ratio = deviceRatio();
+  const width = parent.clientWidth;
+  const height = parent.clientHeight;
+  game.scale.resize(Math.round(width * ratio), Math.round(height * ratio));
+  game.canvas.style.width = `${width}px`;
+  game.canvas.style.height = `${height}px`;
+  // タップした点を canvas の px に直す倍率を、新しい CSS の大きさで測り直す。
+  game.scale.refresh();
+}
 
 logout.addEventListener("click", async () => {
   await fetch("/auth/logout", { method: "POST" });

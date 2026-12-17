@@ -5,11 +5,8 @@ import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
 import { findPath } from "./path";
 import { type Box, ClockTower, NewsMonitor } from "./plaza-view";
+import { TILE_PX, canvasPxPerTownPx } from "./scale";
 import { SpeechBubble, StampMark } from "./talk-view";
-
-const TILE_PX = 32;
-// 1 マスを画面に描く大きさ（CSS px）。縦持ちのスマホ（幅 390 px）で約 9 マスが並び、指でタップしやすい。
-const TILE_CSS_PX = 44;
 
 type Avatar = {
   readonly body: Phaser.GameObjects.Arc;
@@ -48,7 +45,7 @@ export class TownScene extends Phaser.Scene {
           fontFamily: "sans-serif",
           fontSize: "16px",
           color: "#ffffff",
-          resolution: 2,
+          resolution: canvasPxPerTownPx(),
         })
         .setOrigin(0.5)
         .setAlpha(0.5);
@@ -58,9 +55,11 @@ export class TownScene extends Phaser.Scene {
     this.tower = new ClockTower(this, boxOf(TOWN_MAP.structures.tower));
     this.monitor = new NewsMonitor(this, boxOf(TOWN_MAP.structures.monitor));
 
-    this.cameras.main
-      .setBounds(0, 0, TOWN_MAP.width * TILE_PX, TOWN_MAP.height * TILE_PX)
-      .setZoom(TILE_CSS_PX / TILE_PX);
+    // 1 マスを TILE_CSS_PX の大きさに見せる。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
+    const zoom = () => this.cameras.main.setZoom(canvasPxPerTownPx());
+    this.cameras.main.setBounds(0, 0, TOWN_MAP.width * TILE_PX, TOWN_MAP.height * TILE_PX);
+    zoom();
+    this.scale.on(Phaser.Scale.Events.RESIZE, zoom);
 
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
       const { x, y } = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
@@ -112,7 +111,7 @@ export class TownScene extends Phaser.Scene {
       this.cameras.main.startFollow(body, true);
     }
     const label = this.add
-      .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: 2 })
+      .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: canvasPxPerTownPx() })
       .setOrigin(0.5, 1)
       .setDepth(1);
     const avatar = { body, label, bubble: new SpeechBubble(this), stamp: new StampMark(this) };

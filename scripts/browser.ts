@@ -262,12 +262,12 @@ export class Page {
     return undefined;
   }
 
-  // 幅 390 px・高さ 844 px の画面を、そのままの大きさの PNG にして書く。
+  // 幅 390 px・高さ 844 px の画面を、端末の px のまま（deviceScaleFactor の 3 倍の 1170×2532）の PNG にして書く。
+  // 縮めると、町を端末の解像度で描いているか（文字がぼけないか）が見えなくなる。
   async screenshot(path: string): Promise<void> {
     const { data } = (await this.send("Page.captureScreenshot", {
       format: "png",
-      // clip の scale は端末の px に掛かるので、deviceScaleFactor の 3 で割る。
-      clip: { x: 0, y: 0, width: 390, height: 844, scale: 1 / 3 },
+      clip: { x: 0, y: 0, width: 390, height: 844, scale: 1 },
     })) as { data: string };
     writeFileSync(path, Buffer.from(data, "base64"));
   }

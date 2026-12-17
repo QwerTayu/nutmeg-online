@@ -141,6 +141,20 @@ async function run(port: number): Promise<void> {
     `幅 390 px の縦持ちの画面で、1 マスが ${MIN_TILE_CSS_PX} CSS px 以上の大きさに出る`,
     { width: firstView.width, height: firstView.height, tilePx: firstView.tilePx },
   );
+  // 確かめる Chrome は、端末の px が CSS px の 3 倍の画面（Page.open の deviceScaleFactor）。
+  const canvas = await page.evaluate<{ width: number; height: number; cssWidth: number; cssHeight: number; ratio: number }>(
+    `(() => { const c = document.querySelector("#game canvas"); const r = c.getBoundingClientRect();` +
+      ` return { width: c.width, height: c.height, cssWidth: r.width, cssHeight: r.height, ratio: devicePixelRatio }; })()`,
+  );
+  check(
+    canvas.ratio === 3 &&
+      canvas.cssWidth === firstView.width &&
+      canvas.cssHeight === firstView.height &&
+      canvas.width === canvas.cssWidth * canvas.ratio &&
+      canvas.height === canvas.cssHeight * canvas.ratio,
+    "端末の px が CSS px の 3 倍の画面では、町の canvas は画面いっぱいの大きさで、中は 3 倍の細かさで描く",
+    canvas,
+  );
   const walked = await page.walkTo(target, first.you, firstView);
   check(
     walked !== undefined && isDeepStrictEqual(walked.motion.path.at(-1), target),

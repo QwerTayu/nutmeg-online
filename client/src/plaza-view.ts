@@ -1,5 +1,6 @@
 import { FACILITY, type Facility, type NewsItem } from "@nutmeg/shared";
 import Phaser from "phaser";
+import { canvasPxPerTownPx } from "./scale";
 import { measurer, wrapText } from "./wrap";
 
 // 大きさと位置は町の px（1 マス 32 px）。カメラが 44/32 倍に寄せるので、CSS px ではこの約 1.4 倍になる。
@@ -49,7 +50,7 @@ export class ClockTower {
         color: "#ffffff",
         stroke: "#1d2230",
         strokeThickness: 3,
-        resolution: 2,
+        resolution: canvasPxPerTownPx(),
       })
       .setOrigin(0.5, 0);
     const labelTop = footprint.bottom - FOOT_PAD - BAR_H - 1 - this.label.height;
@@ -153,7 +154,7 @@ export class NewsMonitor {
       fontFamily: "sans-serif",
       fontSize: `${HEADER_PX}px`,
       color: "#9fe3a8",
-      resolution: 2,
+      resolution: canvasPxPerTownPx(),
     });
     const bodyTop = header.y + header.height + 2;
     this.body = scene.add.text(textLeft, bodyTop, "", {
@@ -161,7 +162,7 @@ export class NewsMonitor {
       fontSize: `${NEWS_PX}px`,
       color: "#d8f5dc",
       lineSpacing: LINE_SPACING,
-      resolution: 2,
+      resolution: canvasPxPerTownPx(),
     });
     const lineHeight = this.body.setText("あ").height + LINE_SPACING;
     this.maxLines = Math.floor((this.box.bottom - BEZEL - PAD - bodyTop + LINE_SPACING) / lineHeight);

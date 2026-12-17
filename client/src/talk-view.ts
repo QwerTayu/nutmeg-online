@@ -1,9 +1,10 @@
 import { SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS } from "@nutmeg/shared";
 import Phaser from "phaser";
 import type { Said, Stamped } from "./connection";
+import { canvasPxPerTownPx } from "./scale";
 import { measurer, wrapText } from "./wrap";
 
-// 大きさは町の px。カメラが 44/32 倍に寄せるので（client/src/town-scene.ts）、CSS px ではこの約 1.4 倍になる。
+// 大きさは町の px。カメラが 44/32 倍に寄せるので（client/src/scale.ts）、CSS px ではこの約 1.4 倍になる。
 // 吹き出しの字は CSS px で約 18、吹き出しの幅は CSS px で約 200 まで。
 const FONT_PX = 13;
 const PAD_X = 6;
@@ -53,7 +54,13 @@ export class SpeechBubble {
     // 枠の線を隠すように、しっぽは枠の下の端に 1 px かぶせる。
     this.tail = scene.add.graphics().fillStyle(0xffffff).fillTriangle(-TAIL, -TAIL - 1, TAIL, -TAIL - 1, 0, 0);
     this.text = scene.add
-      .text(0, -TAIL - PAD_Y, "", { fontFamily: "sans-serif", fontSize: `${FONT_PX}px`, color: "#1d2230", align: "center", resolution: 2 })
+      .text(0, -TAIL - PAD_Y, "", {
+        fontFamily: "sans-serif",
+        fontSize: `${FONT_PX}px`,
+        color: "#1d2230",
+        align: "center",
+        resolution: canvasPxPerTownPx(),
+      })
       .setOrigin(0.5, 1);
     this.container = scene.add.container(0, 0, [this.box, this.tail, this.text]).setDepth(2).setVisible(false);
   }
@@ -106,7 +113,7 @@ export class StampMark {
 
   constructor(scene: Phaser.Scene) {
     this.text = scene.add
-      .text(0, 0, "", { fontFamily: "sans-serif", fontSize: `${STAMP_FONT_PX}px`, resolution: 2 })
+      .text(0, 0, "", { fontFamily: "sans-serif", fontSize: `${STAMP_FONT_PX}px`, resolution: canvasPxPerTownPx() })
       .setOrigin(0.5, 1)
       .setDepth(3)
       .setVisible(false);
