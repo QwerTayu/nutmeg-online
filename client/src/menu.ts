@@ -1,42 +1,40 @@
 import { isRecord } from "@nutmeg/shared";
 import { element } from "./element";
 
-// サーバー（GET・POST /auth/me/activity）が返す、活動を読む希望。optedInAt はオンにした時刻で、オフなら null。
-type Setting = { readonly optedInAt: number | null; readonly org: string };
-
 const ERRORS = {
   401: "ログインが切れました。読み直してください",
   404: "メンバーの表にいないので、切り替えられません",
   other: "サーバーにつながりませんでした。もう一度試してください",
 } as const;
 
-// 右上の「メニュー」。活動を読む希望の切り替えと、何を読むかの一文と、「ログアウト」を出す。
-// 開くたびにサーバーから今の希望を読み、読み終わるまでと、切り替えを送っている間は、切り替えを止める。
+// 右上の「メニュー」。活動を読む希望と、町に来た時刻を記録するかの切り替えと、「ログアウト」を出す。
 export class Menu {
   private readonly button = element("menu-button", HTMLButtonElement);
   private readonly panel = element("menu", HTMLDivElement);
-  private readonly optIn = element("activity-opt-in", HTMLInputElement);
-  private readonly note = element("activity-note", HTMLParagraphElement);
-  private readonly error = element("activity-error", HTMLParagraphElement);
-  // サーバーが最後に返した希望。切り替えを送れなかったら、ここに戻す。
-  private saved = false;
+  private readonly switches: readonly Switch[];
 
   constructor() {
+    const activityNote = element("activity-note", HTMLParagraphElement);
+    this.switches = [
+      // サーバー（GET・POST /auth/me/activity）が返すのは { optedInAt, org }。optedInAt はオンにした時刻で、オフなら null。
+      // 読んだ org で、何を読むかの一文も書き直す。
+      new Switch("/auth/me/activity", "activity-opt-in", "activity-error", (data) => {
+        if (!isRecord(data) || typeof data.org !== "string") return null;
+        const { optedInAt } = data;
+        if (optedInAt !== null && typeof optedInAt !== "number") return null;
+        activityNote.textContent = `オンにすると、GitHub の push・PR のマージ・レビュー（${data.org} の Organization）を読み、オンにしたあとの分を町の資源にします。`;
+        return optedInAt !== null;
+      }),
+      // サーバー（GET・POST /auth/me/visits）が返すのは { optIn }。
+      new Switch("/auth/me/visits", "visits-opt-in", "visits-error", (data) =>
+        isRecord(data) && typeof data.optIn === "boolean" ? data.optIn : null,
+      ),
+    ];
     this.button.addEventListener("click", () => this.toggle(this.panel.hidden !== false));
     // 町をタップしたら閉じる（丸はそのまま歩く）。
     document.getElementById("game")?.addEventListener("pointerdown", () => this.toggle(false));
     // 町にいる人の一覧を開いたら閉じる。
     document.getElementById("online")?.addEventListener("click", () => this.toggle(false));
-    this.optIn.addEventListener("change", () => {
-      const optIn = this.optIn.checked;
-      void this.ask(() =>
-        fetch("/auth/me/activity", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ optIn }),
-        }),
-      );
-    });
   }
 
   show(): void {
@@ -46,32 +44,53 @@ export class Menu {
   private toggle(open: boolean): void {
     this.panel.hidden = !open;
     this.button.setAttribute("aria-expanded", String(open));
-    if (open) void this.ask(() => fetch("/auth/me/activity"));
-  }
-
-  // サーバーに聞き、返ってきた希望を出す。聞けなければ、わけを出し、切り替えはサーバーが最後に返した希望に戻す。
-  private async ask(request: () => Promise<Response>): Promise<void> {
-    this.optIn.disabled = true;
-    this.error.hidden = true;
-    const response = await request().catch(() => null);
-    const setting = response?.ok ? parseSetting(await response.json().catch(() => null)) : null;
-    if (setting === null) {
-      this.optIn.checked = this.saved;
-      this.error.textContent = response?.status === 401 || response?.status === 404 ? ERRORS[response.status] : ERRORS.other;
-      this.error.hidden = false;
-      // D1 にいない人は、何度押しても切り替えられない。
-      this.optIn.disabled = response?.status === 404;
-      return;
-    }
-    this.saved = setting.optedInAt !== null;
-    this.optIn.checked = this.saved;
-    this.note.textContent = `オンにすると、GitHub の push・PR のマージ・レビュー（${setting.org} の Organization）を読み、オンにしたあとの分を町の資源にします。`;
-    this.optIn.disabled = false;
+    if (open) for (const setting of this.switches) setting.load();
   }
 }
 
-function parseSetting(data: unknown): Setting | null {
-  if (!isRecord(data) || typeof data.org !== "string") return null;
-  const { optedInAt } = data;
-  return optedInAt === null || typeof optedInAt === "number" ? { optedInAt, org: data.org } : null;
+// メニューの切り替え 1 つ。開くたびにサーバー（url の GET）から今の値を読み、押したら POST { optIn } で送る。
+// 読み終わるまでと、送っている間は、切り替えを止める。read は、サーバーの返事からオンかを読み、読めなければ null を返す。
+class Switch {
+  private readonly url: string;
+  private readonly input: HTMLInputElement;
+  private readonly error: HTMLParagraphElement;
+  private readonly read: (data: unknown) => boolean | null;
+  // サーバーが最後に返した値。送れなかったら、ここに戻す。
+  private saved = false;
+
+  constructor(url: string, inputId: string, errorId: string, read: (data: unknown) => boolean | null) {
+    this.url = url;
+    this.input = element(inputId, HTMLInputElement);
+    this.error = element(errorId, HTMLParagraphElement);
+    this.read = read;
+    this.input.addEventListener("change", () => {
+      const optIn = this.input.checked;
+      void this.ask(() =>
+        fetch(this.url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ optIn }) }),
+      );
+    });
+  }
+
+  load(): void {
+    void this.ask(() => fetch(this.url));
+  }
+
+  // サーバーに聞き、返ってきた値を出す。聞けなければ、わけを出し、切り替えはサーバーが最後に返した値に戻す。
+  private async ask(request: () => Promise<Response>): Promise<void> {
+    this.input.disabled = true;
+    this.error.hidden = true;
+    const response = await request().catch(() => null);
+    const on = response?.ok ? this.read(await response.json().catch(() => null)) : null;
+    if (on === null) {
+      this.input.checked = this.saved;
+      this.error.textContent = response?.status === 401 || response?.status === 404 ? ERRORS[response.status] : ERRORS.other;
+      this.error.hidden = false;
+      // D1 にいない人は、何度押しても切り替えられない。
+      this.input.disabled = response?.status === 404;
+      return;
+    }
+    this.saved = on;
+    this.input.checked = on;
+    this.input.disabled = false;
+  }
 }

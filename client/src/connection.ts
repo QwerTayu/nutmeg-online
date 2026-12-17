@@ -9,6 +9,7 @@ import {
   PONG,
   type Presence,
   type ServerMessage,
+  type Visitor,
   facilityAt,
 } from "@nutmeg/shared";
 import { Heartbeat } from "./heartbeat";
@@ -42,12 +43,23 @@ export class TownConnection {
   );
   private readonly onStatus: (status: ConnectionStatus) => void;
   private readonly onHeadline: (news: NewsItem) => void;
+  private readonly onHistory: (visitors: readonly Visitor[]) => void;
 
   // onHeadline は、つないでいる間に届いた速報のうち、画面の上にも出すもの（PR のマージと、段が建ったとき）ごとに呼ぶ。
   // snapshot に入っていた速報では呼ばない。モニターに出す速報は、news に全部入る。
-  constructor({ onStatus, onHeadline }: { onStatus: (status: ConnectionStatus) => void; onHeadline: (news: NewsItem) => void }) {
+  // onHistory は、send({ t: "history" }) で頼んだ今日来た人が届いたときに呼ぶ。
+  constructor({
+    onStatus,
+    onHeadline,
+    onHistory,
+  }: {
+    onStatus: (status: ConnectionStatus) => void;
+    onHeadline: (news: NewsItem) => void;
+    onHistory: (visitors: readonly Visitor[]) => void;
+  }) {
     this.onStatus = onStatus;
     this.onHeadline = onHeadline;
+    this.onHistory = onHistory;
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState !== "visible") this.heartbeat.stop();
       else if (this.status === "open") this.heartbeat.start();
@@ -162,6 +174,7 @@ export class TownConnection {
         this.stamped.set(message.memberId, message);
         return;
       case "history":
+        this.onHistory(message.visitors);
         return;
       default: {
         const unhandled: never = message;

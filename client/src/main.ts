@@ -28,7 +28,7 @@ if (login === null || status === null || logout === null) throw new Error("index
 
 const enter = (): void => {
   new Menu().show();
-  const online = new OnlineBar();
+  const online = new OnlineBar(() => town.send({ t: "history" }));
   const toast = new Toast();
   const talk = new TalkBar((message) => town.send(message));
   talk.show();
@@ -41,6 +41,7 @@ const enter = (): void => {
       if (next === "loggedOut") location.reload();
     },
     onHeadline: (news) => toast.show(news.text),
+    onHistory: (visitors) => online.showHistory(visitors, town.you),
   });
   // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
   // canvas の大きさは Phaser に任せず、ここで決める（Phaser の RESIZE は、中の細かさを CSS px のままにするため）。

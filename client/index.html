@@ -63,6 +63,7 @@
       #menu-button[hidden],
       #menu[hidden],
       #activity-error[hidden],
+      #visits-error[hidden],
       #toast[hidden] {
         display: none;
       }
@@ -85,19 +86,24 @@
         gap: 8px;
         font-size: 16px;
       }
-      #activity-opt-in {
+      #menu p + label {
+        margin-top: 14px;
+      }
+      #menu input[type="checkbox"] {
+        flex: none;
         width: 22px;
         height: 22px;
         margin: 0;
       }
-      #activity-note,
-      #activity-error {
+      #menu p {
         margin: 8px 0 0;
       }
-      #activity-note {
+      #activity-note,
+      #visits-note {
         opacity: 0.85;
       }
-      #activity-error {
+      #activity-error,
+      #visits-error {
         color: #ff8a80;
       }
       #logout {
@@ -179,12 +185,51 @@
         font-weight: normal;
         opacity: 0.8;
       }
-      /* 左右の 2 px は、自分の点の白い縁が切れないように。 */
-      #online-rows {
-        margin: 0;
+      #online-list ul + h2 {
+        margin-top: 16px;
+      }
+      /* 入りきらなければ、町にいる人と今日来た人をまとめてなぞって送る。左右の 2 px は、自分の点の白い縁が切れないように。 */
+      #online-body {
+        min-height: 0;
         padding: 0 2px;
-        list-style: none;
         overflow-y: auto;
+      }
+      #online-rows,
+      #visit-rows {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      #visit-rows li {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 8px 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      #visit-rows .who {
+        overflow-wrap: anywhere;
+      }
+      /* 来た回ごとに折り返し、1 回の時刻の途中では折らない。 */
+      #visit-rows .spans {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0 12px;
+        padding-left: 14px;
+        font-size: 14px;
+        white-space: nowrap;
+      }
+      #visit-rows .total {
+        padding-left: 14px;
+        font-size: 12px;
+        opacity: 0.75;
+      }
+      #visit-status {
+        margin: 0;
+        padding: 8px 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+        font-size: 13px;
+        opacity: 0.75;
       }
       #online-rows li {
         display: flex;
@@ -210,6 +255,7 @@
       #online[hidden],
       #online-list[hidden],
       #online-more[hidden],
+      #visit-status[hidden],
       .who[hidden] {
         display: none;
       }
@@ -301,14 +347,24 @@
       <label><input id="activity-opt-in" type="checkbox" disabled />GitHub の活動で町を育てる</label>
       <p id="activity-note"></p>
       <p id="activity-error" hidden></p>
+      <label><input id="visits-opt-in" type="checkbox" disabled />町に来た時刻を記録する</label>
+      <p id="visits-note">
+        町に入った・出た時刻を記録し、上の「町にいる人」の一覧で、直近 24 時間の時刻と、来た日数・いた時間をメンバーに見せます。オフにすると、これまでの記録を消し、それからは記録しません。
+      </p>
+      <p id="visits-error" hidden></p>
       <button id="logout" type="button">ログアウト</button>
     </div>
     <button id="online" type="button" aria-expanded="false" aria-controls="online-list" hidden>
       <span id="online-count"></span><span id="online-names"></span><span id="online-more" hidden></span>
     </button>
     <div id="online-list" hidden>
-      <h2>町にいる人と、いるところ</h2>
-      <ul id="online-rows"></ul>
+      <div id="online-body">
+        <h2>町にいる人と、いるところ</h2>
+        <ul id="online-rows"></ul>
+        <h2>今日来た人（直近 24 時間）</h2>
+        <p id="visit-status" hidden></p>
+        <ul id="visit-rows"></ul>
+      </div>
       <button id="online-close" type="button">閉じる</button>
     </div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
