@@ -1,14 +1,22 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, ServerMessage, Tile } from "@nutmeg/shared";
+import { findPath } from "../client/src/path.ts";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
+import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
 import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
+import { Peer } from "./peer.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
+// 吹き出しとスタンプが出ている町を PNG にして書く場所。入れたときだけ書く。
+const TALK_SCREENSHOT = process.env.TALK_SCREENSHOT;
+// 吹き出しとスタンプが消える時刻の、見込みからのずれの幅。画面を 30 ms ごとに読む。
+const GONE_EARLY_MS = 100;
+const GONE_LATE_MS = 800;
 const TIMEOUT_MS = 5000;
 const TAP_TRIES = 5;
 // ログインが切れたあと、つなぎ直しをくり返していないかを見る長さ。画面は 1・2・4 秒あけてつなぎ直すので、これだけ見れば 2 回は打つ。
@@ -17,12 +25,22 @@ const RETRY_WATCH_MS = 5000;
 const OFFLINE_MS = 4500;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
-// 画面の上の端には、つながり具合と「ログアウト」が重なる。ここのマスはタップしない。
+// 画面の上の端には、つながり具合と「ログアウト」が重なる。下の端には、吹き出しを打つ欄が重なる。ここのマスはタップしない。
 const TOP_BAR_CSS_PX = 40;
+const BOTTOM_BAR_CSS_PX = 72;
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 type Point = { x: number; y: number };
+// ページ（CSS px）の上に描かれた丸と、その頭の上に今見えている吹き出し（下の端の真ん中と上の端）とスタンプ（下の端の真ん中）。
+type AvatarOnScreen = {
+  memberId: string;
+  name: string;
+  body: Point;
+  radius: number;
+  bubble: (Point & { text: string; top: number }) | null;
+  stamp: (Point & { emoji: string }) | null;
+};
 // ページ（CSS px）の上での、町のマスの大きさと位置。
 type View = { tilePx: number; width: number; height: number; at: (tile: Tile) => Point };
 
@@ -156,8 +174,8 @@ class Page {
     return done;
   }
 
-  async waitFor(expression: string): Promise<boolean> {
-    const deadline = Date.now() + TIMEOUT_MS;
+  async waitFor(expression: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (await this.evaluate<boolean>(expression)) return true;
       await sleep(50);
@@ -165,9 +183,13 @@ class Page {
     return false;
   }
 
-  // 町の socket が受けた、まだ読んでいない t のメッセージのうち、最初の 1 つ。
-  async next<T extends ServerMessage["t"]>(t: T, timeoutMs = TIMEOUT_MS): Promise<MessageOf<T> | undefined> {
-    const isWanted = (message: ServerMessage): message is MessageOf<T> => message.t === t;
+  // 町の socket が受けた、まだ読んでいない t のメッセージ（matches を渡せば、それに合うもの）のうち、最初の 1 つ。
+  async next<T extends ServerMessage["t"]>(
+    t: T,
+    timeoutMs = TIMEOUT_MS,
+    matches: (message: MessageOf<T>) => boolean = () => true,
+  ): Promise<MessageOf<T> | undefined> {
+    const isWanted = (message: ServerMessage): message is MessageOf<T> => message.t === t && matches(message as MessageOf<T>);
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       const index = this.inbox.findIndex(isWanted);
@@ -219,10 +241,47 @@ class Page {
   async walkTo(tile: Tile, you: string, view: View): Promise<MessageOf<"moved"> | undefined> {
     for (let i = 0; i < TAP_TRIES; i++) {
       await this.press(view.at(tile));
-      const moved = await this.next("moved", 1000);
-      if (moved?.memberId === you) return moved;
+      const moved = await this.next("moved", 1000, (message) => message.memberId === you);
+      if (moved) return moved;
     }
     return undefined;
+  }
+
+  // 町の socket が受けた、まだ読んでいないメッセージに、合うものがあるか。
+  has(isWanted: (message: ServerMessage) => boolean): boolean {
+    return this.inbox.some(isWanted);
+  }
+
+  // 今フォーカスのある欄で Enter を押す。
+  async pressEnter(): Promise<void> {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await this.send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" });
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+  }
+
+  // 町に描かれている丸と、その頭の上の吹き出し・スタンプ。画面が開発中だけ置く avatarsOnScreen から読む（client/src/town-scene.ts）。
+  async avatars(): Promise<AvatarOnScreen[]> {
+    return (await this.evaluate<AvatarOnScreen[] | null>("window.avatarsOnScreen ? window.avatarsOnScreen() : null")) ?? [];
+  }
+
+  // memberId の丸が condition を満たすまで待ち、そのときの丸を返す。満たさなければ undefined。
+  async avatarUntil(memberId: string, condition: (avatar: AvatarOnScreen) => boolean, timeoutMs = TIMEOUT_MS): Promise<AvatarOnScreen | undefined> {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const avatar = (await this.avatars()).find((shown) => shown.memberId === memberId);
+      if (avatar !== undefined && condition(avatar)) return avatar;
+      await sleep(30);
+    }
+    return undefined;
+  }
+
+  // 幅 390 px・高さ 844 px の画面を、そのままの大きさの PNG にして書く。
+  async screenshot(path: string): Promise<void> {
+    const { data } = (await this.send("Page.captureScreenshot", {
+      format: "png",
+      clip: { x: 0, y: 0, width: 390, height: 844, scale: 1 },
+    })) as { data: string };
+    writeFileSync(path, Buffer.from(data, "base64"));
   }
 
   private async press(point: Point): Promise<void> {
@@ -267,11 +326,7 @@ function line(from: Tile, to: Tile): Tile[] {
 // 画面に映っている部屋のマスのうち、まっすぐ行く 2 つの道（横に行ってから縦、縦に行ってから横）が、
 // どちらも壁にぶつかるもの。いちばん遠いマスを返す。
 function farRoomTile(from: Tile, view: View): Tile | undefined {
-  const margin = view.tilePx / 2;
-  const onScreen = (tile: Tile) => {
-    const { x, y } = view.at(tile);
-    return x > margin && x < view.width - margin && y > TOP_BAR_CSS_PX + margin && y < view.height - margin;
-  };
+  const onScreen = (tile: Tile) => tappable(view, tile);
   const blocked = (corner: Tile, to: Tile) => [...line(from, corner), ...line(corner, to)].some((tile) => !TOWN.walkable(tile));
   const candidates = TOWN.regions
     .filter((region) => region.kind === "room")
@@ -288,11 +343,12 @@ function walkDuration(motion: Motion): number {
 }
 
 const LOGIN_SHOWN = `!document.getElementById("login").hidden`;
-// 「GitHub でログイン」のボタンだけが出ていて、町も、つながり具合も、「ログアウト」も出ていない。
+// 「GitHub でログイン」のボタンだけが出ていて、町も、つながり具合も、「ログアウト」も、吹き出しを打つ欄も出ていない。
 const LOGIN_ONLY =
   `${LOGIN_SHOWN} && document.getElementById("login").getAttribute("href") === "/auth/login"` +
   ` && document.getElementById("logout").hidden && document.querySelector("#game canvas") === null` +
-  ` && document.getElementById("status").textContent === ""`;
+  ` && document.getElementById("status").textContent === "" && document.getElementById("talk").hidden`;
+const TALK_STOPPED = `document.getElementById("send").disabled && document.getElementById("stamp-button").disabled`;
 const STATUS = `document.getElementById("status").dataset.status`;
 const OPEN = `${STATUS} === "open"`;
 const REPLACED = `document.getElementById("status").textContent === "ほかの画面で開いています"`;
@@ -382,6 +438,8 @@ async function run(port: number): Promise<void> {
 
   const view = await page.view(target);
   check(view !== undefined, "読み直したあとも、カメラが自分の丸に合う");
+  await talk(page, first.you, target, view);
+  await rename(page, first.you);
   const far = farRoomTile(target, view);
   check(far !== undefined, "画面に、まっすぐ行くと壁にぶつかる部屋のマスが映っている", { target });
   const around = await page.walkTo(far, first.you, view);
@@ -476,6 +534,158 @@ async function run(port: number): Promise<void> {
     atLogin.ws === 0 && atLogin.me <= 2 && afterLogin.ws === 0 && afterLogin.me === 0,
     `ログインの画面に戻るまで /ws をつなごうとせず、戻ったあと ${RETRY_WATCH_MS / 1000} 秒待っても、/ws も /auth/me も打たない`,
     { atLogin, afterLogin },
+  );
+}
+
+// マスが、上と下の端に重なるものを除いた、画面に映るところに描かれているか。
+function tappable(view: View, tile: Tile): boolean {
+  const { x, y } = view.at(tile);
+  const margin = view.tilePx / 2;
+  return x > margin && x < view.width - margin && y > TOP_BAR_CSS_PX + margin && y < view.height - BOTTOM_BAR_CSS_PX - margin;
+}
+
+// point が、丸の頭の上（丸の上の端より上で、丸の真ん中の真上）にあるか。
+function overHead(point: Point, avatar: AvatarOnScreen): boolean {
+  return Math.abs(point.x - avatar.body.x) < 1 && point.y < avatar.body.y - avatar.radius;
+}
+
+// 段階 3 の吹き出しとスタンプ。ほかの人（B）は、仮のメンバーの WebSocket でつなぎ、自分の丸の近くまで歩いてくる。
+async function talk(page: Page, me: string, standing: Tile, view: View): Promise<void> {
+  const SAY = `document.getElementById("say")`;
+  check(
+    await page.evaluate<boolean>(`!document.getElementById("talk").hidden && !(${TALK_STOPPED})`),
+    "町に入ってつながると、下に吹き出しを打つ欄とスタンプのボタンが出て、使える",
+  );
+  const fontPx = await page.evaluate<number>(`parseFloat(getComputedStyle(${SAY}).fontSize)`);
+  check(fontPx >= 16, "吹き出しを打つ欄の文字は 16 px 以上（iOS の Safari が寄せて拡大しない）", fontPx);
+
+  const bId = freshMemberId();
+  const b = await Peer.connect(PAGE_URL.replace(/^http/, "ws"), "テスト B", bId);
+  const bFrom = (await b.next("snapshot")).members.find((member) => member.memberId === bId)?.motion.path[0];
+  if (bFrom === undefined) throw new Error("B の snapshot に B がいない");
+  // 自分の丸から 2〜3 マス横の、画面に映るマス。吹き出しとスタンプが重なりにくいように離す。
+  const spot = [-3, 3, -2, 2]
+    .flatMap((dx) => [0, 1, -1].map((dy) => ({ x: standing.x + dx, y: standing.y + dy })))
+    .find((tile) => TOWN.walkable(tile) && tappable(view, tile) && findPath(TOWN, bFrom, tile) !== null);
+  check(spot !== undefined, "自分の丸の近くに、B が立てるマスが映っている", { standing });
+  const path = findPath(TOWN, bFrom, spot);
+  if (path !== null && path.length > 1) {
+    b.send({ t: "move", path });
+    const moved = await b.next("moved", (message) => message.memberId === bId);
+    await sleep(walkDuration(moved.motion) + 200);
+  }
+
+  await page.click("#say");
+  await page.send("Input.insertText", { text: "やあ" });
+  const sentAt = Date.now();
+  await page.pressEnter();
+  const said = await page.next("said", TIMEOUT_MS, (message) => message.memberId === me);
+  check(said?.text === "やあ", "欄に打って Enter を押すと、自分の吹き出しが町に流れる", said);
+  check((await page.evaluate<string>(`${SAY}.value`)) === "", "送ると、欄が空になる");
+  const mine = await page.avatarUntil(me, (avatar) => avatar.bubble !== null);
+  check(
+    mine?.bubble?.text === "やあ" && overHead(mine.bubble, mine),
+    "自分の丸の頭の上に、吹き出しが出る",
+    mine,
+  );
+
+  const later = "あとから来た吹き出しは、前のものに替わる";
+  b.send({ t: "say", text: "前の吹き出し" });
+  b.send({ t: "say", text: later });
+  b.send({ t: "stamp", id: "clap" });
+  const bStamped = await b.next("stamped", (message) => message.memberId === bId);
+  const other = await page.avatarUntil(bId, (avatar) => avatar.stamp !== null && avatar.bubble?.text.replaceAll("\n", "") === later);
+  const inPage = (point: Point) => point.x > 0 && point.x < view.width && point.y > 0 && point.y < view.height;
+  check(
+    other?.stamp?.emoji === STAMPS.clap.emoji && overHead(other.stamp, other) && inPage(other.stamp),
+    "ほかの人（B）のスタンプが、B の丸の頭の上に、画面の中に出る",
+    other,
+  );
+  check(
+    other.bubble !== null && overHead(other.bubble, other) && other.stamp.y <= other.bubble.top + 1,
+    "B の吹き出しも B の頭の上に出て、あとの吹き出しが前のものに替わる。スタンプは吹き出しの上に出る",
+    other,
+  );
+  if (TALK_SCREENSHOT !== undefined) {
+    await page.screenshot(TALK_SCREENSHOT);
+    console.log(`    吹き出しとスタンプの出ている画面を ${TALK_SCREENSHOT} に書いた`);
+  }
+
+  const stampGone = await page.avatarUntil(bId, (avatar) => avatar.stamp === null, STAMP_SHOWN_MS + 2000);
+  const stampGoneAfter = Date.now() - bStamped.at;
+  check(
+    stampGone !== undefined && stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS && stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
+    `スタンプは、出てから約 ${STAMP_SHOWN_MS / 1000} 秒で消える`,
+    { stampGoneAfter },
+  );
+  const bubbleGone = await page.avatarUntil(me, (avatar) => avatar.bubble === null, SAY_SHOWN_MS + 2000);
+  const bubbleGoneAfter = Date.now() - said.at;
+  check(
+    bubbleGone !== undefined && bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS && bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
+    `吹き出しは、出てから約 ${SAY_SHOWN_MS / 1000} 秒で消える`,
+    { bubbleGoneAfter },
+  );
+
+  // パレットから、上限まで残りの回数だけスタンプを送る。
+  const chosen = STAMP_IDS.slice(0, TALK_LIMIT - 1);
+  const closedAfterChoosing: boolean[] = [];
+  for (const id of chosen) {
+    await page.click("#stamp-button");
+    await page.click(`#palette button[data-stamp="${id}"]`);
+    closedAfterChoosing.push(await page.evaluate<boolean>(`document.getElementById("palette").hidden`));
+  }
+  const fromPalette: (MessageOf<"stamped"> | undefined)[] = [];
+  for (const id of chosen) {
+    fromPalette.push(await page.next("stamped", TIMEOUT_MS, (message) => message.memberId === me && message.stampId === id));
+  }
+  check(
+    fromPalette.every((stamped) => stamped !== undefined) && closedAfterChoosing.every(Boolean),
+    "スタンプのボタンでパレットを開いて選ぶと、自分のスタンプが町に流れ、パレットは閉じる",
+    { chosen, fromPalette, closedAfterChoosing },
+  );
+  check(!page.has((message) => message.t === "moved" && message.memberId === me), "欄やパレットをタップしても、自分の丸は歩かない");
+
+  check(
+    await page.waitFor(TALK_STOPPED),
+    `${TALK_WINDOW_MS / 1000} 秒のうちに ${TALK_LIMIT} 回話すと、送るボタンとスタンプのボタンが止まる`,
+  );
+  await page.click("#say");
+  await page.send("Input.insertText", { text: "まだ" });
+  await page.pressEnter();
+  const early = await page.next("said", 700, (message) => message.memberId === me);
+  check(
+    early === undefined && (await page.evaluate<string>(`${SAY}.value`)) === "まだ",
+    "止まっている間は、Enter を押しても送らず、打った文は欄に残る",
+    early,
+  );
+  const reopened = await page.waitFor(`!(${TALK_STOPPED})`, TALK_WINDOW_MS + 3000);
+  const reopenedAfter = Date.now() - sentAt;
+  check(
+    reopened && reopenedAfter >= TALK_WINDOW_MS && reopenedAfter <= TALK_WINDOW_MS + 1500,
+    `最初に話してから約 ${TALK_WINDOW_MS / 1000} 秒で、ボタンがまた使えるようになる`,
+    { reopenedAfter },
+  );
+  await page.pressEnter();
+  const late = await page.next("said", TIMEOUT_MS, (message) => message.memberId === me);
+  check(late?.text === "まだ", "使えるようになってから Enter を押すと、欄に残っていた文が流れる", late);
+  await b.close();
+}
+
+// GitHub で表示名を変えてログインし直したときと同じく、同じ ID・新しい名前の Cookie でつなぎ直す。名前の札も書き直す。
+async function rename(page: Page, me: string): Promise<void> {
+  await page.send("Network.setCookie", {
+    name: SESSION_COOKIE,
+    value: signedSession({ memberId: me, login: "test-a", name: "テスト A（新しい名前）" }),
+    url: PAGE_URL,
+    httpOnly: true,
+    sameSite: "Lax",
+  });
+  await page.evaluate("window.dropSocket()");
+  const renamed = await page.avatarUntil(me, (avatar) => avatar.name === "テスト A（新しい名前）");
+  check(
+    renamed !== undefined && (await snapshotOf(page, me)) !== undefined,
+    "名前を変えてつなぎ直すと、自分の丸の名前の札が新しい名前になる",
+    (await page.avatars()).find((avatar) => avatar.memberId === me),
   );
 }
 
