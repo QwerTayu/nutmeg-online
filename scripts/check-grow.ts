@@ -189,6 +189,11 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
     "希望した A の push は、1 資源を積む",
     push,
   );
+  check(
+    half.atA.headline && built.atA.headline && !review.headline && !push.headline,
+    "PR のマージと段が建ったときの速報は画面の上にも出し（headline）、段が建たないレビューと push は出さない",
+    { merged: half.atA.headline, built: built.atA.headline, review: review.headline, push: push.headline },
+  );
 
   const lateJoiner = await Peer.connect(WS_URL, "テスト あとから来た人", freshMemberId(), { town });
   const late = await lateJoiner.next("snapshot");
@@ -376,6 +381,17 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     { shownFor },
   );
 
+  // push は、段が建たなければ、モニターにだけ出し、画面の上には出さない。
+  await send("push", actor(m), Date.now() + MINUTE_MS, town);
+  const pushed = await page.next("grew");
+  const pushText = "テスト 画面 さんが push し、時計塔に資源が 1 届いた（次の段まで 1/10）";
+  check(pushed?.news.text === pushText && pushed.headline === false, "画面のメンバーの push が届く（headline でない）", pushed);
+  const onMonitor = await page.waitFor(
+    `window.plazaOnScreen().monitor.text.replace(/\\s+/g, "").includes(${JSON.stringify(squeeze(pushText))})`,
+  );
+  const toastAfterPush = await page.waitFor(`!${TOAST}.hidden`, QUIET_MS * 2);
+  check(onMonitor && !toastAfterPush, "push の速報はモニターに出て、画面の上には出ない", { onMonitor, toastAfterPush });
+
   await page.click("#menu-button");
   await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`);
   await page.click("#activity-opt-in");
@@ -406,6 +422,11 @@ async function finishing(town: string, c: Member): Promise<void> {
     same(eleventh?.facility, { stage: 5, progress: 0 }) && eleventh?.news.text === "テスト C さんの PR がマージされた",
     "できあがったあとの活動は、資源を積まず、速報だけを出す",
     eleventh,
+  );
+  check(
+    tenth?.headline === true && eleventh?.headline === true,
+    "できあがったときと、できあがったあとのマージの速報も、画面の上に出す",
+    { tenth: tenth?.headline, eleventh: eleventh?.headline },
   );
   const late = await Peer.connect(WS_URL, "テスト あとから来た人", freshMemberId(), { town });
   const snapshot = await late.next("snapshot");

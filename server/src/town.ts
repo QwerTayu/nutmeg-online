@@ -142,13 +142,13 @@ export class Town extends DurableObject<Env> {
         .toArray();
       const result = growTown(this.built(), activities, new Set(counted.map((row) => row.key)), Date.now());
       const grew: Grew[] = [];
-      for (const { key, facility, news } of result.grew) {
+      for (const { key, facility, news, headline } of result.grew) {
         sql.exec("INSERT INTO counted_delivery (key) VALUES (?)", key);
         const [row] = sql
           .exec<{ id: number }>("INSERT INTO town_news (at, text) VALUES (?, ?) RETURNING id", news.at, news.text)
           .toArray();
         if (row === undefined) throw new Error("town_news に書けない");
-        grew.push({ facility, news: { id: row.id, ...news } });
+        grew.push({ facility, news: { id: row.id, ...news }, headline });
       }
       sql.exec(
         "INSERT INTO facility (place, built) VALUES ('plaza', ?) ON CONFLICT (place) DO UPDATE SET built = excluded.built",
@@ -160,7 +160,7 @@ export class Town extends DurableObject<Env> {
       );
       return grew;
     });
-    for (const { facility, news } of grew) this.broadcast({ t: "grew", facility, news });
+    for (const { facility, news, headline } of grew) this.broadcast({ t: "grew", facility, news, headline });
   }
 
   override webSocketClose(ws: WebSocket, code: number, reason: string): void {

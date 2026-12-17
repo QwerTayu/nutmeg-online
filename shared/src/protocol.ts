@@ -26,8 +26,8 @@ export type ServerMessage =
       readonly facility: Facility;
       readonly news: readonly NewsItem[];
     }
-  // 活動 1 件で、設備が育ち、速報が出た。
-  | { readonly t: "grew"; readonly facility: Facility; readonly news: NewsItem }
+  // 活動 1 件で、設備が育ち、速報が出た。headline なら、画面の上にも速報を出す（PR のマージと、段が建ったとき）。
+  | { readonly t: "grew"; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
   | { readonly t: "joined"; readonly presence: Presence }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly memberId: MemberId; readonly motion: Motion }

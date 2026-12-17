@@ -40,6 +40,7 @@ describe("growTown", () => {
           key: "delivery-1#0",
           facility: { stage: 0, progress: 5 },
           news: { at: now, text: "テスト さんの PR がマージされ、時計塔に資源が 5 届いた（次の段まで 5/10）" },
+          headline: true,
         },
       ],
     });
@@ -89,6 +90,19 @@ describe("growTown", () => {
   test("a long display name is cut in the news", () => {
     const { grew } = growTown(0, [activity(9, "push", "あ".repeat(30))], none, now);
     expect(grew[0]?.news.text).toBe(`${"あ".repeat(20)}… さんが push し、時計塔に資源が 1 届いた（次の段まで 1/10）`);
+  });
+
+  // 画面の上に出す速報（headline）は、PR のマージと、段が建ったときだけ。モニターには全部出す（PLAN.md の段階 5 の (4)）。
+  test.each([
+    ["a merged PR that builds no stage", 0, "pull_request_merged", true],
+    ["a review that builds no stage", 0, "pull_request_review", false],
+    ["a push that builds no stage", 0, "push", false],
+    ["a push that builds a stage", 9, "push", true],
+    ["a review that finishes the tower", 48, "pull_request_review", true],
+    ["a push after the tower is finished", 50, "push", false],
+    ["a merged PR after the tower is finished", 50, "pull_request_merged", true],
+  ] as const)("%s (built %i, %s) is a headline: %s", (_, built, kind, headline) => {
+    expect(growTown(built, [activity(10, kind)], none, now).grew.map((g) => g.headline)).toEqual([headline]);
   });
 
   // D1 の行を消すと、行の番号は振り直される。前に積んだ活動と番号が同じでも、別の配達なら積む（2026-12-17 に手元で起きた）。

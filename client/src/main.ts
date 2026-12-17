@@ -36,7 +36,7 @@ const enter = (): void => {
       // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
       if (next === "loggedOut") location.reload();
     },
-    onNews: (news) => toast.show(news.text),
+    onHeadline: (news) => toast.show(news.text),
   });
   // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
   // canvas の大きさは Phaser に任せず、ここで決める（Phaser の RESIZE は、中の細かさを CSS px のままにするため）。

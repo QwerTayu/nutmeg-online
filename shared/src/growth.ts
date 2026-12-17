@@ -33,13 +33,15 @@ export type CountedActivity = {
 };
 
 // 活動 1 件で町が育ったこと。町にいる全員に流す。
-export type Grew = { readonly facility: Facility; readonly news: NewsItem };
+// headline は、画面の上にも出す速報か（PR のマージと、段が建ったとき）。モニターには、headline でない速報も出す。
+export type Grew = { readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean };
 
 // growTown が返す、活動 1 件ぶんの育ち方。速報の番号は、町が保存するときに振る。
 export type GrowthStep = {
   readonly key: string;
   readonly facility: Facility;
   readonly news: Omit<NewsItem, "id">;
+  readonly headline: boolean;
 };
 
 const FULL = FACILITY.stages * FACILITY.cost;
@@ -53,7 +55,7 @@ export function facilityAt(built: number): Facility {
 }
 
 // 活動を、届いた順に設備に積む。counted にある活動と、同じ活動の 2 回目は積まない（GitHub が同じ配達を送り直したとき）。
-// 建ち終わったあとの活動は、資源を積まずに速報だけを出す。
+// 建ち終わったあとの活動は、資源を積まずに速報だけを出す。push とレビューは、段が建たなければ画面の上に出さない（headline でない）。
 export function growTown(
   built: number,
   activities: readonly CountedActivity[],
@@ -68,7 +70,13 @@ export function growTown(
     seen.add(activity.key);
     const before = total;
     total = Math.min(total + activity.amount, FULL);
-    grew.push({ key: activity.key, facility: facilityAt(total), news: { at: now, text: newsText(activity, before, total) } });
+    const facility = facilityAt(total);
+    grew.push({
+      key: activity.key,
+      facility,
+      news: { at: now, text: newsText(activity, before, total) },
+      headline: activity.kind === "pull_request_merged" || facility.stage > facilityAt(before).stage,
+    });
   }
   return { built: total, grew };
 }
