@@ -45,14 +45,15 @@ export const TALK_WINDOW_MS = 10_000;
 export type TalkLog = readonly number[];
 
 // now に 1 回話してよいか。よければ、now を足した記録を返す。上限を超えるなら null（断った分は数えない）。
-export function admitTalk(log: TalkLog, now: number): TalkLog | null {
-  const recent = log.filter((at) => now - at < TALK_WINDOW_MS);
+// サーバーは窓を TALK_WINDOW_MS で数える。画面は、届くまでの遅れの分だけ長い窓（windowMs）で数え、サーバーに捨てられる分を送らない。
+export function admitTalk(log: TalkLog, now: number, windowMs = TALK_WINDOW_MS): TalkLog | null {
+  const recent = log.filter((at) => now - at < windowMs);
   return recent.length < TALK_LIMIT ? [...recent, now] : null;
 }
 
 // 次に話せる時刻。今すぐ話せるなら now。
-export function talkOpensAt(log: TalkLog, now: number): number {
-  const recent = log.filter((at) => now - at < TALK_WINDOW_MS);
+export function talkOpensAt(log: TalkLog, now: number, windowMs = TALK_WINDOW_MS): number {
+  const recent = log.filter((at) => now - at < windowMs);
   const oldest = recent[recent.length - TALK_LIMIT];
-  return oldest === undefined ? now : oldest + TALK_WINDOW_MS;
+  return oldest === undefined ? now : oldest + windowMs;
 }

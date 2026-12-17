@@ -1,5 +1,6 @@
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
+import { TalkBar } from "./talk-bar";
 import { TownScene } from "./town-scene";
 
 // 段階 0 の画面が保存していた、ブラウザで作った仮の ID と、打った名前。ログインに替えたので、開いたときに消す。
@@ -20,9 +21,12 @@ if (login === null || status === null || logout === null) throw new Error("index
 
 const enter = (): void => {
   logout.hidden = false;
+  const talk = new TalkBar((message) => town.send(message));
+  talk.show();
   const town = new TownConnection((next) => {
     status.textContent = STATUS_TEXT[next];
     status.dataset.status = next;
+    talk.setOpen(next === "open");
     // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
     if (next === "loggedOut") location.reload();
   });

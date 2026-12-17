@@ -117,4 +117,16 @@ describe("talkOpensAt", () => {
     expect(admitTalk(log, opensAt - 1)).toBeNull();
     expect(admitTalk(log, opensAt)).not.toBeNull();
   });
+
+  // 画面は、サーバーに届くまでの遅れを見込んで、長い窓で数える。
+  test("with a longer window, waits that much longer, and the server takes what it then sends", () => {
+    const longer = TALK_WINDOW_MS + 500;
+    const log = [1000, 1100, 1200, 1300, 1400];
+    const opensAt = talkOpensAt(log, 1500, longer);
+    expect(opensAt).toBe(1000 + longer);
+    expect(admitTalk(log, opensAt - 1, longer)).toBeNull();
+    // 送ってから届くまでの遅れが、1 回目と今回とで 500 ms まで違っても、サーバーは受ける。
+    const arrivals = log.map((at) => at + 500);
+    expect(admitTalk(arrivals, opensAt)).not.toBeNull();
+  });
 });
