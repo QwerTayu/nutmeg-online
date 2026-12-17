@@ -622,6 +622,8 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     { bubble: other.bubble, body: other.body, width: view.width },
   );
   if (TALK_SCREENSHOT !== undefined) {
+    // スタンプは、出てから 0.15 秒かけて大きくなる。大きくなりきってから撮る。
+    await sleep(300);
     await page.screenshot(TALK_SCREENSHOT);
     console.log(`    吹き出しとスタンプの出ている画面を ${TALK_SCREENSHOT} に書いた`);
   }
