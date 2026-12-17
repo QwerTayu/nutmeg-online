@@ -108,6 +108,13 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
 
   const anonymous = await setting(null);
   check(anonymous.status === 401, "ログインの Cookie がなければ、/auth/me/activity は 401", anonymous);
+  const stranger = member(`test-grow-${freshMemberId()}`, "テスト D1 にいない人");
+  const [strangerRead, strangerWrite] = [await setting(stranger), await setting(stranger, true)];
+  check(
+    strangerRead.status === 404 && strangerWrite.status === 404,
+    "D1 の members にいない人（GitHub を通らない仮のメンバー）は、読むのも切り替えるのも 404",
+    { read: strangerRead.status, write: strangerWrite.status },
+  );
   const initial = await setting(a);
   check(initial.status === 200 && initial.setting?.optedInAt === null, "活動を読む希望は、初めはオフ", initial);
   check(initial.setting?.org === "nutfes", "何を読むかを伝えるために、読む Organization の名前を返す", initial.setting);
