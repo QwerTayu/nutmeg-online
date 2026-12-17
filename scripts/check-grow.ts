@@ -1,19 +1,29 @@
-import type { Facility, ServerMessage } from "@nutmeg/shared";
-import { SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
+import type { Facility, ServerMessage, Tile } from "@nutmeg/shared";
+import { Page, type View, withChrome } from "./browser.ts";
+import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1, sqlText } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
 import { type Actor, type FakeKind, fakeEvent, postWebhook } from "./webhook.ts";
 
 // 段階 4 の終わりの条件（希望した人が PR をマージすると、町にいる人の画面で設備の段が上がり、速報が出る。
-// 希望していない人の活動は数えない）を、署名した偽の webhook で確かめる。
+// 希望していない人の活動は数えない）を、署名した偽の webhook で確かめる。サーバーの受け持ちは仮のメンバーの WebSocket で、
+// 画面（時計塔・モニター・上に出る速報・右上のメニュー）はヘッドレスの Chrome で確かめる。
 // 手元の町の時計塔を建て終えないように、走らせるたびに新しい町（dev-session.ts の freshTown）で確かめる。
 // 仮のメンバーは D1 に足し、終わったら消す。
 
 const WORKER_URL = process.env.GROW_WORKER_URL ?? "http://127.0.0.1:8787";
 const WS_URL = WORKER_URL.replace(/^http/, "ws");
+const PAGE_URL = process.env.GROW_URL ?? "http://localhost:5173";
+// 時計塔とモニターと上に出る速報が映った画面を PNG にして書く場所。入れたときだけ書く。
+const GROW_SCREENSHOT = process.env.GROW_SCREENSHOT;
 // 流れなかったことを確かめるときに待つ長さ。Worker は町に知らせ終わってから 202 を返すので、届くならこれより早く届く。
 const QUIET_MS = 500;
 const MINUTE_MS = 60_000;
+// 画面の上に出る速報が見えている長さの見込み（client/src/toast.ts）。
+const TOAST_MIN_MS = 3000;
+const TOAST_MAX_MS = 6000;
+// 時計塔とモニターがどちらも映る、広場のマス。出発点のまわりのどこからでも、画面に映っていてタップできる。
+const PLAZA_VIEWPOINT: Tile = { x: 19, y: 13 };
 
 type Member = { readonly id: string; readonly login: string; readonly name: string };
 type Setting = { readonly optedInAt: number | null; readonly org: string };
@@ -84,7 +94,8 @@ async function nothingGrew(label: string, sent: { status: number }, ...peers: Pe
 }
 
 // 1 つの町で、希望の切り替えと、数える活動・数えない活動を確かめる。終わったときの時計塔は 15 資源（1/5、次の段まで 5/10）。
-async function counting(town: string, a: Member, c: Member): Promise<void> {
+// いちばん新しい速報の文を返す。
+async function counting(town: string, a: Member, c: Member): Promise<string> {
   const o = await Peer.connect(WS_URL, "テスト 見る人 O", freshMemberId(), { town });
   const first = await o.next("snapshot");
   check(
@@ -203,6 +214,124 @@ async function counting(town: string, a: Member, c: Member): Promise<void> {
   const fifteen = await o.next("grew");
   check(same(fifteen.facility, { stage: 1, progress: 5 }), "C のレビューをもう 1 件積み、次の段まで 5/10 にしておく", fifteen);
   await Promise.all([o, p, lateJoiner, afterOff].map((peer) => peer.close()));
+  return fifteen.news.text;
+}
+
+// 画面が開発中だけ置く window.plazaOnScreen が返す、時計塔の札・進み具合の棒・モニターの文と、ページの上の位置（CSS px）。
+type Box = { left: number; top: number; right: number; bottom: number };
+type PlazaOnScreen = { facility: Box & { label: string; bar: number }; monitor: Box & { text: string } };
+
+const OPEN = `document.getElementById("status").dataset.status === "open"`;
+const MENU_SHOWN = `!document.getElementById("menu").hidden`;
+const OPT_IN = `document.getElementById("activity-opt-in")`;
+const OPT_IN_READY = `!${OPT_IN}.disabled`;
+const TOAST = `document.getElementById("toast")`;
+
+// 折り返しで行の端の空白が落ちるので、空白を除いて比べる。
+const squeeze = (text: string) => text.replace(/\s+/g, "");
+
+async function plaza(page: Page): Promise<PlazaOnScreen | null> {
+  return page.evaluate<PlazaOnScreen | null>("window.plazaOnScreen ? window.plazaOnScreen() : null");
+}
+
+function inside(box: Box, view: View): boolean {
+  return box.left >= 0 && box.top >= 0 && box.right <= view.width && box.bottom <= view.talkBarTop;
+}
+
+// 画面で、時計塔・モニター・上に出る速報・右上のメニューを確かめる。町は counting のあと（1/5、次の段まで 5/10）。
+async function screen(port: number, town: string, m: Member, latestNews: string): Promise<void> {
+  const page = await Page.open(port);
+  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
+  const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
+  for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
+    await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
+  }
+  await page.loading(() => page.send("Page.reload"));
+  check(await page.waitFor(OPEN), "ログインの Cookie と町の Cookie で開くと、その町に画面がつながる");
+  const standing = (await page.next("snapshot"))?.members.find((presence) => presence.memberId === m.id)?.motion.path[0];
+  check(standing !== undefined, "snapshot に自分の丸がいる");
+  if (standing.x !== PLAZA_VIEWPOINT.x || standing.y !== PLAZA_VIEWPOINT.y) {
+    const from = await page.view(standing);
+    check(from !== undefined, "町の画面が、カメラを自分の丸に合わせて映す");
+    const walked = await page.walkTo(PLAZA_VIEWPOINT, m.id, from);
+    check(walked !== undefined, "広場の、時計塔とモニターが映るマスまで歩く", { standing });
+    await sleep(((walked.motion.path.length - 1) / walked.motion.speed) * 1000 + 300);
+  }
+  const view = await page.view(PLAZA_VIEWPOINT);
+  check(view !== undefined, "カメラが、広場のマスに立つ自分の丸に合う");
+  const before = await plaza(page);
+  check(
+    before !== null && before.facility.label === "時計塔 1/5" && before.facility.bar === 0.5 && inside(before.facility, view),
+    "広場に時計塔が描かれ、札に「時計塔 1/5」、棒に次の段までの進み具合（5/10）が出る",
+    before,
+  );
+  check(
+    squeeze(before.monitor.text).includes(squeeze(latestNews)) && inside(before.monitor, view),
+    "広場のモニターに、いちばん新しい速報が出る",
+    { monitor: before.monitor, latestNews },
+  );
+
+  await page.click("#menu-button");
+  check(await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`), "右上の「メニュー」を押すと、活動を読む希望の切り替えが出る");
+  const menu = await page.evaluate<{ checked: boolean; note: string }>(
+    `({ checked: ${OPT_IN}.checked, note: document.getElementById("activity-note").textContent })`,
+  );
+  check(!menu.checked, "活動を読む希望は、初めはオフ", menu);
+  check(
+    ["GitHub", "push", "マージ", "レビュー", "nutfes"].every((word) => menu.note.includes(word)),
+    "何を読むか（nutfes の Organization の、GitHub の push・PR のマージ・レビュー）が短く書いてある",
+    menu.note,
+  );
+  await page.click("#activity-opt-in");
+  check(await page.waitFor(`${OPT_IN}.checked && ${OPT_IN_READY}`), "押すとオンになる");
+  check((await setting(m)).setting?.optedInAt !== null, "オンにしたことが、サーバーに残る");
+  await page.loading(() => page.send("Page.reload"));
+  check(await page.waitFor(OPEN), "読み直しても、町につながる");
+  await page.click("#menu-button");
+  check(
+    (await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`)) && (await page.evaluate<boolean>(`${OPT_IN}.checked`)),
+    "読み直してメニューを開いても、オンのまま",
+  );
+  await page.click("#menu-button");
+  check(await page.waitFor(`!(${MENU_SHOWN})`), "もう一度「メニュー」を押すと、閉じる");
+
+  const view2 = await page.view(PLAZA_VIEWPOINT);
+  check(view2 !== undefined, "読み直したあとも、カメラが自分の丸に合う");
+  await send("merged", actor(m), Date.now() + MINUTE_MS, town);
+  const grew = await page.next("grew");
+  const text = "テスト 画面 さんの PR がマージされ、時計塔が 1 段建った（2/5）";
+  check(grew?.news.text === text, "画面のメンバーの PR がマージされると、画面に grew が届く", grew);
+  const shownAt = Date.now();
+  check(
+    await page.waitFor(`!${TOAST}.hidden && ${TOAST}.textContent === ${JSON.stringify(text)}`),
+    "画面の上に、速報が出る",
+    await page.evaluate(`({ hidden: ${TOAST}.hidden, text: ${TOAST}.textContent })`),
+  );
+  const after = await page.waitFor(`window.plazaOnScreen().facility.label === "時計塔 2/5"`);
+  const grown = await plaza(page);
+  check(after && grown?.facility.bar === 0, "時計塔の札が「時計塔 2/5」になり、棒が空に戻る", grown?.facility);
+  check(squeeze(grown.monitor.text).includes(squeeze(text)), "モニターに、新しい速報が出る", grown.monitor);
+  if (GROW_SCREENSHOT !== undefined) {
+    // 上に出る速報は、0.2 秒かけて濃くなる。濃くなりきってから撮る。
+    await sleep(400);
+    await page.screenshot(GROW_SCREENSHOT);
+    console.log(`    時計塔とモニターと上の速報が映った画面を ${GROW_SCREENSHOT} に書いた`);
+  }
+  const hidden = await page.waitFor(`${TOAST}.hidden`, TOAST_MAX_MS + 1000);
+  const shownFor = Date.now() - shownAt;
+  check(
+    hidden && shownFor >= TOAST_MIN_MS && shownFor <= TOAST_MAX_MS,
+    `上に出た速報は、${TOAST_MIN_MS / 1000}〜${TOAST_MAX_MS / 1000} 秒で消える`,
+    { shownFor },
+  );
+
+  await page.click("#menu-button");
+  await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`);
+  await page.click("#activity-opt-in");
+  check(
+    (await page.waitFor(`!${OPT_IN}.checked && ${OPT_IN_READY}`)) && (await setting(m)).setting?.optedInAt === null,
+    "メニューからオフに戻せる",
+  );
 }
 
 // 建ち終わったあとは積まない。新しい町で、マージを 10 件積んで建て終え、11 件目も送る。
@@ -247,13 +376,16 @@ async function mainTownFacility(): Promise<Facility> {
 async function main(): Promise<void> {
   const a = member("test-grow-a", "テスト A");
   const c = member("test-grow-c", "テスト C");
+  const m = member("test-grow-screen", "テスト 画面");
   const mainBefore = await mainTownFacility();
-  addMembers([a, c]);
+  addMembers([a, c, m]);
   try {
-    await counting(freshTown(), a, c);
+    const town = freshTown();
+    const latestNews = await counting(town, a, c);
+    await withChrome("check-grow", (port) => screen(port, town, m, latestNews));
     await finishing(freshTown(), c);
   } finally {
-    removeMembers([a, c]);
+    removeMembers([a, c, m]);
   }
   const mainAfter = await mainTownFacility();
   check(same(mainBefore, mainAfter), "Cookie で町を選ばない手元の町の時計塔は、確かめる前と変わらない", { mainBefore, mainAfter });
