@@ -19,6 +19,7 @@
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot",
     "dev:bots": "pnpm --filter @nutmeg/scripts dev:bots",
     "dev:guest": "pnpm --filter @nutmeg/scripts dev:guest",
-    "dev:activity": "pnpm --filter @nutmeg/scripts dev:activity"
+    "dev:activity": "pnpm --filter @nutmeg/scripts dev:activity",
+    "deploy:prod": "pnpm --filter @nutmeg/client build && pnpm --filter @nutmeg/server db:migrate:remote && pnpm --filter @nutmeg/server deploy:prod"
   }
 }

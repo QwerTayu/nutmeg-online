@@ -7,8 +7,16 @@
     "bindings": [{ "name": "TOWN", "class_name": "Town" }]
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Town"] }],
+  // 仮の公開先（2026-12-17。PLAN.md の決めたこと）。
+  "routes": [{ "pattern": "nutmeg-online.miruomo.com", "custom_domain": true }],
+  // 画面は、ビルドした client を Worker から配る（pnpm deploy が先にビルドする）。/ws・/auth・/webhooks だけを Worker のコードが受ける。
+  "assets": {
+    "directory": "../client/dist",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/ws", "/auth/*", "/webhooks/*"]
+  },
   // メンバーなど、代をまたいで残すもの。表は migrations/ の SQL で作る（手元は pnpm db:migrate）。
-  "d1_databases": [{ "binding": "DB", "database_name": "nutmeg-online" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "nutmeg-online", "database_id": "6a2ba864-1672-4604-b1b5-c4e8e2924d07" }],
   "vars": {
     // ログインさせる GitHub の Organization。ここにいる人だけが町に入れる。
     "GITHUB_ORG": "nutfes"
