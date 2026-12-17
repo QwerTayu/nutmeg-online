@@ -3,11 +3,17 @@ import { Heartbeat } from "./heartbeat";
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced" | "loggedOut";
 
+export type Said = Extract<ServerMessage, { t: "said" }>;
+export type Stamped = Extract<ServerMessage, { t: "stamped" }>;
+
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
 
 export class TownConnection {
   readonly members = new Map<MemberId, Presence>();
+  // メンバーごとに、いちばん新しい吹き出しとスタンプ。いつまで出すかは、描くときに at から決める。
+  readonly said = new Map<MemberId, Said>();
+  readonly stamped = new Map<MemberId, Stamped>();
   you: MemberId | null = null;
   private clockOffset = 0;
   private socket: WebSocket | null = null;
@@ -106,6 +112,8 @@ export class TownConnection {
         this.clockOffset = message.serverNow - Date.now();
         this.you = message.you;
         this.members.clear();
+        this.said.clear();
+        this.stamped.clear();
         for (const presence of message.members) this.members.set(presence.memberId, presence);
         return;
       case "joined":
@@ -113,6 +121,8 @@ export class TownConnection {
         return;
       case "left":
         this.members.delete(message.memberId);
+        this.said.delete(message.memberId);
+        this.stamped.delete(message.memberId);
         return;
       case "moved": {
         const presence = this.members.get(message.memberId);
@@ -120,7 +130,10 @@ export class TownConnection {
         return;
       }
       case "said":
+        this.said.set(message.memberId, message);
+        return;
       case "stamped":
+        this.stamped.set(message.memberId, message);
         return;
       default: {
         const unhandled: never = message;

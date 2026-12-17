@@ -4,12 +4,18 @@ import townJson from "../../assets/maps/town.json";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
 import { findPath } from "./path";
+import { SpeechBubble, StampMark } from "./talk-view";
 
 const TILE_PX = 32;
 // 1 マスを画面に描く大きさ（CSS px）。縦持ちのスマホ（幅 390 px）で約 9 マスが並び、指でタップしやすい。
 const TILE_CSS_PX = 44;
 
-type Avatar = { readonly body: Phaser.GameObjects.Arc; readonly label: Phaser.GameObjects.Text };
+type Avatar = {
+  readonly body: Phaser.GameObjects.Arc;
+  readonly label: Phaser.GameObjects.Text;
+  readonly bubble: SpeechBubble;
+  readonly stamp: StampMark;
+};
 
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
@@ -54,8 +60,13 @@ export class TownScene extends Phaser.Scene {
       this.walkTo({ x: Math.floor(x / TILE_PX), y: Math.floor(y / TILE_PX) });
     });
 
-    // 確かめるスクリプト（scripts/check-rejoin.ts）が、マスを画面のどこでタップすればよいかを読む。開発中だけ置く。
-    if (import.meta.env.DEV) Object.assign(window, { tileOnScreen: (tile: Tile) => this.tileOnScreen(tile) });
+    // 確かめるスクリプト（scripts/check-rejoin.ts）が、マスを画面のどこでタップすればよいかと、丸の頭の上に何が出ているかを読む。開発中だけ置く。
+    if (import.meta.env.DEV) {
+      Object.assign(window, {
+        tileOnScreen: (tile: Tile) => this.tileOnScreen(tile),
+        avatarsOnScreen: () => this.avatarsOnScreen(),
+      });
+    }
   }
 
   override update(): void {
@@ -63,14 +74,21 @@ export class TownScene extends Phaser.Scene {
       if (this.town.members.has(memberId)) continue;
       avatar.body.destroy();
       avatar.label.destroy();
+      avatar.bubble.destroy();
+      avatar.stamp.destroy();
       this.avatars.delete(memberId);
     }
     const now = this.town.serverNow();
     for (const presence of this.town.members.values()) {
       const avatar = this.avatars.get(presence.memberId) ?? this.addAvatar(presence);
       const { x, y } = positionAt(presence.motion, now);
-      avatar.body.setPosition((x + 0.5) * TILE_PX, (y + 0.5) * TILE_PX);
-      avatar.label.setPosition((x + 0.5) * TILE_PX, y * TILE_PX - 2);
+      const centerX = (x + 0.5) * TILE_PX;
+      avatar.body.setPosition(centerX, (y + 0.5) * TILE_PX);
+      avatar.label.setPosition(centerX, y * TILE_PX - 2);
+      // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
+      const overLabel = avatar.label.y - avatar.label.height - 1;
+      const overBubble = avatar.bubble.show(this.town.said.get(presence.memberId), centerX, overLabel, now);
+      avatar.stamp.show(this.town.stamped.get(presence.memberId), centerX, overBubble - 1, now);
     }
   }
 
@@ -85,7 +103,7 @@ export class TownScene extends Phaser.Scene {
       .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: 2 })
       .setOrigin(0.5, 1)
       .setDepth(1);
-    const avatar = { body, label };
+    const avatar = { body, label, bubble: new SpeechBubble(this), stamp: new StampMark(this) };
     this.avatars.set(presence.memberId, avatar);
     return avatar;
   }
@@ -98,16 +116,42 @@ export class TownScene extends Phaser.Scene {
     if (path !== null) this.town.send({ t: "move", path });
   }
 
-  // マスの真ん中が、ページのどこ（CSS px）に描かれているか。カメラは画面の真ん中を中心に拡大する。
+  // マスの真ん中が、ページのどこ（CSS px）に描かれているか。
   private tileOnScreen(tile: Tile): Point {
+    return this.worldOnScreen({ x: (tile.x + 0.5) * TILE_PX, y: (tile.y + 0.5) * TILE_PX });
+  }
+
+  // 町の上の点が、ページのどこ（CSS px）に描かれているか。カメラは画面の真ん中を中心に拡大する。
+  private worldOnScreen(point: Point): Point {
     const camera = this.cameras.main;
     const canvas = this.game.canvas.getBoundingClientRect();
     const cssPerPx = canvas.width / this.scale.width;
     const onCamera = (world: number, scroll: number, size: number) => size / 2 + (world - scroll - size / 2) * camera.zoom;
     return {
-      x: canvas.left + onCamera((tile.x + 0.5) * TILE_PX, camera.scrollX, camera.width) * cssPerPx,
-      y: canvas.top + onCamera((tile.y + 0.5) * TILE_PX, camera.scrollY, camera.height) * cssPerPx,
+      x: canvas.left + onCamera(point.x, camera.scrollX, camera.width) * cssPerPx,
+      y: canvas.top + onCamera(point.y, camera.scrollY, camera.height) * cssPerPx,
     };
+  }
+
+  // 描いている丸と、その頭の上に今見えている吹き出しとスタンプの、ページの上の位置（CSS px）。
+  private avatarsOnScreen() {
+    return [...this.avatars].map(([memberId, { body, label, bubble, stamp }]) => {
+      const center = this.worldOnScreen(body);
+      const bubbleDrawn = bubble.drawn();
+      const stampDrawn = stamp.drawn();
+      return {
+        memberId,
+        name: label.text,
+        body: center,
+        radius: center.y - this.worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
+        bubble: bubbleDrawn && {
+          text: bubbleDrawn.text,
+          ...this.worldOnScreen(bubbleDrawn),
+          top: this.worldOnScreen({ x: bubbleDrawn.x, y: bubbleDrawn.top }).y,
+        },
+        stamp: stampDrawn && { emoji: stampDrawn.emoji, ...this.worldOnScreen(stampDrawn) },
+      };
+    });
   }
 }
 

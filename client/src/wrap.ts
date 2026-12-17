@@ -1,0 +1,31 @@
+const WORDS = new Intl.Segmenter("ja", { granularity: "word" });
+const GRAPHEMES = new Intl.Segmenter("ja", { granularity: "grapheme" });
+
+// 吹き出しの文を、幅 width に収まる行に分ける。語の切れ目（日本語は辞書で区切った語）で折り返し、
+// 1 語で width を超えるときだけ、字の切れ目で折る。絵文字の途中では切らない。行の端の空白は落とす。
+export function wrapText(text: string, width: number, measure: (s: string) => number): string[] {
+  const lines: string[] = [];
+  let line = "";
+  const breakLine = () => {
+    if (line.trim() !== "") lines.push(line.trimEnd());
+    line = "";
+  };
+  for (const { segment } of WORDS.segment(text)) {
+    if (measure(line + segment) <= width) {
+      line += segment;
+      continue;
+    }
+    breakLine();
+    const word = segment.trimStart();
+    if (measure(word) <= width) {
+      line = word;
+      continue;
+    }
+    for (const { segment: char } of GRAPHEMES.segment(word)) {
+      if (line !== "" && measure(line + char) > width) breakLine();
+      line += char;
+    }
+  }
+  breakLine();
+  return lines;
+}
