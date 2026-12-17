@@ -9,7 +9,9 @@ import {
   STALE_SWEEP_MS,
   type ServerMessage,
   TOWN_MAP,
+  type TalkLog,
   type Tile,
+  admitTalk,
   parseClientMessage,
   rerouteMove,
   standingAt,
@@ -27,6 +29,8 @@ type Attachment = {
   readonly presence: Presence;
   // つないだ時刻。まだ ping を受けていない socket が黙って死んだかを、ここから数える。
   readonly acceptedAt: number;
+  // 連投の上限を数える、受け付けた吹き出しとスタンプの時刻。保存しない。
+  readonly talk: TalkLog;
 };
 
 export class Town extends DurableObject<Env> {
@@ -61,7 +65,7 @@ export class Town extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const socket = pair[1];
     this.ctx.acceptWebSocket(socket, [memberId]);
-    socket.serializeAttachment({ presence, acceptedAt: now } satisfies Attachment);
+    socket.serializeAttachment({ presence, acceptedAt: now, talk: [] } satisfies Attachment);
 
     const snapshot: ServerMessage = { t: "snapshot", you: memberId, members: this.presences(), serverNow: now };
     socket.send(JSON.stringify(snapshot));
@@ -74,11 +78,12 @@ export class Town extends DurableObject<Env> {
   override webSocketMessage(ws: WebSocket, raw: string | ArrayBuffer): void {
     const message = parseClientMessage(raw);
     if (message === null) return;
+    const me: Attachment = ws.deserializeAttachment();
+    const { memberId } = me.presence;
+    const now = Date.now();
     switch (message.t) {
       case "move": {
-        const me: Attachment = ws.deserializeAttachment();
-        const { memberId, motion } = me.presence;
-        const rerouted = rerouteMove({ current: motion, path: message.path, now: Date.now(), map: TOWN_MAP });
+        const rerouted = rerouteMove({ current: me.presence.motion, path: message.path, now, map: TOWN_MAP });
         if (!rerouted.ok) return;
         ws.serializeAttachment({ ...me, presence: { ...me.presence, motion: rerouted.motion } } satisfies Attachment);
         const { path } = rerouted.motion;
@@ -86,9 +91,19 @@ export class Town extends DurableObject<Env> {
         this.broadcast({ t: "moved", memberId, motion: rerouted.motion });
         return;
       }
+      // 吹き出しとスタンプは、話した人も含めた全員に流し、保存しない。連投の上限を超えた分は、黙って捨てる。
       case "say":
-      case "stamp":
+      case "stamp": {
+        const talk = admitTalk(me.talk, now);
+        if (talk === null) return;
+        ws.serializeAttachment({ ...me, talk } satisfies Attachment);
+        this.broadcast(
+          message.t === "say"
+            ? { t: "said", memberId, text: message.text, at: now }
+            : { t: "stamped", memberId, stampId: message.id, at: now },
+        );
         return;
+      }
     }
   }
 
