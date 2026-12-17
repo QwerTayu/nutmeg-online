@@ -1,13 +1,10 @@
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import type { Motion, Presence, ServerMessage, Tile } from "@nutmeg/shared";
+import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
-import { PING, PONG } from "../shared/src/heartbeat.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
+import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, withChrome } from "./browser.ts";
 import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
 
@@ -17,8 +14,6 @@ const TALK_SCREENSHOT = process.env.TALK_SCREENSHOT;
 // 吹き出しとスタンプが消える時刻の、見込みからのずれの幅。画面を 30 ms ごとに読む。
 const GONE_EARLY_MS = 100;
 const GONE_LATE_MS = 800;
-const TIMEOUT_MS = 5000;
-const TAP_TRIES = 5;
 // ログインが切れたあと、つなぎ直しをくり返していないかを見る長さ。画面は 1・2・4 秒あけてつなぎ直すので、これだけ見れば 2 回は打つ。
 const RETRY_WATCH_MS = 5000;
 // サーバーに届かない間を作る長さ。画面は切れてから 1 秒後と 3 秒後に /auth/me を聞き、次は 7 秒後に聞く。
@@ -30,22 +25,6 @@ const TOP_BAR_CSS_PX = 40;
 // 下の端の欄より、マスの真ん中がこれだけ上にあれば、タップは町に届く。
 const ABOVE_TALK_BAR_CSS_PX = 4;
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
-
-type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
-type Point = { x: number; y: number };
-// ページ（CSS px）の上に描かれた丸と、その頭の上に今見えている吹き出し（下の端の真ん中と上の端）とスタンプ（下の端の真ん中）。
-type AvatarOnScreen = {
-  memberId: string;
-  name: string;
-  body: Point;
-  radius: number;
-  bubble: (Point & { text: string; top: number; left: number; right: number }) | null;
-  stamp: (Point & { emoji: string }) | null;
-};
-// ページ（CSS px）の上での、町のマスの大きさと位置。talkBarTop は、下の端の吹き出しを打つ欄の上の端。
-type View = { tilePx: number; width: number; height: number; talkBarTop: number; at: (tile: Tile) => Point };
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // condition が TIMEOUT_MS 以内に成り立ったか。
 async function until(condition: () => boolean): Promise<boolean> {
@@ -60,255 +39,6 @@ async function until(condition: () => boolean): Promise<boolean> {
 function check(condition: boolean, label: string, detail?: unknown): asserts condition {
   if (!condition) throw new Error(`NG  ${label}${detail === undefined ? "" : `\n    ${JSON.stringify(detail)}`}`);
   console.log(`ok  ${label}`);
-}
-
-function findChrome(): string {
-  if (process.env.CHROME) return process.env.CHROME;
-  const cache = join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
-  const builds = existsSync(cache) ? readdirSync(cache).filter((dir) => dir.startsWith("chromium_headless_shell-")) : [];
-  for (const build of builds.sort().reverse()) {
-    for (const platform of readdirSync(join(cache, build))) {
-      const bin = join(cache, build, platform, "chrome-headless-shell");
-      if (existsSync(bin)) return bin;
-    }
-  }
-  throw new Error("chrome-headless-shell が見つからない。CHROME に Chrome の実行ファイルの場所を入れる");
-}
-
-// --remote-debugging-port=0 で立ち上げると、Chrome は選んだポートをこのファイルに書く。
-async function devToolsPort(profile: string): Promise<number> {
-  const portFile = join(profile, "DevToolsActivePort");
-  const deadline = Date.now() + TIMEOUT_MS;
-  while (Date.now() < deadline) {
-    const port = existsSync(portFile) ? Number(readFileSync(portFile, "utf8").split("\n")[0]) : 0;
-    if (port > 0) return port;
-    await sleep(50);
-  }
-  throw new Error("Chrome が立ち上がらない");
-}
-
-type CdpMessage = { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message: string } };
-type Frame = { response: { payloadData: string } };
-
-class Page {
-  private readonly ws: WebSocket;
-  private readonly waiting = new Map<number, (message: CdpMessage) => void>();
-  private readonly listeners = new Map<string, () => void>();
-  // 町の socket が受けたメッセージ。画面に手を入れずに、自分の ID と丸のマスを読むのに使う。
-  private readonly inbox: ServerMessage[] = [];
-  private nextId = 1;
-  // 生存確認で、画面が送った ping と、受けた pong の数。
-  pingsSent = 0;
-  pongsReceived = 0;
-  // ページが開こうとした /ws と、送った /auth/me の数。つなぎ直しをくり返していないかを見る。
-  readonly calls = { ws: 0, me: 0 };
-
-  private constructor(ws: WebSocket) {
-    this.ws = ws;
-    ws.addEventListener("message", (event) => {
-      const message: CdpMessage = JSON.parse(String(event.data));
-      if (message.id !== undefined) this.waiting.get(message.id)?.(message);
-      if (message.method === "Network.webSocketFrameReceived") this.receive(message.params as Frame);
-      if (message.method === "Network.webSocketFrameSent" && (message.params as Frame).response.payloadData === PING) {
-        this.pingsSent += 1;
-      }
-      // Fetch.enable で止めた要求（/auth/me）は、通信の失敗にする。サーバーに届かないときと同じ。
-      if (message.method === "Fetch.requestPaused") {
-        void this.send("Fetch.failRequest", { requestId: (message.params as { requestId: string }).requestId, errorReason: "ConnectionRefused" });
-      }
-      if (message.method === "Network.webSocketCreated") this.count((message.params as { url: string }).url);
-      if (message.method === "Network.requestWillBeSent") this.count((message.params as { request: { url: string } }).request.url);
-      if (message.method !== undefined) this.listeners.get(message.method)?.();
-    });
-  }
-
-  // url を渡すと、同じブラウザ（localStorage も同じ）に新しいタブを開いてつなぐ。
-  static async open(port: number, url?: string): Promise<Page> {
-    type Target = { type: string; webSocketDebuggerUrl: string };
-    const target: Target | undefined =
-      url === undefined
-        ? ((await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()) as Target[]).find((t) => t.type === "page")
-        : ((await (await fetch(`http://127.0.0.1:${port}/json/new?${url}`, { method: "PUT" })).json()) as Target);
-    if (target === undefined) throw new Error("Chrome にページがない");
-    const ws = new WebSocket(target.webSocketDebuggerUrl);
-    await new Promise((resolve) => ws.addEventListener("open", resolve, { once: true }));
-    const page = new Page(ws);
-    await page.send("Page.enable");
-    await page.send("Network.enable");
-    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
-    return page;
-  }
-
-  send(method: string, params: object = {}): Promise<unknown> {
-    const id = this.nextId++;
-    return new Promise((resolve, reject) => {
-      this.waiting.set(id, (message) => {
-        this.waiting.delete(id);
-        if (message.error) reject(new Error(`${method}: ${message.error.message}`));
-        else resolve(message.result);
-      });
-      this.ws.send(JSON.stringify({ id, method, params }));
-    });
-  }
-
-  async evaluate<T>(expression: string): Promise<T> {
-    const result = (await this.send("Runtime.evaluate", { expression, returnByValue: true })) as {
-      result: { value: T };
-    };
-    return result.result.value;
-  }
-
-  // action を打ち、それで始まったページの読み込みが終わるまで待つ。
-  async loading(action: () => Promise<unknown>): Promise<void> {
-    const loaded = new Promise<void>((resolve) => this.listeners.set("Page.loadEventFired", resolve));
-    await action();
-    await loaded;
-    this.listeners.delete("Page.loadEventFired");
-  }
-
-  // action を打ったあと、timeoutMs 以内にページが読み直されたか。
-  async reloads(action: () => Promise<unknown>, timeoutMs: number): Promise<boolean> {
-    const loaded = new Promise<boolean>((resolve) => this.listeners.set("Page.loadEventFired", () => resolve(true)));
-    await action();
-    const done = await Promise.race([loaded, sleep(timeoutMs).then(() => false)]);
-    this.listeners.delete("Page.loadEventFired");
-    return done;
-  }
-
-  async waitFor(expression: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      if (await this.evaluate<boolean>(expression)) return true;
-      await sleep(50);
-    }
-    return false;
-  }
-
-  // 町の socket が受けた、まだ読んでいない t のメッセージ（matches を渡せば、それに合うもの）のうち、最初の 1 つ。
-  async next<T extends ServerMessage["t"]>(
-    t: T,
-    timeoutMs = TIMEOUT_MS,
-    matches: (message: MessageOf<T>) => boolean = () => true,
-  ): Promise<MessageOf<T> | undefined> {
-    const isWanted = (message: ServerMessage): message is MessageOf<T> => message.t === t && matches(message as MessageOf<T>);
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const index = this.inbox.findIndex(isWanted);
-      const message = this.inbox[index];
-      if (message !== undefined && isWanted(message)) {
-        this.inbox.splice(index, 1);
-        return message;
-      }
-      await sleep(20);
-    }
-    return undefined;
-  }
-
-  async click(selector: string): Promise<void> {
-    const center = await this.evaluate<Point | null>(
-      `(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();` +
-        ` return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`,
-    );
-    if (center === null) throw new Error(`${selector} が画面に出ていない`);
-    await this.press(center);
-  }
-
-  // standing のマスが画面に映り、カメラが止まるまで待ち、マスがページのどこに描かれるかを返す。
-  // 画面は開発中だけ、マスの真ん中の位置を返す tileOnScreen を window に置く（client/src/town-scene.ts）。
-  async view(standing: Tile): Promise<View | undefined> {
-    const read = () => {
-      const tiles = [standing, { x: standing.x + 1, y: standing.y + 1 }];
-      return this.evaluate<Point[] | null>(`window.tileOnScreen ? ${JSON.stringify(tiles)}.map(window.tileOnScreen) : null`);
-    };
-    const deadline = Date.now() + TIMEOUT_MS;
-    let last = await read();
-    while (Date.now() < deadline) {
-      await sleep(100);
-      const now = await read();
-      const [here, next] = now ?? [];
-      const size = await this.evaluate<{ width: number; height: number; talkBarTop: number }>(
-        `({ width: innerWidth, height: innerHeight, talkBarTop: document.getElementById("talk").getBoundingClientRect().top })`,
-      );
-      const shown = here !== undefined && here.x > 0 && here.y > 0 && here.x < size.width && here.y < size.height;
-      if (shown && next !== undefined && isDeepStrictEqual(now, last)) {
-        const tilePx = next.x - here.x;
-        const at = (tile: Tile) => ({ x: here.x + (tile.x - standing.x) * tilePx, y: here.y + (tile.y - standing.y) * tilePx });
-        return { tilePx, ...size, at };
-      }
-      last = now;
-    }
-    return undefined;
-  }
-
-  // 町のマスをタップし、自分の丸が歩き出したら、その moved を返す。タップが届かなかったときのために、何回か打つ。
-  async walkTo(tile: Tile, you: string, view: View): Promise<MessageOf<"moved"> | undefined> {
-    for (let i = 0; i < TAP_TRIES; i++) {
-      await this.press(view.at(tile));
-      const moved = await this.next("moved", 1000, (message) => message.memberId === you);
-      if (moved) return moved;
-    }
-    return undefined;
-  }
-
-  // 町の socket が受けた、まだ読んでいないメッセージに、合うものがあるか。
-  has(isWanted: (message: ServerMessage) => boolean): boolean {
-    return this.inbox.some(isWanted);
-  }
-
-  // 今フォーカスのある欄で Enter を押す。
-  async pressEnter(): Promise<void> {
-    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
-    await this.send("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r" });
-    await this.send("Input.dispatchKeyEvent", { type: "keyUp", ...key });
-  }
-
-  // 町に描かれている丸と、その頭の上の吹き出し・スタンプ。画面が開発中だけ置く avatarsOnScreen から読む（client/src/town-scene.ts）。
-  async avatars(): Promise<AvatarOnScreen[]> {
-    return (await this.evaluate<AvatarOnScreen[] | null>("window.avatarsOnScreen ? window.avatarsOnScreen() : null")) ?? [];
-  }
-
-  // memberId の丸が condition を満たすまで待ち、そのときの丸を返す。満たさなければ undefined。
-  async avatarUntil(memberId: string, condition: (avatar: AvatarOnScreen) => boolean, timeoutMs = TIMEOUT_MS): Promise<AvatarOnScreen | undefined> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const avatar = (await this.avatars()).find((shown) => shown.memberId === memberId);
-      if (avatar !== undefined && condition(avatar)) return avatar;
-      await sleep(30);
-    }
-    return undefined;
-  }
-
-  // 幅 390 px・高さ 844 px の画面を、そのままの大きさの PNG にして書く。
-  async screenshot(path: string): Promise<void> {
-    const { data } = (await this.send("Page.captureScreenshot", {
-      format: "png",
-      // clip の scale は端末の px に掛かるので、deviceScaleFactor の 3 で割る。
-      clip: { x: 0, y: 0, width: 390, height: 844, scale: 1 / 3 },
-    })) as { data: string };
-    writeFileSync(path, Buffer.from(data, "base64"));
-  }
-
-  private async press(point: Point): Promise<void> {
-    for (const type of ["mousePressed", "mouseReleased"]) {
-      await this.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
-    }
-  }
-
-  private count(url: string): void {
-    const { pathname } = new URL(url);
-    if (pathname === "/ws") this.calls.ws += 1;
-    if (pathname === "/auth/me") this.calls.me += 1;
-  }
-
-  // Vite の HMR の socket も同じページにあるが、そのメッセージは t を持たない。pong は JSON の外の、ただの文字列。
-  private receive({ response }: Frame): void {
-    if (response.payloadData === PONG) {
-      this.pongsReceived += 1;
-      return;
-    }
-    const message: unknown = JSON.parse(response.payloadData);
-    if (typeof message === "object" && message !== null && "t" in message) this.inbox.push(message as ServerMessage);
-  }
 }
 
 function you(snapshot: MessageOf<"snapshot"> | undefined): Presence | undefined {
@@ -715,18 +445,7 @@ async function snapshotOf(page: Page, memberId: string): Promise<MessageOf<"snap
 }
 
 async function main(): Promise<void> {
-  const profile = mkdtempSync(join(tmpdir(), "check-rejoin-"));
-  const chrome = spawn(findChrome(), ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], {
-    stdio: "ignore",
-  });
-  const exited = new Promise((resolve) => chrome.once("exit", resolve));
-  try {
-    await run(await devToolsPort(profile));
-  } finally {
-    chrome.kill();
-    await exited;
-    rmSync(profile, { recursive: true, force: true });
-  }
+  await withChrome("check-rejoin", run);
 }
 
 main().catch((error: unknown) => {
