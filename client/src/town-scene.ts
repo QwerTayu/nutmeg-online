@@ -4,6 +4,7 @@ import townJson from "../../assets/maps/town.json";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
+import { avatarHue } from "./online";
 import { findPath } from "./path";
 import { type Box, ClockTower, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
@@ -155,7 +156,7 @@ export class TownScene extends Phaser.Scene {
 
   // カメラの倍率と、自分の丸を置くところを決める。画面の大きさが変わるたびに決め直す。
   // 1 マスを TILE_CSS_PX の大きさに見せる。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
-  // 自分の丸は、上のつながり具合と「メニュー」の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く。
+  // 自分の丸は、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く。
   private frame(): void {
     const { followOffsetY, bounds } = framing(
       this.coveredByBars(),
@@ -169,11 +170,11 @@ export class TownScene extends Phaser.Scene {
       .setFollowOffset(0, followOffsetY);
   }
 
-  // 町の canvas の上と下に、HTML の欄が重なっている高さ（CSS px）。
+  // 町の canvas の上と下に、HTML の欄が重なっている高さ（CSS px）。上は、つながり具合と「メニュー」の段と、町にいる人の段。
   private coveredByBars(): Covered {
     const canvas = this.game.canvas.getBoundingClientRect();
     const rect = (id: string) => document.getElementById(id)?.getBoundingClientRect();
-    const topRow = Math.max(...["status", "menu-button"].map((id) => rect(id)?.bottom ?? canvas.top));
+    const topRow = Math.max(...["status", "menu-button", "online"].map((id) => rect(id)?.bottom ?? canvas.top));
     const talk = document.getElementById("talk");
     const talkTop = talk === null || talk.hidden ? canvas.bottom : talk.getBoundingClientRect().top;
     return { top: Math.max(0, topRow - canvas.top), bottom: Math.max(0, canvas.bottom - talkTop) };
@@ -267,8 +268,7 @@ function boxOf({ x, y, width, height }: TileRect): Box {
   return { left: x * TILE_PX, top: y * TILE_PX, right: (x + width) * TILE_PX, bottom: (y + height) * TILE_PX };
 }
 
+// 上の段の町にいる人の一覧（client/src/online-bar.ts）の点と、同じ色にする。
 function colorOf(memberId: MemberId): number {
-  let hash = 0;
-  for (const char of memberId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
-  return Phaser.Display.Color.HSLToColor((hash % 360) / 360, 0.65, 0.6).color;
+  return Phaser.Display.Color.HSLToColor(avatarHue(memberId) / 360, 0.65, 0.6).color;
 }

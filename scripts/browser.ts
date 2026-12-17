@@ -22,13 +22,13 @@ export type AvatarOnScreen = {
   bubble: (Point & { text: string; top: number; left: number; right: number }) | null;
   stamp: (Point & { emoji: string }) | null;
 };
-// ページ（CSS px）の上での、町のマスの大きさと位置。talkBarTop は、下の端の吹き出しを打つ欄の上の端。
-export type View = { tilePx: number; width: number; height: number; talkBarTop: number; at: (tile: Tile) => Point };
+// ページ（CSS px）の上での、町のマスの大きさと位置。topBarBottom は、上の端のつながり具合と「メニュー」の段・町にいる人の段の下の端。
+// talkBarTop は、下の端の吹き出しを打つ欄の上の端。
+export type View = { tilePx: number; width: number; height: number; topBarBottom: number; talkBarTop: number; at: (tile: Tile) => Point };
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 画面の上の端には、つながり具合と「メニュー」が重なる。ここのマスはタップしない。下の端の吹き出しを打つ欄に重なるマスも、タップしない。
-const TOP_BAR_CSS_PX = 40;
+// 画面の上の端の段（つながり具合と「メニュー」、町にいる人）と、下の端の吹き出しを打つ欄に重なるマスは、タップしない。
 // 下の端の欄より、マスの真ん中がこれだけ上にあれば、タップは町に届く。
 const ABOVE_TALK_BAR_CSS_PX = 4;
 
@@ -39,7 +39,7 @@ export function tappable(view: View, tile: Tile): boolean {
   return (
     x > margin &&
     x < view.width - margin &&
-    y > TOP_BAR_CSS_PX + margin &&
+    y > view.topBarBottom + margin &&
     y < Math.min(view.height - margin, view.talkBarTop - ABOVE_TALK_BAR_CSS_PX)
   );
 }
@@ -210,8 +210,10 @@ export class Page {
       await sleep(100);
       const now = await read();
       const [here, next] = now ?? [];
-      const size = await this.evaluate<{ width: number; height: number; talkBarTop: number }>(
-        `({ width: innerWidth, height: innerHeight, talkBarTop: document.getElementById("talk").getBoundingClientRect().top })`,
+      const size = await this.evaluate<{ width: number; height: number; topBarBottom: number; talkBarTop: number }>(
+        `(() => { const rect = (id) => document.getElementById(id).getBoundingClientRect();` +
+          ` return { width: innerWidth, height: innerHeight, topBarBottom: Math.max(...["status", "menu-button", "online"].map((id) => rect(id).bottom)),` +
+          ` talkBarTop: rect("talk").top }; })()`,
       );
       const shown = here !== undefined && here.x > 0 && here.y > 0 && here.x < size.width && here.y < size.height;
       if (shown && next !== undefined && isDeepStrictEqual(now, last)) {

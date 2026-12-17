@@ -1,0 +1,48 @@
+import { type MemberId, type Presence, type TownMap, positionAt, regionAt } from "@nutmeg/shared";
+
+// 上の段の「町にいる人」の一覧の 1 行。hue は丸の色の色相（0〜360）、area は今いる区画の名前。
+export type OnlineRow = {
+  readonly memberId: MemberId;
+  readonly name: string;
+  readonly hue: number;
+  readonly you: boolean;
+  readonly area: string;
+};
+
+// どの区画（広場・部屋・通り）にも入っていないマスにいる人の、区画の名前。
+export const OUTSIDE_AREAS = "町なか";
+
+// 町にいる人を、自分を先に、あとは名前の順に並べる。区画は、今の時刻に丸が描かれているマスで決める。
+// 歩いている人は時刻とともに区画が変わるので、描くたびに呼び直す。
+export function onlineRows(members: Iterable<Presence>, you: MemberId | null, now: number, map: TownMap): OnlineRow[] {
+  const rows = [...members].map(({ memberId, name, motion }): OnlineRow => {
+    const { x, y } = positionAt(motion, now);
+    const area = regionAt(map, { x: Math.round(x), y: Math.round(y) })?.name ?? OUTSIDE_AREAS;
+    return { memberId, name, hue: avatarHue(memberId), you: memberId === you, area };
+  });
+  return rows.sort(
+    (a, b) => Number(b.you) - Number(a.you) || a.name.localeCompare(b.name, "ja") || a.memberId.localeCompare(b.memberId),
+  );
+}
+
+// 1 行に並べる名前のうち、前から何人分を出せるか。widths は名前ごとの幅、available は並べられる幅、
+// more は、出せなかった人数（「ほか 2 人」）を出す幅。全員が入れば全員を出し、入らなければ「ほか」の分を空けて入るだけ出す。
+export function namesThatFit(widths: readonly number[], available: number, more: number): number {
+  const total = widths.reduce((sum, w) => sum + w, 0);
+  if (total <= available) return widths.length;
+  let used = more;
+  let fit = 0;
+  for (const width of widths) {
+    if (used + width > available) break;
+    used += width;
+    fit += 1;
+  }
+  return fit;
+}
+
+// 丸の色の色相。ID から決まるので、同じ人はどの画面でも、つなぎ直しても同じ色になる。彩度 65%・明るさ 60% で塗る。
+export function avatarHue(memberId: MemberId): number {
+  let hash = 0;
+  for (const char of memberId) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return hash % 360;
+}

@@ -105,10 +105,118 @@
         font-size: 14px;
         padding: 6px 12px;
       }
+      /* 上の段の 2 行目。町にいる人の人数と名前。押すと、全員と今いる区画の一覧を開く。 */
+      #online {
+        position: fixed;
+        top: calc(34px + env(safe-area-inset-top));
+        left: calc(4px + env(safe-area-inset-left));
+        right: calc(4px + env(safe-area-inset-right));
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 28px;
+        padding: 0 8px;
+        border: none;
+        border-radius: 6px;
+        background: rgba(29, 34, 48, 0.8);
+        color: #fff;
+        font: 13px sans-serif;
+        white-space: nowrap;
+        text-align: left;
+      }
+      #online-count {
+        flex: none;
+        opacity: 0.8;
+      }
+      #online-names {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        gap: 8px;
+        overflow: hidden;
+      }
+      #online-more {
+        flex: none;
+        opacity: 0.8;
+      }
+      #online .who {
+        flex: none;
+      }
+      .who {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .who i {
+        flex: none;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+      }
+      /* 自分の点は、町の自分の丸と同じく白で縁取る。 */
+      .who i.you {
+        box-shadow: 0 0 0 2px #fff;
+      }
+      #online-list {
+        position: fixed;
+        top: calc(66px + env(safe-area-inset-top));
+        left: calc(4px + env(safe-area-inset-left));
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        width: min(320px, calc(100vw - 8px - env(safe-area-inset-left) - env(safe-area-inset-right)));
+        /* 下の吹き出しを打つ欄（約 56 px）に重ならない高さまで。入りきらなければ、一覧をなぞって送る。 */
+        max-height: calc(100% - 66px - 72px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+        box-sizing: border-box;
+        padding: 12px;
+        border-radius: 8px;
+        background: rgb(29, 34, 48);
+        font-size: 15px;
+      }
+      #online-list h2 {
+        margin: 0 0 8px;
+        font-size: 13px;
+        font-weight: normal;
+        opacity: 0.8;
+      }
+      /* 左右の 2 px は、自分の点の白い縁が切れないように。 */
+      #online-rows {
+        margin: 0;
+        padding: 0 2px;
+        list-style: none;
+        overflow-y: auto;
+      }
+      #online-rows li {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.12);
+      }
+      #online-rows .who {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      #online-rows .area {
+        flex: none;
+        opacity: 0.75;
+      }
+      #online-close {
+        align-self: flex-end;
+        margin-top: 8px;
+        font-size: 14px;
+        padding: 6px 12px;
+      }
+      #online[hidden],
+      #online-list[hidden],
+      #online-more[hidden],
+      .who[hidden] {
+        display: none;
+      }
       /* 届いた速報を、画面の上に数秒だけ出す。タップは町に通す。 */
       #toast {
         position: fixed;
-        top: calc(env(safe-area-inset-top) + 32px);
+        top: calc(env(safe-area-inset-top) + 68px);
         left: 50%;
         z-index: 1;
         transform: translateX(-50%);
@@ -194,6 +302,14 @@
       <p id="activity-note"></p>
       <p id="activity-error" hidden></p>
       <button id="logout" type="button">ログアウト</button>
+    </div>
+    <button id="online" type="button" aria-expanded="false" aria-controls="online-list" hidden>
+      <span id="online-count"></span><span id="online-names"></span><span id="online-more" hidden></span>
+    </button>
+    <div id="online-list" hidden>
+      <h2>町にいる人と、いるところ</h2>
+      <ul id="online-rows"></ul>
+      <button id="online-close" type="button">閉じる</button>
     </div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
     <form id="talk" autocomplete="off" hidden>

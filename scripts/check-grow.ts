@@ -257,7 +257,7 @@ async function plaza(page: Page): Promise<PlazaOnScreen | null> {
 }
 
 function inside(box: Box, view: View): boolean {
-  return box.left >= 0 && box.top >= 0 && box.right <= view.width && box.bottom <= view.talkBarTop;
+  return box.left >= 0 && box.top >= view.topBarBottom && box.right <= view.width && box.bottom <= view.talkBarTop;
 }
 
 // マスの四角が、ページのどこ（CSS px）に描かれているか。view.at はマスの真ん中を返す。

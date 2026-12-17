@@ -25,6 +25,8 @@ export class Menu {
     this.button.addEventListener("click", () => this.toggle(this.panel.hidden !== false));
     // 町をタップしたら閉じる（丸はそのまま歩く）。
     document.getElementById("game")?.addEventListener("pointerdown", () => this.toggle(false));
+    // 町にいる人の一覧を開いたら閉じる。
+    document.getElementById("online")?.addEventListener("click", () => this.toggle(false));
     this.optIn.addEventListener("change", () => {
       const optIn = this.optIn.checked;
       void this.ask(() =>

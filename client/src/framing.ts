@@ -1,4 +1,4 @@
-// 画面の上と下で、町に重なっている欄の高さ（CSS px）。上はつながり具合と「メニュー」の段、下は吹き出しを打つ欄。
+// 画面の上と下で、町に重なっている欄の高さ（CSS px）。上はつながり具合と「メニュー」の段と町にいる人の段、下は吹き出しを打つ欄。
 // どちらも iPhone の切り欠きとホームのバーの分を含む。
 export type Covered = { readonly top: number; readonly bottom: number };
 

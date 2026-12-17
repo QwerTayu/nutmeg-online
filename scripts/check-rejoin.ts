@@ -157,13 +157,13 @@ async function run(port: number): Promise<void> {
   );
   const bars = await page.evaluate<{ top: number; talkTop: number }>(
     `(() => { const rect = (id) => document.getElementById(id).getBoundingClientRect();` +
-      ` return { top: Math.max(rect("status").bottom, rect("menu-button").bottom), talkTop: rect("talk").top }; })()`,
+      ` return { top: Math.max(rect("status").bottom, rect("menu-button").bottom, rect("online").bottom), talkTop: rect("talk").top }; })()`,
   );
   const middle = (bars.top + bars.talkTop) / 2;
   const avatarY = firstView.at(from).y;
   check(
     Math.abs(avatarY - middle) <= 2,
-    "カメラは、自分の丸を、上のつながり具合と「メニュー」の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く",
+    "カメラは、自分の丸を、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く",
     { avatarY, middle, ...bars },
   );
   const walked = await page.walkTo(target, first.you, firstView);
@@ -371,16 +371,16 @@ async function safeArea(page: Page): Promise<void> {
   // 画面の大きさが変わらないので、作った切り欠きを測ったまま残らないよう、描き始めてから切り欠きを作る。
   check(await page.waitFor("typeof window.tileOnScreen === 'function'"), "町を描き始める");
   await page.send("Emulation.setSafeAreaInsetsOverride", { insets: NOTCH });
-  const shown = await page.evaluate<{ status: number; menuButton: number; say: number; talk: number; height: number }>(
+  const shown = await page.evaluate<{ status: number; menuButton: number; online: number; say: number; talk: number; height: number }>(
     `(() => {
       const rect = (id) => document.getElementById(id).getBoundingClientRect();
-      return { status: rect("status").top, menuButton: rect("menu-button").top, say: rect("say").bottom, talk: rect("talk").bottom, height: innerHeight };
+      return { status: rect("status").top, menuButton: rect("menu-button").top, online: rect("online").top, say: rect("say").bottom, talk: rect("talk").bottom, height: innerHeight };
     })()`,
   );
   await page.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 0, left: 0, right: 0 } });
   check(
-    shown.status >= NOTCH.top && shown.menuButton >= NOTCH.top && shown.say <= shown.height - NOTCH.bottom && shown.talk === shown.height,
-    "切り欠きのある iPhone でも、つながり具合と「メニュー」は切り欠きの下に、吹き出しを打つ欄はホームのバーの上に出る（欄の背景は下の端まで）",
+    shown.status >= NOTCH.top && shown.menuButton >= NOTCH.top && shown.online >= NOTCH.top && shown.say <= shown.height - NOTCH.bottom && shown.talk === shown.height,
+    "切り欠きのある iPhone でも、つながり具合と「メニュー」・町にいる人の段は切り欠きの下に、吹き出しを打つ欄はホームのバーの上に出る（欄の背景は下の端まで）",
     shown,
   );
 }
@@ -415,6 +415,8 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     const moved = await b.next("moved", (message) => message.memberId === bId);
     await sleep(walkDuration(moved.motion) + 200);
   }
+
+  const others = await onlineList(page, me, bId, spot);
 
   await page.click("#say");
   await page.send("Input.insertText", { text: "やあ" });
@@ -518,6 +520,50 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   const late = await page.next("said", TIMEOUT_MS, (message) => message.memberId === me);
   check(late?.text === "まだ", "使えるようになってから Enter を押すと、欄に残っていた文が流れる", late);
   await b.close();
+  const left = await page.waitFor(
+    `!document.querySelector('#online-rows li[data-member-id="${bId}"]') && document.getElementById("online-count").textContent === "町に ${others} 人"`,
+  );
+  check(left, "B が町を出ると、上の段の人数が減り、一覧から B が消える");
+}
+
+// 上の段の、町にいる人の人数と名前と、押すと開く一覧。B は spot に立っている。返すのは、B を除いた人数。
+async function onlineList(page: Page, me: string, bId: string, spot: Tile): Promise<number> {
+  type Shown = { count: string; chips: number; more: string | null; clipped: boolean; rows: { id: string; text: string }[]; panel: boolean };
+  const read = () =>
+    page.evaluate<Shown>(
+      `(() => { const byId = (id) => document.getElementById(id); const online = byId("online");
+        return { count: byId("online-count").textContent, chips: [...byId("online-names").children].filter((c) => !c.hidden).length,
+          more: byId("online-more").hidden ? null : byId("online-more").textContent,
+          clipped: [...byId("online-names").children].some((c) => !c.hidden && c.getBoundingClientRect().right > byId("online-names").getBoundingClientRect().right + 0.5),
+          rows: [...document.querySelectorAll("#online-rows li")].map((li) => ({ id: li.dataset.memberId, text: li.textContent })),
+          panel: !byId("online-list").hidden }; })()`,
+    );
+  check(await page.waitFor(`!!document.querySelector('#online-rows li[data-member-id="${bId}"]')`), "B が町に入ると、町にいる人の一覧に B が足される");
+  const shown = await read();
+  const total = shown.rows.length;
+  const hiddenCount = shown.more === null ? 0 : Number(shown.more.match(/\d+/)?.[0]);
+  check(
+    shown.count === `町に ${total} 人` && shown.chips + hiddenCount === total && !shown.clipped,
+    "上の段に町にいる人数が出て、名前は 1 行に入るだけ出し、入らない人は「ほか N 人」にまとめる（名前が切れて出ない）",
+    shown,
+  );
+  await page.click("#online");
+  const area = TOWN.regions.find((r) => spot.x >= r.x && spot.y >= r.y && spot.x < r.x + r.width && spot.y < r.y + r.height)?.name ?? "町なか";
+  const opened = await read();
+  const bRow = opened.rows.find((row) => row.id === bId);
+  check(
+    opened.panel && opened.rows[0]?.id === me && opened.rows[0].text.includes("（自分）") && bRow?.text === `テスト B${area}`,
+    "上の段を押すと、自分を先頭に、町にいる全員の名前と今いる区画の一覧が開く",
+    { opened, area },
+  );
+  const box = await page.evaluate<{ top: number; bottom: number; header: number; talk: number }>(
+    `(() => { const rect = (id) => document.getElementById(id).getBoundingClientRect();
+      return { top: rect("online-list").top, bottom: rect("online-list").bottom, header: rect("online").bottom, talk: rect("talk").top }; })()`,
+  );
+  check(box.top >= box.header && box.bottom <= box.talk, "一覧は、上の段の下、吹き出しを打つ欄の上に出る", box);
+  await page.click("#online-close");
+  check(await page.waitFor(`document.getElementById("online-list").hidden`), "「閉じる」を押すと、一覧が閉じて町に戻る");
+  return total - 1;
 }
 
 // GitHub で表示名を変えてログインし直したときと同じく、同じ ID・新しい名前の Cookie でつなぎ直す。名前の札も書き直す。

@@ -1,7 +1,10 @@
+import { TOWN_MAP } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
 import { Menu } from "./menu";
+import { onlineRows } from "./online";
+import { OnlineBar } from "./online-bar";
 import { deviceRatio } from "./scale";
 import { TalkBar } from "./talk-bar";
 import { Toast } from "./toast";
@@ -25,6 +28,7 @@ if (login === null || status === null || logout === null) throw new Error("index
 
 const enter = (): void => {
   new Menu().show();
+  const online = new OnlineBar();
   const toast = new Toast();
   const talk = new TalkBar((message) => town.send(message));
   talk.show();
@@ -48,6 +52,9 @@ const enter = (): void => {
     scale: { mode: Phaser.Scale.NONE },
     scene: new TownScene(town),
   });
+  // 町にいる人の一覧は、町を描くたびに作り直す。歩いている人の区画は、メッセージが来なくても時刻とともに変わる。
+  online.show([]);
+  game.events.on(Phaser.Core.Events.POST_STEP, () => online.show(onlineRows(town.members.values(), town.you, town.serverNow(), TOWN_MAP)));
   const fit = (): void => fitCanvas(game, parent);
   fit();
   window.addEventListener("resize", fit);
