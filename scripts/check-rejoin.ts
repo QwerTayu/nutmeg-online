@@ -4,7 +4,7 @@ import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
-import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, withChrome } from "./browser.ts";
+import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, tappable, withChrome } from "./browser.ts";
 import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
 
@@ -20,10 +20,6 @@ const RETRY_WATCH_MS = 5000;
 const OFFLINE_MS = 4500;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
-// 画面の上の端には、つながり具合と「メニュー」が重なる。ここのマスはタップしない。下の端の吹き出しを打つ欄に重なるマスも、タップしない。
-const TOP_BAR_CSS_PX = 40;
-// 下の端の欄より、マスの真ん中がこれだけ上にあれば、タップは町に届く。
-const ABOVE_TALK_BAR_CSS_PX = 4;
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 // condition が TIMEOUT_MS 以内に成り立ったか。
@@ -358,18 +354,6 @@ async function safeArea(page: Page): Promise<void> {
     shown.status >= NOTCH.top && shown.menuButton >= NOTCH.top && shown.say <= shown.height - NOTCH.bottom && shown.talk === shown.height,
     "切り欠きのある iPhone でも、つながり具合と「メニュー」は切り欠きの下に、吹き出しを打つ欄はホームのバーの上に出る（欄の背景は下の端まで）",
     shown,
-  );
-}
-
-// マスが、上と下の端に重なるものを除いた、画面に映るところに描かれているか。
-function tappable(view: View, tile: Tile): boolean {
-  const { x, y } = view.at(tile);
-  const margin = view.tilePx / 2;
-  return (
-    x > margin &&
-    x < view.width - margin &&
-    y > TOP_BAR_CSS_PX + margin &&
-    y < Math.min(view.height - margin, view.talkBarTop - ABOVE_TALK_BAR_CSS_PX)
   );
 }
 

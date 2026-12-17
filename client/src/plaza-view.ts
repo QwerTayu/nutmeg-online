@@ -15,11 +15,15 @@ const NARROWING = 4;
 const BAR_H = 5;
 const LABEL_PX = 12;
 const CLOCK_R = 9;
+// 置き場所の下の端と棒の間、札と積み木の間。
+const FOOT_PAD = 3;
+const LABEL_GAP = 3;
 const STONE = 0xd8b47a;
 const MORTAR = 0x5a4632;
 
-// 広場の時計塔（仮の絵）。建った段は積み木を重ね、まだの段は薄い枠だけを描く。できあがると、てっぺんに時計を描く。
-// 下に「時計塔 2/5」の札と、次の段までの進み具合の棒を出す。段が上がったときは、新しい段を白く光らせる。
+// 広場の時計塔（仮の絵）。地図の structures の tower の四角（footprint）に、敷石を敷いて描く。丸は敷石の上を歩けない。
+// 建った段は積み木を重ね、まだの段は薄い枠だけを描く。できあがると、てっぺんに時計を描く。
+// 積み木の下に「時計塔 2/5」の札と、次の段までの進み具合の棒を出す。段が上がったときは、新しい段を白く光らせる。
 export class ClockTower {
   private readonly scene: Phaser.Scene;
   private readonly x: number;
@@ -29,14 +33,17 @@ export class ClockTower {
   private readonly bar: Phaser.GameObjects.Graphics;
   private drawnFor: Facility | undefined;
 
-  // x は真ん中、baseY は積み木のいちばん下。
-  constructor(scene: Phaser.Scene, x: number, baseY: number) {
+  // footprint は町の px の四角。棒を下の端に寄せ、その上に札と積み木を積む。
+  constructor(scene: Phaser.Scene, footprint: Box) {
     this.scene = scene;
-    this.x = x;
-    this.baseY = baseY;
+    this.x = (footprint.left + footprint.right) / 2;
+    scene.add
+      .graphics()
+      .fillStyle(0x1d2230, 0.25)
+      .fillRoundedRect(footprint.left, footprint.top, footprint.right - footprint.left, footprint.bottom - footprint.top, 6);
     this.blocks = scene.add.graphics();
     this.label = scene.add
-      .text(x, baseY + 3, "", {
+      .text(this.x, 0, `${FACILITY.name} 0/${FACILITY.stages}`, {
         fontFamily: "sans-serif",
         fontSize: `${LABEL_PX}px`,
         color: "#ffffff",
@@ -45,6 +52,9 @@ export class ClockTower {
         resolution: 2,
       })
       .setOrigin(0.5, 0);
+    const labelTop = footprint.bottom - FOOT_PAD - BAR_H - 1 - this.label.height;
+    this.label.setY(labelTop);
+    this.baseY = labelTop - LABEL_GAP;
     this.bar = scene.add.graphics();
   }
 
@@ -111,8 +121,6 @@ export class ClockTower {
   }
 }
 
-const MONITOR_W = 160;
-const MONITOR_H = 104;
 const BEZEL = 4;
 const PAD = 5;
 const HEADER_PX = 9;
@@ -120,22 +128,26 @@ const NEWS_PX = 10;
 const LINE_SPACING = 2;
 const measureNews = measurer(NEWS_PX);
 
-// 広場のモニター。新しい速報から順に、時刻と文を折り返して、入るだけ出す。
+// 広場のモニター。地図の structures の monitor の四角いっぱいに描く。丸はその上を歩けない。
+// 新しい速報から順に、時刻と文を折り返して、入るだけ出す。
 export class NewsMonitor {
   private readonly body: Phaser.GameObjects.Text;
   private readonly maxLines: number;
   private readonly box: Box;
   private drawnFor: readonly NewsItem[] | undefined;
 
-  // left, top は、モニターの枠の左上。
-  constructor(scene: Phaser.Scene, left: number, top: number) {
-    this.box = { left, top, right: left + MONITOR_W, bottom: top + MONITOR_H };
+  // box は町の px の四角。枠の外側がこの四角に重なる。
+  constructor(scene: Phaser.Scene, box: Box) {
+    this.box = box;
+    const { left, top } = box;
+    const width = box.right - left;
+    const height = box.bottom - top;
     scene.add
       .graphics()
       .fillStyle(0x2b2f3a)
-      .fillRoundedRect(left, top, MONITOR_W, MONITOR_H, 4)
+      .fillRoundedRect(left, top, width, height, 4)
       .fillStyle(0x10261a)
-      .fillRect(left + BEZEL, top + BEZEL, MONITOR_W - BEZEL * 2, MONITOR_H - BEZEL * 2);
+      .fillRect(left + BEZEL, top + BEZEL, width - BEZEL * 2, height - BEZEL * 2);
     const textLeft = left + BEZEL + PAD;
     const header = scene.add.text(textLeft, top + BEZEL + PAD - 2, "広場の速報", {
       fontFamily: "sans-serif",
@@ -158,7 +170,7 @@ export class NewsMonitor {
   show(news: readonly NewsItem[]): void {
     if (news === this.drawnFor) return;
     this.drawnFor = news;
-    const width = MONITOR_W - (BEZEL + PAD) * 2;
+    const width = this.box.right - this.box.left - (BEZEL + PAD) * 2;
     const lines: string[] = [];
     for (const item of [...news].reverse()) {
       const wrapped = wrapText(`${timeOf(item.at)} ${item.text}`, width, measureNews);

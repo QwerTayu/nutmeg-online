@@ -27,6 +27,24 @@ export type View = { tilePx: number; width: number; height: number; talkBarTop: 
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// 画面の上の端には、つながり具合と「メニュー」が重なる。ここのマスはタップしない。下の端の吹き出しを打つ欄に重なるマスも、タップしない。
+const TOP_BAR_CSS_PX = 40;
+// 下の端の欄より、マスの真ん中がこれだけ上にあれば、タップは町に届く。
+const ABOVE_TALK_BAR_CSS_PX = 4;
+
+// マスが、上と下の端に重なるものを除いた、画面に映るところに描かれているか。
+export function tappable(view: View, tile: Tile): boolean {
+  const { x, y } = view.at(tile);
+  const margin = view.tilePx / 2;
+  return (
+    x > margin &&
+    x < view.width - margin &&
+    y > TOP_BAR_CSS_PX + margin &&
+    y < Math.min(view.height - margin, view.talkBarTop - ABOVE_TALK_BAR_CSS_PX)
+  );
+}
+
+
 export function findChrome(): string {
   if (process.env.CHROME) return process.env.CHROME;
   const cache = join(homedir(), process.platform === "darwin" ? "Library/Caches/ms-playwright" : ".cache/ms-playwright");
@@ -176,7 +194,7 @@ export class Page {
         ` return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; })()`,
     );
     if (center === null) throw new Error(`${selector} が画面に出ていない`);
-    await this.press(center);
+    await this.tap(center);
   }
 
   // standing のマスが画面に映り、カメラが止まるまで待ち、マスがページのどこに描かれるかを返す。
@@ -209,7 +227,7 @@ export class Page {
   // 町のマスをタップし、自分の丸が歩き出したら、その moved を返す。タップが届かなかったときのために、何回か打つ。
   async walkTo(tile: Tile, you: string, view: View): Promise<MessageOf<"moved"> | undefined> {
     for (let i = 0; i < TAP_TRIES; i++) {
-      await this.press(view.at(tile));
+      await this.tap(view.at(tile));
       const moved = await this.next("moved", 1000, (message) => message.memberId === you);
       if (moved) return moved;
     }
@@ -254,7 +272,8 @@ export class Page {
     writeFileSync(path, Buffer.from(data, "base64"));
   }
 
-  private async press(point: Point): Promise<void> {
+  // ページの point（CSS px）を 1 回タップする。
+  async tap(point: Point): Promise<void> {
     for (const type of ["mousePressed", "mouseReleased"]) {
       await this.send("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
     }

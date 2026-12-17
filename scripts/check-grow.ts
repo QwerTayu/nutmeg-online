@@ -1,5 +1,7 @@
-import type { Facility, ServerMessage, Tile } from "@nutmeg/shared";
-import { Page, type View, withChrome } from "./browser.ts";
+import { readFileSync } from "node:fs";
+import type { Facility, ServerMessage, Tile, TileRect } from "@nutmeg/shared";
+import { parseTownMap } from "../shared/src/town-map.ts";
+import { Page, type View, tappable, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1, sqlText } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
@@ -24,6 +26,7 @@ const TOAST_MIN_MS = 3000;
 const TOAST_MAX_MS = 6000;
 // 時計塔とモニターがどちらも映る、広場のマス。出発点のまわりのどこからでも、画面に映っていてタップできる。
 const PLAZA_VIEWPOINT: Tile = { x: 19, y: 13 };
+const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 type Member = { readonly id: string; readonly login: string; readonly name: string };
 type Setting = { readonly optedInAt: number | null; readonly org: string };
@@ -245,6 +248,30 @@ function inside(box: Box, view: View): boolean {
   return box.left >= 0 && box.top >= 0 && box.right <= view.width && box.bottom <= view.talkBarTop;
 }
 
+// マスの四角が、ページのどこ（CSS px）に描かれているか。view.at はマスの真ん中を返す。
+function rectOnScreen(rect: TileRect, view: View): Box {
+  const topLeft = view.at({ x: rect.x, y: rect.y });
+  const half = view.tilePx / 2;
+  return {
+    left: topLeft.x - half,
+    top: topLeft.y - half,
+    right: topLeft.x - half + rect.width * view.tilePx,
+    bottom: topLeft.y - half + rect.height * view.tilePx,
+  };
+}
+
+// 時計塔とモニターのマスは歩けない。それぞれのまん中に近いマスをタップしても、自分の丸は歩かない。
+async function tapStructures(page: Page, me: string, view: View): Promise<void> {
+  const tiles = Object.values(TOWN.structures).map((rect) => ({
+    x: rect.x + Math.floor(rect.width / 2),
+    y: rect.y + Math.floor(rect.height / 2),
+  }));
+  check(tiles.every((tile) => tappable(view, tile)), "時計塔とモニターのマスが、タップできるところに映っている", tiles.map(view.at));
+  for (const tile of tiles) await page.tap(view.at(tile));
+  const moved = await page.next("moved", 1000, (message) => message.memberId === me);
+  check(moved === undefined, "時計塔とモニターのマスをタップしても、自分の丸は歩かない", moved);
+}
+
 // 画面で、時計塔・モニター・上に出る速報・右上のメニューを確かめる。町は counting のあと（1/5、次の段まで 5/10）。
 async function screen(port: number, town: string, m: Member, latestNews: string): Promise<void> {
   const page = await Page.open(port);
@@ -277,6 +304,23 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     "広場のモニターに、いちばん新しい速報が出る",
     { monitor: before.monitor, latestNews },
   );
+  const { tower, monitor } = TOWN.structures;
+  const monitorTiles = rectOnScreen(monitor, view);
+  check(
+    (["left", "top", "right", "bottom"] as const).every((side) => Math.abs(before.monitor[side] - monitorTiles[side]) <= 1),
+    "モニターは、地図の monitor の四角（歩けないマス）いっぱいに描かれる",
+    { drawn: before.monitor, tiles: monitorTiles },
+  );
+  const towerTiles = rectOnScreen(tower, view);
+  check(
+    before.facility.left >= towerTiles.left &&
+      before.facility.right <= towerTiles.right &&
+      before.facility.top >= towerTiles.top &&
+      before.facility.bottom <= towerTiles.bottom,
+    "時計塔は、札と棒も含めて、地図の tower の四角（歩けないマス）の中に描かれる",
+    { drawn: before.facility, tiles: towerTiles },
+  );
+  await tapStructures(page, m.id, view);
 
   await page.click("#menu-button");
   check(await page.waitFor(`${MENU_SHOWN} && ${OPT_IN_READY}`), "右上の「メニュー」を押すと、活動を読む希望の切り替えが出る");

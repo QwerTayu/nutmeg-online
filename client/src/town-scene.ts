@@ -1,4 +1,4 @@
-import { type MemberId, type Point, type Presence, TOWN_MAP, type Tile, positionAt, tileAhead } from "@nutmeg/shared";
+import { type MemberId, type Point, type Presence, TOWN_MAP, type Tile, type TileRect, positionAt, tileAhead } from "@nutmeg/shared";
 import Phaser from "phaser";
 import townJson from "../../assets/maps/town.json";
 import tilesUrl from "../../assets/tiles/placeholder.png";
@@ -54,11 +54,9 @@ export class TownScene extends Phaser.Scene {
         .setAlpha(0.5);
     }
 
-    // 広場の上の方に、時計塔と、その右にモニターを置く。出発点のまわりから、どちらも画面に映る。丸はその上を歩ける。
-    const plaza = TOWN_MAP.regions.find((region) => region.kind === "plaza");
-    if (plaza === undefined) throw new Error("町の地図に、広場がない");
-    this.tower = new ClockTower(this, (plaza.x + 2.5) * TILE_PX, (plaza.y + 3) * TILE_PX);
-    this.monitor = new NewsMonitor(this, (plaza.x + 4.5) * TILE_PX, (plaza.y + 0.25) * TILE_PX);
+    // 時計塔とモニターは、地図の structures の四角に描く。四角の中のマスは歩けない。
+    this.tower = new ClockTower(this, boxOf(TOWN_MAP.structures.tower));
+    this.monitor = new NewsMonitor(this, boxOf(TOWN_MAP.structures.monitor));
 
     this.cameras.main
       .setBounds(0, 0, TOWN_MAP.width * TILE_PX, TOWN_MAP.height * TILE_PX)
@@ -187,6 +185,11 @@ export class TownScene extends Phaser.Scene {
       };
     });
   }
+}
+
+// マスの四角を、町の px の四角にする。
+function boxOf({ x, y, width, height }: TileRect): Box {
+  return { left: x * TILE_PX, top: y * TILE_PX, right: (x + width) * TILE_PX, bottom: (y + height) * TILE_PX };
 }
 
 function colorOf(memberId: MemberId): number {
