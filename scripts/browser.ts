@@ -116,8 +116,9 @@ export class Page {
     });
   }
 
+  // expression が Promise を返すときは、決まるのを待ってその値を返す。
   async evaluate<T>(expression: string): Promise<T> {
-    const result = (await this.send("Runtime.evaluate", { expression, returnByValue: true })) as {
+    const result = (await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as {
       result: { value: T };
     };
     return result.result.value;

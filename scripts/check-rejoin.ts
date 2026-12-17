@@ -93,6 +93,7 @@ async function run(port: number): Promise<void> {
   const page = await Page.open(port);
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
   check(await page.waitFor(LOGIN_ONLY), "ログインの Cookie がなければ、「GitHub でログイン」のボタンだけが出る");
+  await homeScreen(page);
 
   await page.evaluate(OLD_KEYS.map((key) => `localStorage.setItem(${JSON.stringify(key)}, "old")`).join(";"));
   // GitHub を通らずに、ログインしたあとと同じ Cookie を入れる。手元の SESSION_SECRET で、仮のメンバーとして作る。
@@ -109,6 +110,7 @@ async function run(port: number): Promise<void> {
   check(await page.waitFor(OPEN), "ログインの Cookie があれば、町に入ってつながる");
   const loginWhenOpen = await page.evaluate<boolean>(LOGIN_SHOWN);
   check(!loginAtLoad && !loginWhenOpen, "ログインしていれば、ログインのボタンは出ない", { loginAtLoad, loginWhenOpen });
+  await safeArea(page);
   check(
     await until(() => page.pingsSent > 0 && page.pongsReceived > 0),
     "つながると、画面が生存確認の ping を送り、サーバーから pong が返る",
@@ -269,6 +271,93 @@ async function run(port: number): Promise<void> {
     atLogin.ws === 0 && atLogin.me <= 2 && afterLogin.ws === 0 && afterLogin.me === 0,
     `ログインの画面に戻るまで /ws をつなごうとせず、戻ったあと ${RETRY_WATCH_MS / 1000} 秒待っても、/ws も /auth/me も打たない`,
     { atLogin, afterLogin },
+  );
+}
+
+type Size = { width: number; height: number };
+type ManifestIcon = Size & { src: string; sizes: string; purpose?: string };
+type HomeScreen = {
+  manifest: { status: number; type: string | null; json: Record<string, unknown> | null; icons: ManifestIcon[] } | null;
+  appleIcon: Size | null;
+  meta: Record<string, string | null>;
+};
+
+// ホーム画面に追加するときにブラウザが読むもの。index.html が指す manifest と、そこに並べたアイコン（画像として開いた大きさ）と、
+// iPhone 向けのアイコンと meta。
+const HOME_SCREEN = `(async () => {
+  const size = async (href) => {
+    const image = new Image();
+    image.src = href;
+    await image.decode().catch(() => {});
+    return { width: image.naturalWidth, height: image.naturalHeight };
+  };
+  const names = ["theme-color", "apple-mobile-web-app-capable", "apple-mobile-web-app-status-bar-style", "apple-mobile-web-app-title"];
+  const meta = Object.fromEntries(names.map((name) => [name, document.querySelector('meta[name="' + name + '"]')?.content ?? null]));
+  const apple = document.querySelector('link[rel="apple-touch-icon"]');
+  const appleIcon = apple === null ? null : await size(apple.href);
+  const link = document.querySelector('link[rel="manifest"]');
+  if (link === null) return { manifest: null, appleIcon, meta };
+  const response = await fetch(link.href);
+  let json = null;
+  try { json = JSON.parse(await response.text()); } catch {}
+  const listed = Array.isArray(json?.icons) ? json.icons : [];
+  const icons = await Promise.all(listed.map(async (icon) => ({ ...icon, ...(await size(new URL(icon.src, link.href).href)) })));
+  return { manifest: { status: response.status, type: response.headers.get("content-type"), json, icons }, appleIcon, meta };
+})()`;
+
+async function homeScreen(page: Page): Promise<void> {
+  const { manifest, appleIcon, meta } = await page.evaluate<HomeScreen>(HOME_SCREEN);
+  check(
+    manifest !== null && manifest.status === 200 && manifest.type?.includes("manifest+json") === true && manifest.json !== null,
+    "index.html の manifest のリンクが開けて、manifest の JSON として読める",
+    manifest && { status: manifest.status, type: manifest.type },
+  );
+  const { json, icons } = manifest;
+  check(
+    json.name === "nutmeg-online" &&
+      json.start_url === "/" &&
+      json.display === "standalone" &&
+      typeof json.theme_color === "string" &&
+      typeof json.background_color === "string",
+    "manifest に、名前（nutmeg-online）・開く URL（/）・ホーム画面から全画面で開くこと（standalone）・色が書いてある",
+    json,
+  );
+  const opens = (size: number, purpose: string) =>
+    icons.some((icon) => icon.sizes === `${size}x${size}` && (icon.purpose ?? "any") === purpose && icon.width === size && icon.height === size);
+  check(
+    opens(192, "any") && opens(512, "any") && opens(512, "maskable"),
+    "manifest のアイコン（192 px・512 px・切り抜いてよい maskable の 512 px）が、書いた大きさの画像として開ける",
+    icons,
+  );
+  check(
+    appleIcon?.width === 180 &&
+      appleIcon.height === 180 &&
+      meta["apple-mobile-web-app-capable"] === "yes" &&
+      meta["apple-mobile-web-app-status-bar-style"] === "black-translucent" &&
+      meta["apple-mobile-web-app-title"] === "nutmeg-online" &&
+      meta["theme-color"] === json.theme_color,
+    "iPhone のホーム画面に置くアイコン（180 px）と、ホーム画面から全画面で開く meta がある",
+    { appleIcon, meta },
+  );
+}
+
+// iPhone の切り欠き（上 47 px）とホームのバー（下 34 px）がある画面と同じにして、上のつながり具合と「メニュー」、
+// 下の吹き出しを打つ欄が、隠れないところに出るかを見る。見たあとは、切り欠きのない画面に戻す。
+const NOTCH = { top: 47, bottom: 34, left: 0, right: 0 };
+
+async function safeArea(page: Page): Promise<void> {
+  await page.send("Emulation.setSafeAreaInsetsOverride", { insets: NOTCH });
+  const shown = await page.evaluate<{ status: number; menuButton: number; say: number; talk: number; height: number }>(
+    `(() => {
+      const rect = (id) => document.getElementById(id).getBoundingClientRect();
+      return { status: rect("status").top, menuButton: rect("menu-button").top, say: rect("say").bottom, talk: rect("talk").bottom, height: innerHeight };
+    })()`,
+  );
+  await page.send("Emulation.setSafeAreaInsetsOverride", { insets: { top: 0, bottom: 0, left: 0, right: 0 } });
+  check(
+    shown.status >= NOTCH.top && shown.menuButton >= NOTCH.top && shown.say <= shown.height - NOTCH.bottom && shown.talk === shown.height,
+    "切り欠きのある iPhone でも、つながり具合と「メニュー」は切り欠きの下に、吹き出しを打つ欄はホームのバーの上に出る（欄の背景は下の端まで）",
+    shown,
   );
 }
 

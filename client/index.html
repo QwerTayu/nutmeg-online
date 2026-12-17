@@ -4,6 +4,15 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>nutmeg-online</title>
+    <!-- ホーム画面に追加すると、ブラウザの枠なしで開く。アイコンは pnpm pwa:icons が作る。 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#1d2230" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <!-- iPhone: ホーム画面から全画面で開き、町を時計と電池の下まで描く。切り欠きとホームのバーは、下の env(safe-area-inset-*) で避ける。 -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="nutmeg-online" />
     <style>
       html,
       body {
@@ -33,10 +42,11 @@
       #login[hidden] {
         display: none;
       }
+      /* 上の端の文字とボタンは、iPhone の切り欠き（env(safe-area-inset-*)）の内側に置く。 */
       #status {
         position: fixed;
-        top: 8px;
-        left: 8px;
+        top: calc(8px + env(safe-area-inset-top));
+        left: calc(8px + env(safe-area-inset-left));
         font-size: 12px;
         opacity: 0.8;
       }
@@ -45,8 +55,8 @@
       }
       #menu-button {
         position: fixed;
-        top: 4px;
-        right: 4px;
+        top: calc(4px + env(safe-area-inset-top));
+        right: calc(4px + env(safe-area-inset-right));
         font-size: 12px;
         padding: 4px 8px;
       }
@@ -58,10 +68,10 @@
       }
       #menu {
         position: fixed;
-        top: 32px;
-        right: 4px;
+        top: calc(32px + env(safe-area-inset-top));
+        right: calc(4px + env(safe-area-inset-right));
         z-index: 2;
-        width: min(280px, calc(100vw - 8px));
+        width: min(280px, calc(100vw - 8px - env(safe-area-inset-left) - env(safe-area-inset-right)));
         box-sizing: border-box;
         padding: 12px;
         border-radius: 8px;
@@ -124,7 +134,8 @@
         bottom: 0;
         display: flex;
         gap: 8px;
-        padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+        /* 背景は画面の下の端まで敷き、欄とボタンは、ホームのバーと横向きのときの切り欠きの内側に置く。 */
+        padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
         background: rgba(29, 34, 48, 0.85);
       }
       #talk[hidden],
@@ -157,7 +168,7 @@
       }
       #palette {
         position: absolute;
-        left: 8px;
+        left: calc(8px + env(safe-area-inset-left));
         bottom: calc(100% + 4px);
         display: grid;
         grid-template-columns: repeat(4, 52px);
