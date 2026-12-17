@@ -12,8 +12,8 @@ const MAX_TEXT_WIDTH = 132;
 const CORNER = 6;
 const TAIL = 5;
 const EDGE = 4;
-// スタンプの絵文字は CSS px で約 36。出るときに、STAMP_GROW_MS かけて大きくなる。
-const STAMP_FONT_PX = 26;
+// スタンプの絵文字は 1 マスの大きさ（CSS px で 44）。出るときに、STAMP_GROW_MS かけて大きくなる。
+const STAMP_FONT_PX = 32;
 const STAMP_GROW_MS = 150;
 // 消える前に、FADE_MS かけて薄くなる。
 const FADE_MS = 400;
