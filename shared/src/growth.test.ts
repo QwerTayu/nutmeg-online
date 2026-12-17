@@ -3,10 +3,11 @@ import type { ActivityKind } from "./activity";
 import { type CountedActivity, RESOURCES, facilityAt, growTown } from "./growth";
 
 const now = Date.parse("2026-12-17T12:00:00Z");
-const none = new Set<number>();
+const none = new Set<string>();
 
-function activity(id: number, kind: ActivityKind, name = "テスト"): CountedActivity {
-  return { id, name, kind, amount: RESOURCES[kind] };
+// 活動の鍵は、配達の ID と、その配達の何件目か（D1 の行の番号は振り直されうるので使わない）。
+function activity(n: number, kind: ActivityKind, name = "テスト"): CountedActivity {
+  return { key: `delivery-${n}#0`, name, kind, amount: RESOURCES[kind] };
 }
 
 describe("RESOURCES", () => {
@@ -36,8 +37,9 @@ describe("growTown", () => {
       built: 5,
       grew: [
         {
+          key: "delivery-1#0",
           facility: { stage: 0, progress: 5 },
-          news: { id: 1, at: now, text: "テスト さんの PR がマージされ、時計塔に資源が 5 届いた（次の段まで 5/10）" },
+          news: { at: now, text: "テスト さんの PR がマージされ、時計塔に資源が 5 届いた（次の段まで 5/10）" },
         },
       ],
     });
@@ -75,7 +77,7 @@ describe("growTown", () => {
   });
 
   test("an activity already counted is not counted again", () => {
-    expect(growTown(5, [activity(7, "pull_request_merged")], new Set([7]), now)).toEqual({ built: 5, grew: [] });
+    expect(growTown(5, [activity(7, "pull_request_merged")], new Set(["delivery-7#0"]), now)).toEqual({ built: 5, grew: [] });
   });
 
   test("the same activity twice in one batch is counted once", () => {
@@ -87,5 +89,12 @@ describe("growTown", () => {
   test("a long display name is cut in the news", () => {
     const { grew } = growTown(0, [activity(9, "push", "あ".repeat(30))], none, now);
     expect(grew[0]?.news.text).toBe(`${"あ".repeat(20)}… さんが push し、時計塔に資源が 1 届いた（次の段まで 1/10）`);
+  });
+
+  // D1 の行を消すと、行の番号は振り直される。前に積んだ活動と番号が同じでも、別の配達なら積む（2026-12-17 に手元で起きた）。
+  test("an activity from another delivery is counted even if an older one was counted", () => {
+    const { built, grew } = growTown(5, [activity(8, "pull_request_merged")], new Set(["delivery-1#0"]), now);
+    expect(built).toBe(10);
+    expect(grew.map((g) => g.key)).toEqual(["delivery-8#0"]);
   });
 });

@@ -19,12 +19,13 @@ export const NEWS_KEPT = 10;
 // 設備の進み具合。stage は建った段の数（0〜stages）、progress は次の段に積んだ資源（建ち終わったら 0）。
 export type Facility = { readonly stage: number; readonly progress: number };
 
-// 速報。id は、もとになった活動の id（D1 の activities の id）。at は町に届いた時刻。
+// 速報。id は町の Durable Object が振る番号。at は町に届いた時刻。
 export type NewsItem = { readonly id: number; readonly at: number; readonly text: string };
 
 // 数えると決まった活動。Worker が D1 の activities に書き、町の Durable Object に渡す。
 export type CountedActivity = {
-  readonly id: number;
+  // 配達の ID と、その配達の何件目か（`${delivery_id}#${ordinal}`）。D1 の行の番号は、行を消すと振り直されるので鍵にしない。
+  readonly key: string;
   // 活動した人の表示名（D1 の members の name）。
   readonly name: string;
   readonly kind: ActivityKind;
@@ -33,6 +34,13 @@ export type CountedActivity = {
 
 // 活動 1 件で町が育ったこと。町にいる全員に流す。
 export type Grew = { readonly facility: Facility; readonly news: NewsItem };
+
+// growTown が返す、活動 1 件ぶんの育ち方。速報の番号は、町が保存するときに振る。
+export type GrowthStep = {
+  readonly key: string;
+  readonly facility: Facility;
+  readonly news: Omit<NewsItem, "id">;
+};
 
 const FULL = FACILITY.stages * FACILITY.cost;
 // 速報に出す名前の長さの上限（字）。
@@ -49,18 +57,18 @@ export function facilityAt(built: number): Facility {
 export function growTown(
   built: number,
   activities: readonly CountedActivity[],
-  counted: ReadonlySet<number>,
+  counted: ReadonlySet<string>,
   now: number,
-): { readonly built: number; readonly grew: readonly Grew[] } {
+): { readonly built: number; readonly grew: readonly GrowthStep[] } {
   const seen = new Set(counted);
-  const grew: Grew[] = [];
+  const grew: GrowthStep[] = [];
   let total = built;
   for (const activity of activities) {
-    if (seen.has(activity.id)) continue;
-    seen.add(activity.id);
+    if (seen.has(activity.key)) continue;
+    seen.add(activity.key);
     const before = total;
     total = Math.min(total + activity.amount, FULL);
-    grew.push({ facility: facilityAt(total), news: { id: activity.id, at: now, text: newsText(activity, before, total) } });
+    grew.push({ key: activity.key, facility: facilityAt(total), news: { at: now, text: newsText(activity, before, total) } });
   }
   return { built: total, grew };
 }

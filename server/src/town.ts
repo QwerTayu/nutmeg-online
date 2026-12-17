@@ -3,6 +3,7 @@ import {
   CLOSE_REPLACED,
   CLOSE_STALE,
   type CountedActivity,
+  type Grew,
   type MemberId,
   NEWS_KEPT,
   type NewsItem,
@@ -48,12 +49,15 @@ export class Town extends DurableObject<Env> {
     );
     // 広場の設備に積んだ資源の合計（place は 'plaza' の 1 行）。段と進み具合は、ここから facilityAt で出す。
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS facility (place TEXT PRIMARY KEY, built INTEGER NOT NULL)");
-    // 最近の速報。NEWS_KEPT 件より古いものは消す。activity_id は、もとになった活動の id（D1 の activities）。
+    // 段階 4 の初めは、D1 の行の番号で活動を覚えていた。番号は振り直されうるので、その表は捨てる（本番には出していない）。
+    ctx.storage.sql.exec("DROP TABLE IF EXISTS news");
+    ctx.storage.sql.exec("DROP TABLE IF EXISTS counted_activity");
+    // 最近の速報。NEWS_KEPT 件より古いものは消す。id は町が振る番号。
     ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS news (activity_id INTEGER PRIMARY KEY, at INTEGER NOT NULL, text TEXT NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS town_news (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, text TEXT NOT NULL)",
     );
-    // 町に積んだ活動の id。Worker が同じ活動を 2 回渡しても（GitHub の送り直し）、1 回だけ積む。速報と違い、消さない。
-    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS counted_activity (activity_id INTEGER PRIMARY KEY)");
+    // 町に積んだ活動の鍵（配達の ID と何件目か）。Worker が同じ活動を 2 回渡しても（GitHub の送り直し）、1 回だけ積む。速報と違い、消さない。
+    ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS counted_delivery (key TEXT PRIMARY KEY)");
     // 画面の生存確認の ping には、ランタイムが pong を返す。眠っている Durable Object を起こさず、webSocketMessage も呼ばない。
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
@@ -132,27 +136,29 @@ export class Town extends DurableObject<Env> {
   grow(activities: readonly CountedActivity[]): void {
     const { sql } = this.ctx.storage;
     const grew = this.ctx.storage.transactionSync(() => {
-      const ids = activities.map((activity) => activity.id);
+      const keys = activities.map((activity) => activity.key);
       const counted = sql
-        .exec<{ activity_id: number }>(
-          `SELECT activity_id FROM counted_activity WHERE activity_id IN (${ids.map(() => "?").join(", ")})`,
-          ...ids,
-        )
+        .exec<{ key: string }>(`SELECT key FROM counted_delivery WHERE key IN (${keys.map(() => "?").join(", ")})`, ...keys)
         .toArray();
-      const result = growTown(this.built(), activities, new Set(counted.map((row) => row.activity_id)), Date.now());
-      for (const { news } of result.grew) {
-        sql.exec("INSERT INTO counted_activity (activity_id) VALUES (?)", news.id);
-        sql.exec("INSERT INTO news (activity_id, at, text) VALUES (?, ?, ?)", news.id, news.at, news.text);
+      const result = growTown(this.built(), activities, new Set(counted.map((row) => row.key)), Date.now());
+      const grew: Grew[] = [];
+      for (const { key, facility, news } of result.grew) {
+        sql.exec("INSERT INTO counted_delivery (key) VALUES (?)", key);
+        const [row] = sql
+          .exec<{ id: number }>("INSERT INTO town_news (at, text) VALUES (?, ?) RETURNING id", news.at, news.text)
+          .toArray();
+        if (row === undefined) throw new Error("town_news に書けない");
+        grew.push({ facility, news: { id: row.id, ...news } });
       }
       sql.exec(
         "INSERT INTO facility (place, built) VALUES ('plaza', ?) ON CONFLICT (place) DO UPDATE SET built = excluded.built",
         result.built,
       );
       sql.exec(
-        "DELETE FROM news WHERE activity_id NOT IN (SELECT activity_id FROM news ORDER BY at DESC, activity_id DESC LIMIT ?)",
+        "DELETE FROM town_news WHERE id NOT IN (SELECT id FROM town_news ORDER BY id DESC LIMIT ?)",
         NEWS_KEPT,
       );
-      return result.grew;
+      return grew;
     });
     for (const { facility, news } of grew) this.broadcast({ t: "grew", facility, news });
   }
@@ -216,13 +222,10 @@ export class Town extends DurableObject<Env> {
   // 最近の速報を、古い順に。
   private recentNews(): NewsItem[] {
     return this.ctx.storage.sql
-      .exec<{ activity_id: number; at: number; text: string }>(
-        "SELECT activity_id, at, text FROM news ORDER BY at DESC, activity_id DESC LIMIT ?",
-        NEWS_KEPT,
-      )
+      .exec<NewsItem>("SELECT id, at, text FROM town_news ORDER BY id DESC LIMIT ?", NEWS_KEPT)
       .toArray()
       .reverse()
-      .map((row) => ({ id: row.activity_id, at: row.at, text: row.text }));
+      .map((row) => ({ id: row.id, at: row.at, text: row.text }));
   }
 
   private openSockets(memberId?: MemberId): WebSocket[] {

@@ -76,16 +76,17 @@ async function record(db: D1Database, event: ActivityEvent, ordinal: number, now
 async function countedIn(db: D1Database, deliveryId: string): Promise<CountedActivity[]> {
   const { results } = await db
     .prepare(
-      `SELECT a.id, a.kind, a.amount, m.name FROM activities a JOIN members m ON m.github_id = a.member_id
+      `SELECT a.delivery_id, a.ordinal, a.kind, a.amount, m.name FROM activities a JOIN members m ON m.github_id = a.member_id
        WHERE a.delivery_id = ? ORDER BY a.ordinal`,
     )
     .bind(deliveryId)
     .all();
   return results.flatMap((row) => {
-    const { id, kind, amount, name } = row;
+    const { delivery_id, ordinal, kind, amount, name } = row;
     const known = typeof kind === "string" && Object.hasOwn(RESOURCES, kind);
-    if (typeof id !== "number" || !known || typeof amount !== "number" || typeof name !== "string") return [];
-    return [{ id, name, kind: kind as ActivityKind, amount }];
+    if (typeof delivery_id !== "string" || typeof ordinal !== "number") return [];
+    if (!known || typeof amount !== "number" || typeof name !== "string") return [];
+    return [{ key: `${delivery_id}#${ordinal}`, name, kind: kind as ActivityKind, amount }];
   });
 }
 
