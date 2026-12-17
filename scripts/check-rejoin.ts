@@ -25,9 +25,10 @@ const RETRY_WATCH_MS = 5000;
 const OFFLINE_MS = 4500;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
-// 画面の上の端には、つながり具合と「ログアウト」が重なる。下の端には、吹き出しを打つ欄が重なる。ここのマスはタップしない。
+// 画面の上の端には、つながり具合と「ログアウト」が重なる。ここのマスはタップしない。下の端の吹き出しを打つ欄に重なるマスも、タップしない。
 const TOP_BAR_CSS_PX = 40;
-const BOTTOM_BAR_CSS_PX = 72;
+// 下の端の欄より、マスの真ん中がこれだけ上にあれば、タップは町に届く。
+const ABOVE_TALK_BAR_CSS_PX = 4;
 const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
@@ -41,8 +42,8 @@ type AvatarOnScreen = {
   bubble: (Point & { text: string; top: number }) | null;
   stamp: (Point & { emoji: string }) | null;
 };
-// ページ（CSS px）の上での、町のマスの大きさと位置。
-type View = { tilePx: number; width: number; height: number; at: (tile: Tile) => Point };
+// ページ（CSS px）の上での、町のマスの大きさと位置。talkBarTop は、下の端の吹き出しを打つ欄の上の端。
+type View = { tilePx: number; width: number; height: number; talkBarTop: number; at: (tile: Tile) => Point };
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -225,7 +226,9 @@ class Page {
       await sleep(100);
       const now = await read();
       const [here, next] = now ?? [];
-      const size = await this.evaluate<{ width: number; height: number }>("({ width: innerWidth, height: innerHeight })");
+      const size = await this.evaluate<{ width: number; height: number; talkBarTop: number }>(
+        `({ width: innerWidth, height: innerHeight, talkBarTop: document.getElementById("talk").getBoundingClientRect().top })`,
+      );
       const shown = here !== undefined && here.x > 0 && here.y > 0 && here.x < size.width && here.y < size.height;
       if (shown && next !== undefined && isDeepStrictEqual(now, last)) {
         const tilePx = next.x - here.x;
@@ -279,7 +282,8 @@ class Page {
   async screenshot(path: string): Promise<void> {
     const { data } = (await this.send("Page.captureScreenshot", {
       format: "png",
-      clip: { x: 0, y: 0, width: 390, height: 844, scale: 1 },
+      // clip の scale は端末の px に掛かるので、deviceScaleFactor の 3 で割る。
+      clip: { x: 0, y: 0, width: 390, height: 844, scale: 1 / 3 },
     })) as { data: string };
     writeFileSync(path, Buffer.from(data, "base64"));
   }
@@ -541,7 +545,12 @@ async function run(port: number): Promise<void> {
 function tappable(view: View, tile: Tile): boolean {
   const { x, y } = view.at(tile);
   const margin = view.tilePx / 2;
-  return x > margin && x < view.width - margin && y > TOP_BAR_CSS_PX + margin && y < view.height - BOTTOM_BAR_CSS_PX - margin;
+  return (
+    x > margin &&
+    x < view.width - margin &&
+    y > TOP_BAR_CSS_PX + margin &&
+    y < Math.min(view.height - margin, view.talkBarTop - ABOVE_TALK_BAR_CSS_PX)
+  );
 }
 
 // point が、丸の頭の上（丸の上の端より上で、丸の真ん中の真上）にあるか。
@@ -563,9 +572,9 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   const b = await Peer.connect(PAGE_URL.replace(/^http/, "ws"), "テスト B", bId);
   const bFrom = (await b.next("snapshot")).members.find((member) => member.memberId === bId)?.motion.path[0];
   if (bFrom === undefined) throw new Error("B の snapshot に B がいない");
-  // 自分の丸から 2〜3 マス横の、画面に映るマス。吹き出しとスタンプが重なりにくいように離す。
+  // 自分の丸から 2〜3 マス横（画面の端の近く）の、画面に映るマス。互いの吹き出しが重ならないように、なるべく 2 段上か下にする。
   const spot = [-3, 3, -2, 2]
-    .flatMap((dx) => [0, 1, -1].map((dy) => ({ x: standing.x + dx, y: standing.y + dy })))
+    .flatMap((dx) => [-2, 2, -1, 1, 0].map((dy) => ({ x: standing.x + dx, y: standing.y + dy })))
     .find((tile) => TOWN.walkable(tile) && tappable(view, tile) && findPath(TOWN, bFrom, tile) !== null);
   check(spot !== undefined, "自分の丸の近くに、B が立てるマスが映っている", { standing });
   const path = findPath(TOWN, bFrom, spot);
