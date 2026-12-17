@@ -2,6 +2,7 @@ import type { Facility, NewsItem } from "./growth";
 import { isRecord, parseJson } from "./json";
 import type { Motion, Path, Tile } from "./motion";
 import { type StampId, isStampId, normalizeSay } from "./talk";
+import type { Visitor } from "./visits";
 
 export type MemberId = string & { readonly __brand: "MemberId" };
 
@@ -14,7 +15,9 @@ export type Presence = {
 export type ClientMessage =
   | { readonly t: "move"; readonly path: Path }
   | { readonly t: "say"; readonly text: string }
-  | { readonly t: "stamp"; readonly id: StampId };
+  | { readonly t: "stamp"; readonly id: StampId }
+  // 町にいる人の一覧を開いたときに、今日来た人を頼む。返事の history は、頼んだ画面にだけ送る。
+  | { readonly t: "history" };
 
 export type ServerMessage =
   | {
@@ -32,13 +35,16 @@ export type ServerMessage =
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly memberId: MemberId; readonly motion: Motion }
   | { readonly t: "said"; readonly memberId: MemberId; readonly text: string; readonly at: number }
-  | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: StampId; readonly at: number };
+  | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: StampId; readonly at: number }
+  // 直近 24 時間に来た人（記録を切った人は入らない）。
+  | { readonly t: "history"; readonly visitors: readonly Visitor[] };
 
 // 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。画面はこれで閉じられたら、つなぎ直さない。
 export const CLOSE_REPLACED = 4000;
 
 // MemberId は、GitHub のアカウントの数字の ID を 10 進で書いた文字列。webhook の活動の githubUserId と同じ人を指す。
-// MemberId を作るのはここだけで、呼ぶのは、ログインの Cookie を読むところと、GitHub の /user の応答を読むところだけ（server/src の session.ts と github.ts）。
+// MemberId を作るのはここだけで、呼ぶのは、ログインの Cookie を読むところと、GitHub の /user の応答を読むところと、
+// 町の SQLite に書いた入室の記録を読むところだけ（server/src の session.ts と github.ts と visit-log.ts）。
 export function githubMemberId(id: unknown): MemberId | null {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? (String(id) as MemberId) : null;
 }
@@ -58,6 +64,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case "stamp":
       return isStampId(data.id) ? { t: "stamp", id: data.id } : null;
+    case "history":
+      return { t: "history" };
     default:
       return null;
   }

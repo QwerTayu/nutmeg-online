@@ -53,6 +53,10 @@ describe("parseClientMessage", () => {
     expect(parseClientMessage(raw)).toEqual({ t: "say", text: "おはよう みなさん" });
   });
 
+  test("reads a request for the visit history, keeping nothing else", () => {
+    expect(parseClientMessage(JSON.stringify({ t: "history", since: 0 }))).toEqual({ t: "history" });
+  });
+
   test.each(STAMP_IDS)("reads the stamp %s from the list", (id) => {
     expect(parseClientMessage(JSON.stringify({ t: "stamp", id }))).toEqual({ t: "stamp", id });
   });

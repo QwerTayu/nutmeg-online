@@ -4,6 +4,7 @@ import type { Env } from "./env";
 import type { GithubUser } from "./github";
 import { readCookie, sessionOf } from "./session";
 import type { Town } from "./town";
+import { readVisitSetting, writeVisitSetting } from "./visits";
 
 export { Town } from "./town";
 
@@ -22,6 +23,8 @@ const ROUTES: Record<string, Route> = {
   "GET /auth/me": (request, env) => me(request, env, Date.now()),
   "GET /auth/me/activity": (request, env) => readOptIn(request, env, Date.now()),
   "POST /auth/me/activity": (request, env) => writeOptIn(request, env, Date.now()),
+  "GET /auth/me/visits": (request, env) => readVisitSetting(request, env, Date.now()),
+  "POST /auth/me/visits": (request, env) => writeVisitSetting(request, env, townOf(request, env), Date.now()),
   "POST /auth/logout": logout,
 };
 

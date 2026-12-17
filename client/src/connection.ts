@@ -161,6 +161,8 @@ export class TownConnection {
       case "stamped":
         this.stamped.set(message.memberId, message);
         return;
+      case "history":
+        return;
       default: {
         const unhandled: never = message;
         return unhandled;

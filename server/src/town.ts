@@ -26,6 +26,8 @@ import { arrivalTile } from "./arrival";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
 import { isStale } from "./stale";
+import { VisitLog } from "./visit-log";
+import { recordsVisits } from "./visits";
 
 const CLOSE_NO_STATUS = 1005;
 const CLOSE_ABNORMAL = 1006;
@@ -40,8 +42,11 @@ type Attachment = {
 };
 
 export class Town extends DurableObject<Env> {
+  private readonly visits: VisitLog;
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    this.visits = new VisitLog(ctx.storage);
     // メンバーごとに、最後に受け付けた道の行き先のマス。つなぎ直したときに、そこに立たせる。
     // 段階 0 の、ブラウザで作った ID（UUID）の行は、もう読まれずに残っている。
     ctx.storage.sql.exec(
@@ -71,6 +76,7 @@ export class Town extends DurableObject<Env> {
     const session = await sessionOf(request, this.env.SESSION_SECRET, now);
     if (session === null) return new Response("login required", { status: 401 });
     const { memberId, name } = session;
+    const record = await recordsVisits(this.env.DB, memberId);
 
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
@@ -83,6 +89,7 @@ export class Town extends DurableObject<Env> {
     const socket = pair[1];
     this.ctx.acceptWebSocket(socket, [memberId]);
     socket.serializeAttachment({ presence, acceptedAt: now, talk: [] } satisfies Attachment);
+    if (record !== null) this.visits.enter(memberId, name, record, now);
 
     const snapshot: ServerMessage = {
       t: "snapshot",
@@ -128,7 +135,21 @@ export class Town extends DurableObject<Env> {
         );
         return;
       }
+      case "history":
+        ws.send(JSON.stringify({ t: "history", visitors: this.visits.visitors(now) } satisfies ServerMessage));
+        return;
     }
+  }
+
+  // 町に来た時刻を記録するかが切り替わった（Worker から RPC で呼ぶ）。切ったら、その人の記録を消す。
+  // 入れたら、町にいればそのときから記録する。
+  recordVisits(memberId: MemberId, record: boolean): void {
+    if (!record) {
+      this.visits.forget(memberId);
+      return;
+    }
+    const [here] = this.openSockets(memberId);
+    if (here !== undefined) this.visits.enter(memberId, (here.deserializeAttachment() as Attachment).presence.name, true, Date.now());
   }
 
   // Worker が D1 に書いた活動を、広場の設備に積み、育つたびに全員に grew を流す（Worker から RPC で呼ぶ）。
@@ -187,6 +208,7 @@ export class Town extends DurableObject<Env> {
       ws.close(CLOSE_STALE, "stale");
       this.leave(ws);
     }
+    this.visits.closeStrays(new Set(this.presences().map((presence) => presence.memberId)), now);
     // 人が残っていれば、次の見回りを入れる。誰もいなければ止め、次に人が来たときに fetch が入れ直す。
     if (this.openSockets().length > 0) await this.ctx.storage.setAlarm(now + STALE_SWEEP_MS);
   }
@@ -195,6 +217,7 @@ export class Town extends DurableObject<Env> {
     const { memberId } = (ws.deserializeAttachment() as Attachment).presence;
     // 同じ人がほかの socket でつなぎ直していれば、まだ町にいる。
     if (this.openSockets(memberId).some((other) => other !== ws)) return;
+    this.visits.leave(memberId, Date.now());
     this.broadcast({ t: "left", memberId });
   }
 
