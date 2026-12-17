@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Path, Presence, Tile, TownMap } from "@nutmeg/shared";
+import { findPath } from "../client/src/path.ts";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
 import { parseTownMap } from "../shared/src/town-map.ts";
-import { freshMemberId } from "./dev-session.ts";
+import { freshMemberId, freshTown } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
@@ -40,15 +41,33 @@ function closestGap(a: Motion, b: Motion, from: number, to: number): number {
   return gap;
 }
 
-// A が歩き回る 10×6 マス（曲がる時刻が 1 マスずれても収まる広さ）が、全部歩けるマスになる向き。
-function roomToWalk(map: TownMap, start: Tile): { dx: number; dy: number } {
+// A が歩き回る 10×6 マス（曲がる時刻が 1 マスずれても収まる広さ）が、全部歩けるマスになる向き。なければ null。
+function roomToWalk(map: TownMap, start: Tile): { dx: number; dy: number } | null {
   for (const dy of [-1, 1]) {
     for (const dx of [1, -1]) {
       const area = Array.from({ length: 60 }, (_, i) => ({ x: start.x + dx * (i % 10), y: start.y + dy * Math.floor(i / 10) }));
       if (area.every(map.walkable)) return { dx, dy };
     }
   }
-  throw new Error(`A の立つマス ${start.x},${start.y} のまわりに、歩き回れる 10×6 マスがない`);
+  return null;
+}
+
+// 出発点の近くは、広場の時計塔とモニターで歩けないマスがあり、10×6 マスが空いていないことが多い。
+// そのときは、確かめる前に、A を空いているいちばん近いマスまで歩かせ、A と B に届く moved を読んでおく。
+async function standWithRoom(a: Peer, b: Peer, from: Tile): Promise<Tile> {
+  if (roomToWalk(TOWN, from) !== null) return from;
+  const tiles = Array.from({ length: TOWN.width * TOWN.height }, (_, i) => ({ x: i % TOWN.width, y: Math.floor(i / TOWN.width) }));
+  const distance = (tile: Tile) => Math.abs(tile.x - from.x) + Math.abs(tile.y - from.y);
+  for (const tile of tiles.sort((p, q) => distance(p) - distance(q))) {
+    if (roomToWalk(TOWN, tile) === null) continue;
+    const path = findPath(TOWN, from, tile);
+    if (path === null) continue;
+    a.send({ t: "move", path });
+    await a.next("moved");
+    await sleep(walkDuration((await b.next("moved")).motion) + 100);
+    return tile;
+  }
+  throw new Error(`A の立つマス ${from.x},${from.y} から行けるところに、歩き回れる 10×6 マスがない`);
 }
 
 // start からまっすぐ歩いて、初めの歩けないマスを通り抜ける道。4 つの向きのうち、いちばん短いもの。
@@ -70,10 +89,12 @@ function pathThroughWall(map: TownMap, start: Tile): Path {
 
 async function main(): Promise<void> {
   // 仮のメンバーの ID。走らせるたびに新しくし、2 人とも出発点の近くから始める。
+  // 手元の町に pnpm dev:bots のボットがいると、その moved・joined・left が混ざるので、新しい町（dev-session.ts の freshTown）で確かめる。
+  const town = freshTown();
   const aId = freshMemberId();
   const bId = freshMemberId();
 
-  const a = await Peer.connect(BASE_URL, "テスト A", aId);
+  const a = await Peer.connect(BASE_URL, "テスト A", aId, { town });
   const aSnapshot = await a.next("snapshot");
   const aSelf = find(aSnapshot.members, aSnapshot.you);
   check(
@@ -82,7 +103,7 @@ async function main(): Promise<void> {
     aSnapshot,
   );
 
-  const b = await Peer.connect(BASE_URL, "テスト B", bId);
+  const b = await Peer.connect(BASE_URL, "テスト B", bId, { town });
   const bSnapshot = await b.next("snapshot");
   const bSelf = find(bSnapshot.members, bSnapshot.you);
   check(bSelf?.name === "テスト B", "B の snapshot に B 自身がいる", bSnapshot);
@@ -93,8 +114,10 @@ async function main(): Promise<void> {
   const bJoined = await a.next("joined");
   check(bJoined.presence.memberId === bSnapshot.you, "A に B の joined が届く", bJoined);
 
-  const start: Tile = aSelf.motion.path[0];
-  const { dx, dy } = roomToWalk(TOWN, start);
+  const start = await standWithRoom(a, b, aSelf.motion.path[0]);
+  const room = roomToWalk(TOWN, start);
+  if (room === null) throw new Error("歩き回れる 10×6 マスに立てなかった");
+  const { dx, dy } = room;
   const walk: Path = [start, ...[1, 2, 3].map((step) => ({ x: start.x + dx * step, y: start.y }))];
   a.send({ t: "move", path: walk });
   const movedAtA = await a.next("moved");
@@ -165,7 +188,7 @@ async function main(): Promise<void> {
   const bLeft = await a.next("left");
   check(bLeft.memberId === bSnapshot.you, "B が閉じると、A に B の left が届く", { bLeft, code: bClose.code });
 
-  const b2 = await Peer.connect(BASE_URL, "テスト B", bId);
+  const b2 = await Peer.connect(BASE_URL, "テスト B", bId, { town });
   const b2Snapshot = await b2.next("snapshot");
   check(
     isDeepStrictEqual(find(b2Snapshot.members, aSnapshot.you)?.motion, lastMotion),
@@ -194,7 +217,7 @@ async function main(): Promise<void> {
   });
 
   // 画面を消して戻ったときと同じく、閉じた A が同じ ID でつなぎ直す。
-  const a2 = await Peer.connect(BASE_URL, "テスト A", aId);
+  const a2 = await Peer.connect(BASE_URL, "テスト A", aId, { town });
   const a2Snapshot = await a2.next("snapshot");
   check(a2Snapshot.you === aSnapshot.you, "同じ ID でつなぎ直した A の you は、前と同じ ID", {
     before: aSnapshot.you,
@@ -213,7 +236,7 @@ async function main(): Promise<void> {
   );
 
   // 古い socket が開いたまま、同じ ID でもう 1 つつなぐ（スマホが眠って、サーバーが切れたことにまだ気づいていないとき）。
-  const a3 = await Peer.connect(BASE_URL, "テスト A", aId);
+  const a3 = await Peer.connect(BASE_URL, "テスト A", aId, { town });
   const a3Snapshot = await a3.next("snapshot");
   const a2Close = await Promise.race([a2.closed, sleep(REPLACED_CLOSE_TIMEOUT_MS).then(() => undefined)]);
   check(
