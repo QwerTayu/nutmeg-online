@@ -128,6 +128,11 @@ export class Peer {
     this.ws.send(JSON.stringify(message));
   }
 
+  // 型に合わないメッセージ（一覧にないスタンプなど）を、そのまま送る。サーバーが断るかを確かめるのに使う。
+  sendRaw(data: string): void {
+    this.ws.send(data);
+  }
+
   async close(): Promise<CloseEvent> {
     this.ws.close(1000, "done");
     return this.closed;

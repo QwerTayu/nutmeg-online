@@ -13,6 +13,7 @@
     "check:stale": "pnpm --filter @nutmeg/scripts check:stale",
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
     "check:auth": "pnpm --filter @nutmeg/scripts check:auth",
+    "check:talk": "pnpm --filter @nutmeg/scripts check:talk",
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot",
     "dev:bots": "pnpm --filter @nutmeg/scripts dev:bots",

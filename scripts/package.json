@@ -9,6 +9,7 @@
     "check:stale": "node check-stale.ts",
     "check:rejoin": "node check-rejoin.ts",
     "check:auth": "node check-auth.ts",
+    "check:talk": "node check-talk.ts",
     "typecheck": "tsc -p .",
     "map:town": "node make-town-map.ts",
     "note:snapshot": "node note-snapshot.ts",
