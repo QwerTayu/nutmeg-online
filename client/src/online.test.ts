@@ -1,6 +1,6 @@
 import { type MemberId, type Presence, type Tile, type TownMap, standingAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
-import { OUTSIDE_AREAS, namesThatFit, onlineRows } from "./online";
+import { OUTSIDE_AREA, namesThatFit, onlineRows } from "./online";
 
 // 10×10 の町。左上に広場（0,0 から 4×4）、右下に部屋 A（6,6 から 4×4）。ほかのマスはどの区画でもない。
 const MAP: TownMap = {
@@ -39,7 +39,7 @@ describe("onlineRows", () => {
     expect(rows.map((row) => [row.name, row.area])).toEqual([
       ["A", "広場"],
       ["B", "部屋A"],
-      ["C", OUTSIDE_AREAS],
+      ["C", OUTSIDE_AREA],
     ]);
   });
 
@@ -49,7 +49,7 @@ describe("onlineRows", () => {
     const walker: Presence = { memberId: id("1"), name: "A", motion: { path, startedAt: NOW, speed: 4 } };
     const areaAt = (ms: number) => onlineRows([walker], null, NOW + ms, MAP)[0]?.area;
     expect(areaAt(0)).toBe("広場");
-    expect(areaAt(750)).toBe(OUTSIDE_AREAS);
+    expect(areaAt(750)).toBe(OUTSIDE_AREA);
     expect(areaAt(1500)).toBe("部屋A");
   });
 

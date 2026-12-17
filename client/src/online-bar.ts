@@ -13,7 +13,6 @@ export class OnlineBar {
   private readonly more = element("online-more", HTMLSpanElement);
   private readonly panel = element("online-list", HTMLDivElement);
   private readonly list = element("online-rows", HTMLUListElement);
-  // 前に出した行。変わらなければ、描き直さない。
   private shownKey = "";
   private rows: readonly OnlineRow[] = [];
 
@@ -26,7 +25,6 @@ export class OnlineBar {
     window.addEventListener("resize", () => this.fit());
   }
 
-  // 描くたびに呼ぶ。行が前と同じなら、何もしない。
   show(rows: readonly OnlineRow[]): void {
     this.button.hidden = false;
     const key = JSON.stringify(rows);
