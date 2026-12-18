@@ -319,6 +319,8 @@ function pixel(kind: Kind, px: number, py: number): Rgb {
 }
 
 const px = (tiles: number) => tiles * TILE;
+// タイルの絵のまわりに、端の色をこの px だけ写して足す。拡大して描くと、となりのタイルの端の色がマスの境目ににじむため。
+const EXTRUDE = 1;
 
 type TiledObject = Record<string, unknown>;
 
@@ -395,11 +397,11 @@ function mapJson(spec: MapSpec): string {
         columns: KIND_NAMES.length,
         firstgid: 1,
         image: "../tiles/placeholder.png",
-        imageheight: TILE,
-        imagewidth: px(KIND_NAMES.length),
-        margin: 0,
+        imageheight: TILE + EXTRUDE * 2,
+        imagewidth: (TILE + EXTRUDE * 2) * KIND_NAMES.length,
+        margin: EXTRUDE,
         name: "placeholder",
-        spacing: 0,
+        spacing: EXTRUDE * 2,
         tilecount: KIND_NAMES.length,
         tileheight: TILE,
         tiles: KIND_NAMES.map((kind, id) => ({
@@ -451,8 +453,13 @@ const root = new URL("../assets/", import.meta.url);
 mkdirSync(new URL("maps/", root), { recursive: true });
 mkdirSync(new URL("tiles/", root), { recursive: true });
 for (const spec of MAPS) writeFileSync(new URL(`maps/${spec.id}.json`, root), mapJson(spec));
+const clampTile = (v: number) => Math.min(Math.max(v, 0), TILE - 1);
 writeFileSync(
   new URL("tiles/placeholder.png", root),
-  png(px(KIND_NAMES.length), TILE, (x, y) => pixel(KIND_NAMES[Math.floor(x / TILE)] ?? "grass", x % TILE, y)),
+  png((TILE + EXTRUDE * 2) * KIND_NAMES.length, TILE + EXTRUDE * 2, (x, y) => {
+    const cell = Math.floor(x / (TILE + EXTRUDE * 2));
+    const kind = KIND_NAMES[cell] ?? "grass";
+    return pixel(kind, clampTile(x - cell * (TILE + EXTRUDE * 2) - EXTRUDE), clampTile(y - EXTRUDE));
+  }),
 );
 console.log(`assets/maps/ に ${MAPS.map((spec) => `${spec.id}.json`).join("・")} を、assets/tiles/placeholder.png を書いた`);
