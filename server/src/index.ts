@@ -39,12 +39,15 @@ export default {
 // 走らせるたびに新しい町で確かめ、手元の町の鐘楼を建て終えないようにするため。process.env.NODE_ENV は wrangler が
 // バンドルするときに置き換える文字列で、wrangler deploy では "production" になるので、本番の Worker ではいつも同じ町になる。
 const TOWN = "town";
-const DEV_TOWN_COOKIE = "dev_town";
-const DEV_TOWN = /^check-[0-9a-f]{16}$/;
 
 function townOf(request: Request, env: Env): DurableObjectStub<Town> {
-  const dev = process.env.NODE_ENV === "development" ? readCookie(request, DEV_TOWN_COOKIE) : null;
-  return env.TOWN.getByName(dev !== null && DEV_TOWN.test(dev) ? dev : TOWN);
+  const name = process.env.NODE_ENV === "development" ? devTownName(request) : TOWN;
+  return env.TOWN.getByName(name);
+}
+
+function devTownName(request: Request): string {
+  const dev = readCookie(request, "dev_town");
+  return dev !== null && /^check-[0-9a-f]{16}$/.test(dev) ? dev : TOWN;
 }
 
 // 町に入る。ログインの Cookie がなければ、町の Durable Object を起こさずに 401 で断る。

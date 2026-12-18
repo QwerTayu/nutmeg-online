@@ -120,13 +120,84 @@ export class TownScene extends Phaser.Scene {
     // 確かめるスクリプト（scripts/check-*.ts）が、マスを画面のどこでタップすればよいか、丸の頭の上に何が出ているか、
     // 自分がどのマップのどの区画にいるかを読む。開発中だけ置く。
     if (import.meta.env.DEV) {
-      Object.assign(window, {
-        tileOnScreen: (tile: Tile) => this.tileOnScreen(tile),
-        avatarsOnScreen: () => this.avatarsOnScreen(),
-        plazaOnScreen: () => this.plazaOnScreen(),
-        whereAmI: () => this.whereAmI(),
-        arrivalOnScreen: () => this.arrivalOnScreen(),
-      });
+      // 自分のいるマップのマスの真ん中が、ページのどこ（CSS px）に描かれているか。
+      const tileOnScreen = (tile: Tile): Point => {
+        const origin = this.originOf(this.here.id);
+        return worldOnScreen({ x: origin.x + (tile.x + 0.5) * TILE_PX, y: origin.y + (tile.y + 0.5) * TILE_PX });
+      };
+
+      // 町の上の点が、ページのどこ（CSS px）に描かれているか。カメラは画面の真ん中を中心に拡大する。
+      const worldOnScreen = (point: Point): Point => {
+        const camera = this.cameras.main;
+        const canvas = this.game.canvas.getBoundingClientRect();
+        const cssPerPx = canvas.width / this.scale.width;
+        const onCamera = (world: number, scroll: number, size: number) => size / 2 + (world - scroll - size / 2) * camera.zoom;
+        return {
+          x: canvas.left + onCamera(point.x, camera.scrollX, camera.width) * cssPerPx,
+          y: canvas.top + onCamera(point.y, camera.scrollY, camera.height) * cssPerPx,
+        };
+      };
+
+      // 町の上の四角が、ページのどこ（CSS px）に描かれているか。
+      const boxOnScreen = (box: Box): Box => {
+        const topLeft = worldOnScreen({ x: box.left, y: box.top });
+        const bottomRight = worldOnScreen({ x: box.right, y: box.bottom });
+        return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
+      };
+
+      // 鐘楼の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。広場は屋外にあるので、建物の中にいる間は null。
+      const plazaOnScreen = () => {
+        const tower = this.tower?.drawn();
+        const monitor = this.monitor?.drawn();
+        if (this.here !== OUTDOOR || tower == null || monitor === undefined) return null;
+        return {
+          facility: { label: tower.label, bar: tower.bar, ...boxOnScreen(tower.box) },
+          monitor: { text: monitor.text, scroll: monitor.scroll, ...boxOnScreen(monitor.box) },
+        };
+      };
+
+      // 描いている丸と、その頭の上に今見えている吹き出しとスタンプの、ページの上の位置（CSS px）。ほかのマップにいる人は入らない。
+      const avatarsOnScreen = () => {
+        return [...this.avatars]
+          .filter(([, { body }]) => body.visible)
+          .map(([memberId, { body, label, bubble, stamp }]) => {
+            const center = worldOnScreen(body);
+            const bubbleDrawn = bubble.drawn();
+            const stampDrawn = stamp.drawn();
+            return {
+              memberId,
+              name: label.text,
+              body: center,
+              radius: center.y - worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
+              bubble: bubbleDrawn && {
+                text: bubbleDrawn.text,
+                ...worldOnScreen(bubbleDrawn),
+                top: worldOnScreen({ x: bubbleDrawn.x, y: bubbleDrawn.top }).y,
+                left: worldOnScreen({ x: bubbleDrawn.left, y: bubbleDrawn.y }).x,
+                right: worldOnScreen({ x: bubbleDrawn.right, y: bubbleDrawn.y }).x,
+              },
+              stamp: stampDrawn && { emoji: stampDrawn.emoji, ...worldOnScreen(stampDrawn) },
+            };
+          });
+      };
+
+      // 船で着くところを見せている間の、船のページの上の位置（CSS px）と、降り終えたか。見せていなければ null。
+      const arrivalOnScreen = () => {
+        if (this.arrival?.ship == null || this.ship === undefined) return null;
+        return { ship: worldOnScreen(this.ship), landed: this.arrival.landed };
+      };
+
+      // 自分がいるマップと、丸が描かれているマスの区画の名前と BGM の名前。
+      const whereAmI = () => {
+        const now = this.town.serverNow();
+        const me = this.me(now);
+        if (me === undefined) return null;
+        const { x, y } = positionAt(me.motion, now);
+        const tile = { x: Math.round(x), y: Math.round(y) };
+        const region = regionAt(mapOf(TOWN, me.map), tile);
+        return { map: me.map, tile, area: region.name, bgm: region.bgm };
+      };
+      Object.assign(window, { tileOnScreen, avatarsOnScreen, plazaOnScreen, whereAmI, arrivalOnScreen });
     }
   }
 
@@ -417,84 +488,6 @@ export class TownScene extends Phaser.Scene {
       right: origin.x + (x + width) * TILE_PX,
       bottom: origin.y + (y + height) * TILE_PX,
     };
-  }
-
-  // 自分のいるマップのマスの真ん中が、ページのどこ（CSS px）に描かれているか。
-  private tileOnScreen(tile: Tile): Point {
-    const origin = this.originOf(this.here.id);
-    return this.worldOnScreen({ x: origin.x + (tile.x + 0.5) * TILE_PX, y: origin.y + (tile.y + 0.5) * TILE_PX });
-  }
-
-  // 町の上の点が、ページのどこ（CSS px）に描かれているか。カメラは画面の真ん中を中心に拡大する。
-  private worldOnScreen(point: Point): Point {
-    const camera = this.cameras.main;
-    const canvas = this.game.canvas.getBoundingClientRect();
-    const cssPerPx = canvas.width / this.scale.width;
-    const onCamera = (world: number, scroll: number, size: number) => size / 2 + (world - scroll - size / 2) * camera.zoom;
-    return {
-      x: canvas.left + onCamera(point.x, camera.scrollX, camera.width) * cssPerPx,
-      y: canvas.top + onCamera(point.y, camera.scrollY, camera.height) * cssPerPx,
-    };
-  }
-
-  // 町の上の四角が、ページのどこ（CSS px）に描かれているか。
-  private boxOnScreen(box: Box): Box {
-    const topLeft = this.worldOnScreen({ x: box.left, y: box.top });
-    const bottomRight = this.worldOnScreen({ x: box.right, y: box.bottom });
-    return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
-  }
-
-  // 鐘楼の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。広場は屋外にあるので、建物の中にいる間は null。
-  private plazaOnScreen() {
-    const tower = this.tower?.drawn();
-    const monitor = this.monitor?.drawn();
-    if (this.here !== OUTDOOR || tower == null || monitor === undefined) return null;
-    return {
-      facility: { label: tower.label, bar: tower.bar, ...this.boxOnScreen(tower.box) },
-      monitor: { text: monitor.text, scroll: monitor.scroll, ...this.boxOnScreen(monitor.box) },
-    };
-  }
-
-  // 描いている丸と、その頭の上に今見えている吹き出しとスタンプの、ページの上の位置（CSS px）。ほかのマップにいる人は入らない。
-  private avatarsOnScreen() {
-    return [...this.avatars]
-      .filter(([, { body }]) => body.visible)
-      .map(([memberId, { body, label, bubble, stamp }]) => {
-        const center = this.worldOnScreen(body);
-        const bubbleDrawn = bubble.drawn();
-        const stampDrawn = stamp.drawn();
-        return {
-          memberId,
-          name: label.text,
-          body: center,
-          radius: center.y - this.worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
-          bubble: bubbleDrawn && {
-            text: bubbleDrawn.text,
-            ...this.worldOnScreen(bubbleDrawn),
-            top: this.worldOnScreen({ x: bubbleDrawn.x, y: bubbleDrawn.top }).y,
-            left: this.worldOnScreen({ x: bubbleDrawn.left, y: bubbleDrawn.y }).x,
-            right: this.worldOnScreen({ x: bubbleDrawn.right, y: bubbleDrawn.y }).x,
-          },
-          stamp: stampDrawn && { emoji: stampDrawn.emoji, ...this.worldOnScreen(stampDrawn) },
-        };
-      });
-  }
-
-  // 船で着くところを見せている間の、船のページの上の位置（CSS px）と、降り終えたか。見せていなければ null。
-  private arrivalOnScreen() {
-    if (this.arrival?.ship == null || this.ship === undefined) return null;
-    return { ship: this.worldOnScreen(this.ship), landed: this.arrival.landed };
-  }
-
-  // 自分がいるマップと、丸が描かれているマスの区画の名前と BGM の名前。
-  private whereAmI() {
-    const now = this.town.serverNow();
-    const me = this.me(now);
-    if (me === undefined) return null;
-    const { x, y } = positionAt(me.motion, now);
-    const tile = { x: Math.round(x), y: Math.round(y) };
-    const region = regionAt(mapOf(TOWN, me.map), tile);
-    return { map: me.map, tile, area: region.name, bgm: region.bgm };
   }
 }
 
