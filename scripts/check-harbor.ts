@@ -1,0 +1,103 @@
+import { writeFileSync } from "node:fs";
+import { findPath } from "../client/src/path.ts";
+import { mapOf } from "../shared/src/town-map.ts";
+import { Page, withChrome } from "./browser.ts";
+import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
+import { addMembers, removeMembers } from "./local-d1.ts";
+import { Peer, check, sleep } from "./peer.ts";
+import { OUTDOOR, TOWN } from "./town.ts";
+
+const url = process.env.HARBOR_URL ?? "http://localhost:5173";
+const ws = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
+const shots = process.env.HARBOR_SHOTS;
+const town = freshTown();
+const me = { id: freshMemberId(), name: "旅人", login: "octocat" };
+const other = freshMemberId();
+
+async function screen(port: number): Promise<void> {
+  const page = await Page.open(port);
+  const shot = async (name: string) => {
+    if (shots) await page.screenshot(`${shots}/${name}.png`);
+  };
+  const session = signedSession({ memberId: me.id, login: me.login, name: me.name });
+  for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
+    await page.send("Network.setCookie", { name, value, url, httpOnly: true, sameSite: "Lax" });
+  }
+  await page.loading(() => page.send("Page.navigate", { url }));
+  const open = 'document.querySelector("#welcome").open';
+  check(await page.waitFor(open + ' && document.querySelectorAll("#welcome input:checked").length === 2'), "初回は両方にチェックが入る");
+  await shot("welcome");
+  const activity = 'fetch("/auth/me/activity").then(r => r.json())';
+  check(await page.evaluate<boolean>(activity + ".then(s => !s.confirmed && s.optedInAt === null)"), "保存前は活動を読まない");
+  await page.click("#visits-opt-in");
+  await page.click("#enter");
+  const first = await page.next("snapshot");
+  const self = first?.members.find(m => m.memberId === me.id);
+  const start = self?.motion.path[0];
+  check(first?.byShip === true && self?.map === OUTDOOR.id && start !== undefined, "船で屋外に着く");
+  check(await page.waitFor("window.arrivalOnScreen?.()?.landed === false"), "船が見える");
+  await sleep(1100);
+  await shot("ship");
+  check(await page.waitFor("!window.arrivalOnScreen()"), "船から降りる");
+  const location = () => page.evaluate<{area: string; bgm: string}>("window.whereAmI()");
+  const pier = await location();
+  check(pier.area === "船着場" && pier.bgm === "pier", "出発点は船着場で、曲は pier");
+  await shot("pier");
+  check(await page.evaluate<boolean>(activity + ".then(s => s.confirmed && s.optedInAt !== null)") &&
+    await page.evaluate<boolean>('fetch("/auth/me/visits").then(r => r.json()).then(s => !s.optIn)'), "選んだ活動と入退室の設定が残る");
+  await page.loading(() => page.send("Page.reload"));
+  check((await page.next("snapshot"))?.byShip === false && !(await page.evaluate<boolean>(open)), "次は確認も船もなく入る");
+
+  const door = OUTDOOR.doors[0]!;
+  const office = mapOf(TOWN, door.to.map);
+  const exit = office.doors[0]!;
+  const path = findPath(OUTDOOR, start, door.tile);
+  check(path !== null, "案内所まで道がある");
+  const peer = await Peer.connect(ws, "案内人", other, { town });
+  const from = (await peer.next("snapshot")).members.find(m => m.memberId === other)?.motion.path[0];
+  const guidePath = from && findPath(OUTDOOR, from, door.tile);
+  check(guidePath != null, "案内人も扉まで歩ける");
+  const visible = `window.avatarsOnScreen().some(a => a.memberId === "${other}")`;
+  check(await page.waitFor(visible), "外で合流する");
+  peer.send({ t: "move", map: OUTDOOR.id, path: guidePath });
+  await peer.next("moved");
+  check(await page.waitFor("!" + visible, 12000), "中に入った人は外から見えない");
+
+  async function walk(target: typeof TOWN.spawn.tile) {
+    await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen(${JSON.stringify(target)})`));
+    const moved = await page.next("moved", 3000, m => m.memberId === me.id);
+    check(moved !== undefined, `マス (${target.x}, ${target.y}) へ歩く`);
+    await sleep((moved.motion.path.length - 1) * 1000 / moved.motion.speed + 350);
+  }
+  for (let i = 3; i < path.length - 2; i += 3) await walk(path[i]!);
+  await walk(exit.to.tile);
+  await shot("market");
+  await walk(door.tile);
+  check(await page.waitFor(visible), "案内所に入ると中の人が見える");
+  const inside = await location();
+  check(inside.area === "港の案内所" && inside.bgm === "harbor-office", "中の区画と曲が案内所になる");
+  await peer.close();
+  await sleep(400);
+  await shot("office");
+  await walk(exit.tile);
+  await page.loading(() => page.send("Page.reload"));
+  const back = (await page.next("snapshot"))?.members.find(m => m.memberId === me.id);
+  const at = back?.motion.path[0];
+  check(back?.map === OUTDOOR.id && at?.x === exit.to.tile.x && at.y === exit.to.tile.y, "外の扉の前に戻る");
+  if (shots) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 2200, height: 2500, deviceScaleFactor: 1, mobile: false });
+    await sleep(1200);
+    const origin = await page.evaluate<{x: number; y: number}>("window.tileOnScreen({x:0,y:0})");
+    const result = await page.send("Page.captureScreenshot", {
+      format: "png", clip: { x: Math.round(origin.x - 22), y: Math.round(origin.y - 22), width: 2200, height: 2200, scale: 1 },
+    }) as {data: string};
+    writeFileSync(shots + "/town.png", Buffer.from(result.data, "base64"));
+  }
+}
+
+addMembers([me]);
+try {
+  await withChrome("check-harbor", screen);
+} finally {
+  removeMembers([me]);
+}

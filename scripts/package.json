@@ -5,6 +5,7 @@
   "scripts": {
     "check:sync": "node check-sync.ts",
     "check:webhook": "node check-webhook.ts",
+    "check:harbor": "node check-harbor.ts",
     "check:walk": "node check-walk.ts",
     "check:stale": "node check-stale.ts",
     "check:rejoin": "node check-rejoin.ts",

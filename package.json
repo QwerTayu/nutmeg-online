@@ -9,6 +9,7 @@
     "db:migrate": "pnpm --filter @nutmeg/server db:migrate",
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
+    "check:harbor": "pnpm --filter @nutmeg/scripts check:harbor",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
     "check:stale": "pnpm --filter @nutmeg/scripts check:stale",
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
