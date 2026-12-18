@@ -18,6 +18,7 @@
   // メンバーなど、代をまたいで残すもの。表は migrations/ の SQL で作る（手元は pnpm db:migrate）。
   "d1_databases": [{ "binding": "DB", "database_name": "nutmeg-online", "database_id": "6a2ba864-1672-4604-b1b5-c4e8e2924d07" }],
   "vars": {
+    "TOWN_BOTS": 3,
     // ログインさせる GitHub の Organization。ここにいる人だけが町に入れる。
     "GITHUB_ORG": "nutfes"
   },

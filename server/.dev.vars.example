@@ -6,3 +6,6 @@ GITHUB_CLIENT_SECRET=replace-with-the-app-client-secret
 SESSION_SECRET=replace-with-a-random-value
 # webhook の署名を確かめる secret。openssl rand -hex 32 で作り、GitHub App の Webhook secret にも同じ値を入れる。
 GITHUB_WEBHOOK_SECRET=replace-with-a-random-value
+
+# 町に住むボット。手元でも出すときは 3 にする。
+TOWN_BOTS=0

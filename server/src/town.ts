@@ -23,11 +23,34 @@ import {
   walk,
 } from "@nutmeg/shared";
 import { type StoredSpot, arrivalOf } from "./arrival";
+import { type Bot, advance, arrive, botCount } from "./bots";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
 import { isStale } from "./stale";
 import { VisitLog } from "./visit-log";
 import { recordsVisits } from "./visits";
+
+// 最後の人が出たあとの知らせを、手元の check:bots だけで確かめる。
+const probe = process.env.NODE_ENV === "development" ? devProbe() : undefined;
+function devProbe() {
+  return {
+    matches: (request: Request) => new URL(request.url).search === "?check-bots",
+    async read(storage: DurableObjectStorage, bots: number): Promise<Response> {
+      return Response.json({
+        left: storage.kv.get("botLeft"), alarm: await storage.getAlarm(), bots,
+        positions: storage.sql.exec("SELECT member_id FROM positions").toArray(),
+      });
+    },
+    reset({ kv }: DurableObjectStorage) {
+      kv.put("botLeft", []);
+    },
+    record({ kv }: DurableObjectStorage, message: ServerMessage) {
+      if (message.t === "left" && message.memberId.startsWith("bot:")) {
+        kv.put("botLeft", [...(kv.get<string[]>("botLeft") ?? []), message.memberId]);
+      }
+    },
+  };
+}
 
 const CLOSE_NO_STATUS = 1005;
 const CLOSE_ABNORMAL = 1006;
@@ -70,6 +93,7 @@ export class Town extends DurableObject<Env> {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    if (probe?.matches(request)) return probe.read(this.ctx.storage, this.bots().length);
     if (request.headers.get("Upgrade") !== "websocket") {
       return new Response("expected a WebSocket upgrade", { status: 426 });
     }
@@ -93,10 +117,11 @@ export class Town extends DurableObject<Env> {
     socket.serializeAttachment({ presence, acceptedAt: now, talk: [] } satisfies Attachment);
     if (record !== null) this.visits.enter(memberId, name, record, now);
 
+    const bots = this.updateBots(Date.now(), socket);
     const snapshot: ServerMessage = {
       t: "snapshot",
       you: memberId,
-      members: this.presences(),
+      members: [...this.presences(), ...bots.map(bot => bot.presence)],
       // now は D1 を読む前の時刻。読むのが遅い（起きたばかりの町など）と古くなり、画面の時計が遅れるので、送る時刻を渡す。
       serverNow: Date.now(),
       facility: facilityAt(this.built()),
@@ -105,8 +130,7 @@ export class Town extends DurableObject<Env> {
     };
     socket.send(JSON.stringify(snapshot));
     this.broadcast({ t: "joined", presence }, socket);
-    // 人がいる間は、黙って死んだ socket を探す見回りを alarm で回す。次の見回りは、alarm が入れる。
-    if ((await this.ctx.storage.getAlarm()) === null) await this.ctx.storage.setAlarm(now + STALE_SWEEP_MS);
+    await this.schedule(bots, Date.now());
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -213,6 +237,15 @@ export class Town extends DurableObject<Env> {
   // 閉じた socket の画面が生きていて Close に返事をすると、webSocketClose からもう 1 回 left が流れる。画面は、いない人の left を気にしない。
   override async alarm(): Promise<void> {
     const now = Date.now();
+    const sweep = this.ctx.storage.kv.get<number>("sweep") ?? now;
+    if (now >= sweep) {
+      this.sweep(now);
+      this.ctx.storage.kv.delete("sweep");
+    }
+    await this.schedule(this.updateBots(now), now);
+  }
+
+  private sweep(now: number): void {
     for (const ws of this.openSockets()) {
       const { acceptedAt }: Attachment = ws.deserializeAttachment();
       const lastPingAt = this.ctx.getWebSocketAutoResponseTimestamp(ws)?.getTime() ?? null;
@@ -221,8 +254,48 @@ export class Town extends DurableObject<Env> {
       this.leave(ws);
     }
     this.visits.closeStrays(new Set(this.presences().map((presence) => presence.memberId)), now);
-    // 人が残っていれば、次の見回りを入れる。誰もいなければ止め、次に人が来たときに fetch が入れ直す。
-    if (this.openSockets().length > 0) await this.ctx.storage.setAlarm(now + STALE_SWEEP_MS);
+  }
+
+  private bots(): Bot[] {
+    return this.ctx.storage.kv.get<Bot[]>("bots") ?? [];
+  }
+
+  private updateBots(now: number, joining?: WebSocket, empty = false): Bot[] {
+    // wrangler.jsonc の数値は本番用。手元は .dev.vars で指定した文字列だけを使う。
+    const setting = this.env.TOWN_BOTS;
+    const localDefault = process.env.NODE_ENV === "development" && typeof setting === "number";
+    const count = !empty && !localDefault && this.openSockets().length ? botCount(setting) : 0;
+    const previous = this.bots();
+    if (!count && !previous.length) return [];
+    let bots: Bot[];
+    if (previous.length !== count) {
+      probe?.reset(this.ctx.storage);
+      for (const { presence } of previous) this.broadcast({ t: "left", memberId: presence.memberId }, joining);
+      bots = arrive(count, now, Math.random);
+      for (const { presence } of bots) this.broadcast({ t: "joined", presence }, joining);
+    } else {
+      bots = previous.map(bot => {
+        const result = advance(bot, now, Math.random);
+        for (const message of result.messages) this.broadcast(message, joining);
+        return result.bot;
+      });
+    }
+    if (bots.length) this.ctx.storage.kv.put("bots", bots);
+    else this.ctx.storage.kv.delete("bots");
+    return bots;
+  }
+
+  private async schedule(bots: Bot[], now: number): Promise<void> {
+    const { storage } = this.ctx;
+    if (!this.openSockets().length) {
+      storage.kv.delete("sweep");
+      await storage.deleteAlarm();
+      return;
+    }
+    const scheduled = storage.kv.get<number>("sweep");
+    const sweep = scheduled ?? now + STALE_SWEEP_MS;
+    if (scheduled === undefined) storage.kv.put("sweep", sweep);
+    await storage.setAlarm(Math.min(sweep, ...bots.flatMap(bot => [bot.moveAt, bot.talkAt])));
   }
 
   private leave(ws: WebSocket): void {
@@ -231,6 +304,12 @@ export class Town extends DurableObject<Env> {
     if (this.openSockets(memberId).some((other) => other !== ws)) return;
     this.visits.leave(memberId, Date.now());
     this.broadcast({ t: "left", memberId });
+    if (!this.openSockets().some(other => other !== ws)) {
+      this.visits.closeStrays(new Set(), Date.now());
+      this.updateBots(Date.now(), undefined, true);
+      this.ctx.storage.kv.delete("sweep");
+      void this.ctx.storage.deleteAlarm();
+    }
   }
 
   private storedSpot(memberId: MemberId): StoredSpot | null {
@@ -275,6 +354,7 @@ export class Town extends DurableObject<Env> {
   }
 
   private broadcast(message: ServerMessage, except?: WebSocket): void {
+    probe?.record(this.ctx.storage, message);
     const data = JSON.stringify(message);
     for (const ws of this.openSockets()) if (ws !== except) ws.send(data);
   }
