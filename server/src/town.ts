@@ -23,14 +23,14 @@ import {
   walk,
 } from "@nutmeg/shared";
 import { type StoredSpot, arrivalOf } from "./arrival";
-import { type Bot, advance, arrive, botCount } from "./bots";
+import { BOT_TICK_MS, type Bot, advance, arrive, botCount } from "./bots";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
 import { isStale } from "./stale";
 import { VisitLog } from "./visit-log";
 import { recordsVisits } from "./visits";
 
-// 最後の人が出たあとの知らせを、手元の check:bots だけで確かめる。
+// 町の alarm と最後の人が出たあとの知らせを、手元の check:bots だけで確かめる。
 const probe = process.env.NODE_ENV === "development" ? devProbe() : undefined;
 function devProbe() {
   return {
@@ -130,7 +130,7 @@ export class Town extends DurableObject<Env> {
     };
     socket.send(JSON.stringify(snapshot));
     this.broadcast({ t: "joined", presence }, socket);
-    await this.schedule(bots, Date.now());
+    if (await this.ctx.storage.getAlarm() === null) await this.schedule(bots, Date.now());
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
@@ -274,6 +274,7 @@ export class Town extends DurableObject<Env> {
       bots = arrive(count, now, Math.random);
       for (const { presence } of bots) this.broadcast({ t: "joined", presence }, joining);
     } else {
+      if (joining) return previous;
       bots = previous.map(bot => {
         const result = advance(bot, now, Math.random);
         for (const message of result.messages) this.broadcast(message, joining);
@@ -295,7 +296,7 @@ export class Town extends DurableObject<Env> {
     const scheduled = storage.kv.get<number>("sweep");
     const sweep = scheduled ?? now + STALE_SWEEP_MS;
     if (scheduled === undefined) storage.kv.put("sweep", sweep);
-    await storage.setAlarm(Math.min(sweep, ...bots.flatMap(bot => [bot.moveAt, bot.talkAt])));
+    await storage.setAlarm(bots.length ? now + BOT_TICK_MS : sweep);
   }
 
   private leave(ws: WebSocket): void {

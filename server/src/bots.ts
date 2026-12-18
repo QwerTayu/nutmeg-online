@@ -4,6 +4,8 @@ import {
 } from "@nutmeg/shared";
 import { arrivalOf } from "./arrival";
 
+export const BOT_TICK_MS = 15_000;
+
 const NAMES = ["うきわ丸", "しおかぜ号", "かもめ便"];
 const LINES = ["船が見えたよ", "潮のにおいがする", "広場に行こう", "いい風だね", "灯台まで散歩しよう"];
 type Random = () => number;
@@ -15,7 +17,7 @@ export function botCount(value?: number | string): number {
 }
 
 function nextTalk(now: number, random: Random): number {
-  return now + 10000 + Math.floor(random() * 10000);
+  return now + (2 + Math.floor(random() * 5)) * BOT_TICK_MS;
 }
 
 export function arrive(count: number, now: number, random: Random): Bot[] {
@@ -23,7 +25,7 @@ export function arrive(count: number, now: number, random: Random): Bot[] {
     const { map, tile } = arrivalOf(TOWN, null, random).spot;
     return {
       presence: { bot: true, name, memberId: botMemberId(name), map, motion: standingAt(tile, now) },
-      moveAt: now + 1000 + i * 700,
+      moveAt: now + (i + 1) * BOT_TICK_MS,
       talkAt: nextTalk(now, random),
     };
   });
@@ -58,14 +60,17 @@ export function advance(bot: Bot, now: number, random: Random): { bot: Bot; mess
   if (now >= moveAt) {
     const path = trail(tileAhead(presence.motion, now), random);
     const result = walk(TOWN, presence, map, path, now);
-    moveAt = now + 1000;
+    let end = now;
     if (result.ok && path.length > 1) {
       const { motion } = result.placed;
       presence = { ...presence, motion };
       messages.push({ t: "moved", memberId, map, motion });
-      moveAt = Math.ceil(walkEndsAt(motion) + 1000 + random() * 2000);
+      end = walkEndsAt(motion);
     }
+    const rest = 10_000 + random() * 30_000;
+    moveAt = now + Math.ceil((end - now + rest) / BOT_TICK_MS) * BOT_TICK_MS;
   }
+
   if (now >= talkAt) {
     if (random() < 0.5) {
       const text = LINES[Math.floor(random() * LINES.length)] ?? "こんにちは";
