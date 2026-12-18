@@ -18,7 +18,12 @@ const MAP: TownMap = {
 const NOW = 1_000_000;
 
 const id = (s: string) => s as MemberId;
-const standing = (memberId: string, name: string, tile: Tile): Presence => ({ memberId: id(memberId), name, motion: standingAt(tile, NOW) });
+const standing = (memberId: string, name: string, tile: Tile): Presence => ({
+  memberId: id(memberId),
+  name,
+  map: MAP.id,
+  motion: standingAt(tile, NOW),
+});
 
 describe("onlineRows", () => {
   test("lists everyone in town with yourself first and the others in name order", () => {
@@ -46,7 +51,7 @@ describe("onlineRows", () => {
   test("moves a walking person into the next area once their avatar is drawn there", () => {
     // 広場の 3,3 から、通りの 6,3 まで、1 秒に 4 マスで歩く。4,3 と 5,3 の真ん中を過ぎると、丸は通りのマスに描かれる。
     const path = [{ x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }] as const;
-    const walker: Presence = { memberId: id("1"), name: "A", motion: { path, startedAt: NOW, speed: 4 } };
+    const walker: Presence = { memberId: id("1"), name: "A", map: MAP.id, motion: { path, startedAt: NOW, speed: 4 } };
     const areaAt = (ms: number) => onlineRows([walker], null, NOW + ms, MAP)[0]?.area;
     expect(areaAt(0)).toBe("広場");
     expect(areaAt(370)).toBe("広場");

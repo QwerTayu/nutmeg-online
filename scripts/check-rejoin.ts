@@ -405,7 +405,7 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   check(spot !== undefined, "自分の丸の近くに、B が立てるマスが映っている", { standing });
   const path = findPath(OUTDOOR, bFrom, spot);
   if (path !== null && path.length > 1) {
-    b.send({ t: "move", path });
+    b.send({ t: "move", map: OUTDOOR.id, path });
     const moved = await b.next("moved", (message) => message.memberId === bId);
     await sleep(walkDuration(moved.motion) + 200);
   }

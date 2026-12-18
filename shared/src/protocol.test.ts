@@ -21,9 +21,10 @@ describe("githubMemberId", () => {
 });
 
 describe("parseClientMessage", () => {
-  test("reads a move with its path", () => {
+  test("reads a move with its map and path", () => {
     const raw = JSON.stringify({
       t: "move",
+      map: "town",
       path: [
         { x: 1, y: 2 },
         { x: 2, y: 2 },
@@ -31,6 +32,7 @@ describe("parseClientMessage", () => {
     });
     expect(parseClientMessage(raw)).toEqual({
       t: "move",
+      map: "town",
       path: [
         { x: 1, y: 2 },
         { x: 2, y: 2 },
@@ -39,8 +41,8 @@ describe("parseClientMessage", () => {
   });
 
   test("keeps only the coordinates of each tile", () => {
-    const raw = JSON.stringify({ t: "move", path: [{ x: 1, y: 2, junk: "x".repeat(1000) }], extra: true });
-    expect(parseClientMessage(raw)).toEqual({ t: "move", path: [{ x: 1, y: 2 }] });
+    const raw = JSON.stringify({ t: "move", map: "town", path: [{ x: 1, y: 2, junk: "x".repeat(1000) }], extra: true });
+    expect(parseClientMessage(raw)).toEqual({ t: "move", map: "town", path: [{ x: 1, y: 2 }] });
   });
 
   test("reads say and stamp", () => {
@@ -66,11 +68,13 @@ describe("parseClientMessage", () => {
     ["a JSON array", "[]"],
     ["JSON null", "null"],
     ["an unknown type", JSON.stringify({ t: "teleport", path: [{ x: 1, y: 1 }] })],
-    ["a move without a path", JSON.stringify({ t: "move" })],
-    ["a move with an empty path", JSON.stringify({ t: "move", path: [] })],
-    ["a move with a fractional tile", JSON.stringify({ t: "move", path: [{ x: 1.5, y: 1 }] })],
-    ["a move with a string coordinate", JSON.stringify({ t: "move", path: [{ x: "1", y: 1 }] })],
-    ["a move with a null tile", JSON.stringify({ t: "move", path: [null] })],
+    ["a move without a path", JSON.stringify({ t: "move", map: "town" })],
+    ["a move without a map", JSON.stringify({ t: "move", path: [{ x: 1, y: 1 }] })],
+    ["a move whose map is not a string", JSON.stringify({ t: "move", map: 1, path: [{ x: 1, y: 1 }] })],
+    ["a move with an empty path", JSON.stringify({ t: "move", map: "town", path: [] })],
+    ["a move with a fractional tile", JSON.stringify({ t: "move", map: "town", path: [{ x: 1.5, y: 1 }] })],
+    ["a move with a string coordinate", JSON.stringify({ t: "move", map: "town", path: [{ x: "1", y: 1 }] })],
+    ["a move with a null tile", JSON.stringify({ t: "move", map: "town", path: [null] })],
     ["an empty say", JSON.stringify({ t: "say", text: "" })],
     ["a say of only spaces and newlines", JSON.stringify({ t: "say", text: " \n \t " })],
     ["a say whose text is not a string", JSON.stringify({ t: "say", text: 42 })],

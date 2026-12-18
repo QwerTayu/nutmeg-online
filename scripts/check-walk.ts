@@ -65,7 +65,7 @@ async function move(walker: Walker): Promise<Move> {
   const now = peer.serverNow();
   const sent = randomWalk(random, tileAhead(current, now));
   await sleep(random() * MAX_LAG_MS);
-  peer.send({ t: "move", path: sent });
+  peer.send({ t: "move", map: OUTDOOR.id, path: sent });
   const moved = await peer.next("moved", (message) => message.memberId === id).catch(() => undefined);
   return { sent, midWalk: now < endOf(current), motion: moved?.motion };
 }

@@ -45,7 +45,7 @@ async function wander(peer: Peer, id: string, label: string): Promise<void> {
   for (;;) {
     const current = peer.motionOf(id);
     if (current === undefined) throw new Error(`${label} が町から消えた`);
-    peer.send({ t: "move", path: randomPath(tileAhead(current, peer.serverNow())) });
+    peer.send({ t: "move", map: OUTDOOR.id, path: randomPath(tileAhead(current, peer.serverNow())) });
     const moved = await peer.next("moved", (message) => message.memberId === id);
     const left = endOf(moved.motion) - peer.serverNow();
     if (Math.random() < 1 / 3) await sleep(left * (0.3 + 0.4 * Math.random()));

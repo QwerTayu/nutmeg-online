@@ -1,19 +1,20 @@
 import type { Facility, NewsItem } from "./growth";
 import { isRecord, parseJson } from "./json";
-import type { Motion, Path, Tile } from "./motion";
+import type { Motion, Path, Placed, Tile } from "./motion";
 import { type StampId, isStampId, normalizeSay } from "./talk";
 import type { Visitor } from "./visits";
 
 export type MemberId = string & { readonly __brand: "MemberId" };
 
-export type Presence = {
+// 町にいる人。map と motion は、最後に受け付けた道を歩き出したマップと道。扉まで歩き終えていれば、settle で向こうのマップに移す。
+export type Presence = Placed & {
   readonly memberId: MemberId;
   readonly name: string;
-  readonly motion: Motion;
 };
 
 export type ClientMessage =
-  | { readonly t: "move"; readonly path: Path }
+  // map は、画面が道を作ったマップ。今いるマップと違えば、サーバーは受けない。
+  | { readonly t: "move"; readonly map: string; readonly path: Path }
   | { readonly t: "say"; readonly text: string }
   | { readonly t: "stamp"; readonly id: StampId }
   // 町にいる人の一覧を開いたときに、今日来た人を頼む。返事の history は、頼んだ画面にだけ送る。
@@ -28,12 +29,14 @@ export type ServerMessage =
       // 広場の設備の進み具合と、最近の速報（古い順、NEWS_KEPT 件まで）。
       readonly facility: Facility;
       readonly news: readonly NewsItem[];
+      // 船で着いた（初めて来たか、地図の配置が替わって保存した位置を捨てた）。画面は、船が入り江に入ってくるところから見せる。
+      readonly byShip: boolean;
     }
   // 活動 1 件で、設備が育ち、速報が出た。headline なら、画面の上にも速報を出す（PR のマージと、段が建ったとき）。
   | { readonly t: "grew"; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
   | { readonly t: "joined"; readonly presence: Presence }
   | { readonly t: "left"; readonly memberId: MemberId }
-  | { readonly t: "moved"; readonly memberId: MemberId; readonly motion: Motion }
+  | { readonly t: "moved"; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }
   | { readonly t: "said"; readonly memberId: MemberId; readonly text: string; readonly at: number }
   | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: StampId; readonly at: number }
   // 直近 24 時間に来た人（記録を切った人は入らない）。
@@ -56,7 +59,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   switch (data.t) {
     case "move": {
       const path = parsePath(data.path);
-      return path ? { t: "move", path } : null;
+      return path && typeof data.map === "string" ? { t: "move", map: data.map, path } : null;
     }
     case "say": {
       const text = typeof data.text === "string" ? normalizeSay(data.text) : null;

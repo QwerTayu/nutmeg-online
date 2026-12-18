@@ -1,4 +1,17 @@
-import { type MemberId, OUTDOOR, type Point, type Presence, TOWN, TOWN_JSON, type Tile, type TileRect, positionAt, tileAhead } from "@nutmeg/shared";
+import {
+  type MemberId,
+  OUTDOOR,
+  type Point,
+  type Presence,
+  TOWN,
+  TOWN_JSON,
+  type Tile,
+  type TileRect,
+  mapOf,
+  positionAt,
+  settle,
+  tileAhead,
+} from "@nutmeg/shared";
 import Phaser from "phaser";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
@@ -196,11 +209,13 @@ export class TownScene extends Phaser.Scene {
   }
 
   private walkTo(target: Tile): void {
-    const me = this.town.you === null ? undefined : this.town.members.get(this.town.you);
-    if (me === undefined) return;
+    const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
+    if (you === undefined) return;
+    const now = this.town.serverNow();
+    const me = settle(TOWN, you, now);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = findPath(OUTDOOR, tileAhead(me.motion, this.town.serverNow()), target);
-    if (path !== null) this.town.send({ t: "move", path });
+    const path = findPath(mapOf(TOWN, me.map), tileAhead(me.motion, now), target);
+    if (path !== null) this.town.send({ t: "move", map: me.map, path });
   }
 
   // マスの真ん中が、ページのどこ（CSS px）に描かれているか。

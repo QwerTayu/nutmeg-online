@@ -12,18 +12,17 @@ import {
   type Presence,
   STALE_SWEEP_MS,
   type ServerMessage,
-  OUTDOOR,
+  type Spot,
   TOWN,
   type TalkLog,
-  type Tile,
   admitTalk,
   facilityAt,
   growTown,
   parseClientMessage,
-  rerouteMove,
   standingAt,
+  walk,
 } from "@nutmeg/shared";
-import { arrivalTile } from "./arrival";
+import { type StoredSpot, arrivalOf } from "./arrival";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
 import { isStale } from "./stale";
@@ -48,11 +47,12 @@ export class Town extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.visits = new VisitLog(ctx.storage);
-    // メンバーごとに、最後に受け付けた道の行き先のマス。つなぎ直したときに、そこに立たせる。
-    // 段階 0 の、ブラウザで作った ID（UUID）の行は、もう読まれずに残っている。
+    // メンバーごとに、最後に受け付けた道を歩き終えるところ（扉なら、扉の向こう）と、そのときの地図の配置の版。つなぎ直したときに、そこに立たせる。
     ctx.storage.sql.exec(
-      "CREATE TABLE IF NOT EXISTS last_tile (member_id TEXT PRIMARY KEY, x INTEGER NOT NULL, y INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS positions (member_id TEXT PRIMARY KEY, layout INTEGER NOT NULL, map TEXT NOT NULL, x INTEGER NOT NULL, y INTEGER NOT NULL)",
     );
+    // 段階 6 までの、40×30 の町のマス。港町には合わないので捨て、全員が船で着き直す。
+    ctx.storage.sql.exec("DROP TABLE IF EXISTS last_tile");
     // 広場の設備に積んだ資源の合計（place は 'plaza' の 1 行）。段と進み具合は、ここから facilityAt で出す。
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS facility (place TEXT PRIMARY KEY, built INTEGER NOT NULL)");
     // 段階 4 の初めは、D1 の行の番号で活動を覚えていた。番号は振り直されうるので、その表は捨てる（本番には出していない）。
@@ -82,10 +82,10 @@ export class Town extends DurableObject<Env> {
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
 
-    // 保存したマスが今の地図で歩けなければ、出発点の近くに立たせ、そのマスで書き直す。
-    const tile = arrivalTile(OUTDOOR, TOWN.spawn.tile, this.storedTile(memberId));
-    this.storeTile(memberId, tile);
-    const presence: Presence = { memberId, name, motion: standingAt(tile, now) };
+    // 保存したところに立てなければ、船で船着場に着かせ、そのマスで書き直す。
+    const { spot, byShip } = arrivalOf(TOWN, this.storedSpot(memberId));
+    this.storeSpot(memberId, spot);
+    const presence: Presence = { memberId, name, map: spot.map, motion: standingAt(spot.tile, now) };
     const pair = new WebSocketPair();
     const socket = pair[1];
     this.ctx.acceptWebSocket(socket, [memberId]);
@@ -99,6 +99,7 @@ export class Town extends DurableObject<Env> {
       serverNow: now,
       facility: facilityAt(this.built()),
       news: this.recentNews(),
+      byShip,
     };
     socket.send(JSON.stringify(snapshot));
     this.broadcast({ t: "joined", presence }, socket);
@@ -115,12 +116,12 @@ export class Town extends DurableObject<Env> {
     const now = Date.now();
     switch (message.t) {
       case "move": {
-        const rerouted = rerouteMove({ current: me.presence.motion, path: message.path, now, map: OUTDOOR });
-        if (!rerouted.ok) return;
-        ws.serializeAttachment({ ...me, presence: { ...me.presence, motion: rerouted.motion } } satisfies Attachment);
-        const { path } = rerouted.motion;
-        this.storeTile(memberId, path.at(-1) ?? path[0]);
-        this.broadcast({ t: "moved", memberId, motion: rerouted.motion });
+        const walked = walk(TOWN, me.presence, message.map, message.path, now);
+        if (!walked.ok) return;
+        const { map, motion } = walked.placed;
+        ws.serializeAttachment({ ...me, presence: { ...me.presence, map, motion } } satisfies Attachment);
+        this.storeSpot(memberId, walked.rest);
+        this.broadcast({ t: "moved", memberId, map, motion });
         return;
       }
       // 吹き出しとスタンプは、話した人も含めた全員に流し、保存しない。連投の上限を超えた分は、黙って捨てる。
@@ -222,17 +223,20 @@ export class Town extends DurableObject<Env> {
     this.broadcast({ t: "left", memberId });
   }
 
-  private storedTile(memberId: MemberId): Tile | null {
+  private storedSpot(memberId: MemberId): StoredSpot | null {
     const [row] = this.ctx.storage.sql
-      .exec<{ x: number; y: number }>("SELECT x, y FROM last_tile WHERE member_id = ?", memberId)
+      .exec<StoredSpot>("SELECT layout, map, x, y FROM positions WHERE member_id = ?", memberId)
       .toArray();
-    return row ? { x: row.x, y: row.y } : null;
+    return row ?? null;
   }
 
-  private storeTile(memberId: MemberId, tile: Tile): void {
+  private storeSpot(memberId: MemberId, { map, tile }: Spot): void {
     this.ctx.storage.sql.exec(
-      "INSERT INTO last_tile (member_id, x, y) VALUES (?, ?, ?) ON CONFLICT (member_id) DO UPDATE SET x = excluded.x, y = excluded.y",
+      `INSERT INTO positions (member_id, layout, map, x, y) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (member_id) DO UPDATE SET layout = excluded.layout, map = excluded.map, x = excluded.x, y = excluded.y`,
       memberId,
+      TOWN.layout,
+      map,
       tile.x,
       tile.y,
     );

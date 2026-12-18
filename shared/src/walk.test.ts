@@ -84,28 +84,36 @@ describe("walk", () => {
   const motionOf = (result: ReturnType<typeof walk>): Motion | undefined => (result.ok ? result.placed.motion : undefined);
 
   test("rests someone whose path ends on a door on the other side of it", () => {
-    const result = walk(TOWN, { map: OUT, motion: standingAt({ x: 2, y: 1 }, 0) }, row(1, 2, 3, 4), 0);
+    const result = walk(TOWN, { map: OUT, motion: standingAt({ x: 2, y: 1 }, 0) }, OUT, row(1, 2, 3, 4), 0);
     expect(result).toEqual({ ok: true, placed: { map: OUT, motion: { path: row(1, 2, 3, 4), startedAt: 0, speed: 4 } }, rest: OUT_DOOR.to });
   });
 
   test("rests someone on the last tile of a path that ends anywhere else", () => {
-    const result = walk(TOWN, { map: OUT, motion: standingAt({ x: 2, y: 1 }, 0) }, row(1, 2, 1, 0), 0);
+    const result = walk(TOWN, { map: OUT, motion: standingAt({ x: 2, y: 1 }, 0) }, OUT, row(1, 2, 1, 0), 0);
     expect(result.ok && result.rest).toEqual({ map: OUT, tile: { x: 0, y: 1 } });
   });
 
   test("checks the path on the map someone has gone into", () => {
-    const result = walk(TOWN, TO_DOOR, [{ x: 1, y: 1 }, { x: 1, y: 0 }], 1000);
+    const result = walk(TOWN, TO_DOOR, ROOM, [{ x: 1, y: 1 }, { x: 1, y: 0 }], 1000);
     expect(result.ok && result.placed.map).toBe(ROOM);
     expect(motionOf(result)?.path).toEqual([{ x: 1, y: 1 }, { x: 1, y: 0 }]);
   });
 
   test("refuses a path drawn on the outside once someone has gone in", () => {
-    expect(walk(TOWN, TO_DOOR, row(1, 3, 2), 1000)).toEqual({ ok: false, reason: "out-of-bounds" });
-    expect(walk(TOWN, TO_DOOR, row(1, 2, 1), 1000)).toEqual({ ok: false, reason: "off-path" });
+    expect(walk(TOWN, TO_DOOR, OUT, row(1, 4, 3), 1000)).toEqual({ ok: false, reason: "other-map" });
+  });
+
+  test("refuses a path drawn inside while someone is still walking to the door", () => {
+    expect(walk(TOWN, TO_DOOR, ROOM, [{ x: 1, y: 1 }, { x: 1, y: 0 }], 200)).toEqual({ ok: false, reason: "other-map" });
   });
 
   test("keeps checking the path on the outside while someone is still walking to the door", () => {
-    const result = walk(TOWN, TO_DOOR, row(1, 3, 2), 200);
+    const result = walk(TOWN, TO_DOOR, OUT, row(1, 3, 2), 200);
     expect(result.ok && result.placed.map).toBe(OUT);
+  });
+
+  test("checks the path against the walls of the map someone is on", () => {
+    const inside: Placed = { map: ROOM, motion: standingAt({ x: 1, y: 1 }, 0) };
+    expect(walk(TOWN, inside, ROOM, [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], 0)).toEqual({ ok: false, reason: "out-of-bounds" });
   });
 });

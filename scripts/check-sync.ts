@@ -60,7 +60,7 @@ async function standWithRoom(a: Peer, b: Peer, from: Tile): Promise<Tile> {
     if (roomToWalk(OUTDOOR, tile) === null) continue;
     const path = findPath(OUTDOOR, from, tile);
     if (path === null) continue;
-    a.send({ t: "move", path });
+    a.send({ t: "move", map: OUTDOOR.id, path });
     await a.next("moved");
     await sleep(walkDuration((await b.next("moved")).motion) + 100);
     return tile;
@@ -117,7 +117,7 @@ async function main(): Promise<void> {
   if (room === null) throw new Error("歩き回れる 10×6 マスに立てなかった");
   const { dx, dy } = room;
   const walk: Path = [start, ...[1, 2, 3].map((step) => ({ x: start.x + dx * step, y: start.y }))];
-  a.send({ t: "move", path: walk });
+  a.send({ t: "move", map: OUTDOOR.id, path: walk });
   const movedAtA = await a.next("moved");
   const movedAtB = await b.next("moved");
   check(movedAtB.memberId === aSnapshot.you, "A の move が B に moved で届く", movedAtB);
@@ -131,8 +131,8 @@ async function main(): Promise<void> {
   await sleep(walkDuration(movedAtB.motion) + 100);
   const end = walk.at(-1) ?? start;
   const throughWall = pathThroughWall(OUTDOOR, end);
-  a.send({ t: "move", path: throughWall });
-  a.send({ t: "move", path: [end] });
+  a.send({ t: "move", map: OUTDOOR.id, path: throughWall });
+  a.send({ t: "move", map: OUTDOOR.id, path: [end] });
   const afterWall = await b.next("moved");
   check(
     isDeepStrictEqual(afterWall.motion.path, [end]),
@@ -141,10 +141,10 @@ async function main(): Promise<void> {
   );
   await a.next("moved");
 
-  a.send({ t: "move", path: [end, { x: end.x + dx, y: end.y + dy }] });
+  a.send({ t: "move", map: OUTDOOR.id, path: [end, { x: end.x + dx, y: end.y + dy }] });
   const corner: Tile = { x: end.x, y: end.y + dy };
   const step: Path = [end, corner];
-  a.send({ t: "move", path: step });
+  a.send({ t: "move", map: OUTDOOR.id, path: step });
   const afterDiagonal = await b.next("moved");
   check(
     isDeepStrictEqual(afterDiagonal.motion.path, step),
@@ -155,7 +155,7 @@ async function main(): Promise<void> {
 
   await sleep(walkDuration(afterDiagonal.motion) + 100);
   const straight: Path = [corner, ...[1, 2, 3, 4, 5].map((n) => ({ x: corner.x + dx * n, y: corner.y }))];
-  a.send({ t: "move", path: straight });
+  a.send({ t: "move", map: OUTDOOR.id, path: straight });
   const straightMotion = (await a.next("moved")).motion;
   await b.next("moved");
   // 次のマスに着く手前（1.9 マス）で曲がる。送るまでの間に、向かっていたマスを 1 マスより先まで通り過ぎる。
@@ -164,7 +164,7 @@ async function main(): Promise<void> {
   await sleep(TURN_LAG_MS);
   const sentAt = a.serverNow();
   const turn: Path = [turnFrom, ...[1, 2, 3, 4].map((n) => ({ x: turnFrom.x, y: turnFrom.y + dy * n }))];
-  a.send({ t: "move", path: turn });
+  a.send({ t: "move", map: OUTDOOR.id, path: turn });
   const turned = await b.next("moved").catch(() => undefined);
   check(
     turned?.memberId === aSnapshot.you && isDeepStrictEqual(turned.motion.path.at(-1), turn.at(-1)),
@@ -251,7 +251,7 @@ async function main(): Promise<void> {
   check(a3Joined.presence.memberId === aSnapshot.you, "B に、置き換えた A の joined が届く", a3Joined);
   // 古い socket の Close をサーバーが受けたあとで、B に left が届いていないかを見る。A が 1 マス歩いた moved が B に届くのを区切りにする。
   await sleep(100);
-  a3.send({ t: "move", path: [lastTile, { x: lastTile.x + dx, y: lastTile.y }] });
+  a3.send({ t: "move", map: OUTDOOR.id, path: [lastTile, { x: lastTile.x + dx, y: lastTile.y }] });
   await b2.next("moved");
   check(
     !b2.has((message) => message.t === "left" && message.memberId === aSnapshot.you),

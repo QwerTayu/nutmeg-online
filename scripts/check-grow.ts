@@ -269,7 +269,7 @@ async function neighbours(page: Page, m: Member, town: string, view: View): Prom
   const path = bFrom && beside && findPath(OUTDOOR, bFrom, beside);
   check(path != null, "自分の丸のとなりに、B が歩いて立てるマスが映っている", { bFrom, beside });
   if (path.length > 1) {
-    b.send({ t: "move", path });
+    b.send({ t: "move", map: OUTDOOR.id, path });
     const moved = await b.next("moved", (message) => message.memberId === bId);
     await sleep(((moved.motion.path.length - 1) / moved.motion.speed) * 1000 + 300);
   }

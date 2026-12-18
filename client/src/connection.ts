@@ -164,7 +164,7 @@ export class TownConnection {
         return;
       case "moved": {
         const presence = this.members.get(message.memberId);
-        if (presence) this.members.set(message.memberId, { ...presence, motion: message.motion });
+        if (presence) this.members.set(message.memberId, { ...presence, map: message.map, motion: message.motion });
         return;
       }
       case "said":
