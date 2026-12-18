@@ -9,6 +9,8 @@ import { PING, PONG } from "../shared/src/heartbeat.ts";
 // 確かめるスクリプトが、ヘッドレスの Chrome で画面を開き、DevTools から操作して読むための道具。
 
 export const TIMEOUT_MS = 5000;
+// 船で着いてから、船着場に降りるまで（client/src/ship.ts の SAIL_MS と STEP_MS）より長く。
+const ARRIVAL_MS = 8000;
 const TAP_TRIES = 5;
 
 export type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
@@ -200,6 +202,8 @@ export class Page {
   // standing のマスが画面に映り、カメラが止まるまで待ち、マスがページのどこに描かれるかを返す。
   // 画面は開発中だけ、マスの真ん中の位置を返す tileOnScreen を window に置く（client/src/town-scene.ts）。
   async view(standing: Tile): Promise<View | undefined> {
+    // 船で着いたときは、船着場に降りるまでカメラが船を追って動く（client/src/town-scene.ts の arrivalOnScreen）。
+    await this.waitFor(`!window.arrivalOnScreen?.() || window.arrivalOnScreen().landed`, ARRIVAL_MS);
     const read = () => {
       const tiles = [standing, { x: standing.x + 1, y: standing.y + 1 }];
       return this.evaluate<Point[] | null>(`window.tileOnScreen ? ${JSON.stringify(tiles)}.map(window.tileOnScreen) : null`);

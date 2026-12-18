@@ -49,9 +49,11 @@ function find(members: readonly Presence[], memberId: string): Presence | undefi
 }
 
 // from から MIN_STEPS〜MAX_STEPS 歩で行ける、くじで選んだマスまでの道。画面と同じ道探し（client/src/path.ts）で作る。
+// 扉のマスで止まると建物の中に入るので、扉は行き先にしない（扉をくぐるのは check:harbor で確かめる）。
 function randomWalk(random: () => number, from: Tile): Path {
   for (;;) {
     const to = { x: Math.floor(random() * OUTDOOR.width), y: Math.floor(random() * OUTDOOR.height) };
+    if (OUTDOOR.doors.some((door) => door.tile.x === to.x && door.tile.y === to.y)) continue;
     const path = findPath(OUTDOOR, from, to);
     if (path !== null && path.length - 1 >= MIN_STEPS && path.length - 1 <= MAX_STEPS) return path;
   }

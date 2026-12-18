@@ -1,10 +1,11 @@
-import type { Motion, Tile } from "@nutmeg/shared";
+import type { Motion, Tile, TownMap } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead } from "../shared/src/motion.ts";
+import { mapOf } from "../shared/src/town-map.ts";
 import { STAMP_IDS } from "../shared/src/talk.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { Peer, sleep } from "./peer.ts";
-import { OUTDOOR } from "./town.ts";
+import { TOWN } from "./town.ts";
 
 // 手元で、仮のメンバーを町に歩き回らせ、ときどき話させる。端末が 1 台でも、ほかの人が歩く様子と、吹き出しやスタンプを画面で見られる。
 // 止めるまで続ける（Ctrl+C）。BOTS で人数、BASE_URL でつなぐ先を変えられる。
@@ -32,10 +33,11 @@ function endOf(motion: Motion): number {
   return motion.startedAt + ((motion.path.length - 1) / motion.speed) * 1000;
 }
 
-function randomPath(from: Tile) {
+// 今いるマップの上の、くじで選んだマスまでの道。扉で止まれば、建物に入ったり出たりする。
+function randomPath(map: TownMap, from: Tile) {
   for (;;) {
-    const to = { x: Math.floor(Math.random() * OUTDOOR.width), y: Math.floor(Math.random() * OUTDOOR.height) };
-    const path = findPath(OUTDOOR, from, to);
+    const to = { x: Math.floor(Math.random() * map.width), y: Math.floor(Math.random() * map.height) };
+    const path = findPath(map, from, to);
     if (path !== null && path.length >= 4 && path.length <= 30) return path;
   }
 }
@@ -43,9 +45,9 @@ function randomPath(from: Tile) {
 // 歩き、3 回に 1 回は歩いている途中で向きを変え、それ以外は止まってから 1〜3 秒休む。
 async function wander(peer: Peer, id: string, label: string): Promise<void> {
   for (;;) {
-    const current = peer.motionOf(id);
-    if (current === undefined) throw new Error(`${label} が町から消えた`);
-    peer.send({ t: "move", map: OUTDOOR.id, path: randomPath(tileAhead(current, peer.serverNow())) });
+    const here = peer.placeOf(id);
+    if (here === undefined) throw new Error(`${label} が町から消えた`);
+    peer.send({ t: "move", map: here.map, path: randomPath(mapOf(TOWN, here.map), tileAhead(here.motion, peer.serverNow())) });
     const moved = await peer.next("moved", (message) => message.memberId === id);
     const left = endOf(moved.motion) - peer.serverNow();
     if (Math.random() < 1 / 3) await sleep(left * (0.3 + 0.4 * Math.random()));

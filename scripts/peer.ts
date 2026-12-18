@@ -1,6 +1,8 @@
-import type { ClientMessage, Motion, Presence, ServerMessage } from "@nutmeg/shared";
+import type { ClientMessage, Motion, Placed, Presence, ServerMessage } from "@nutmeg/shared";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
+import { settle } from "../shared/src/motion.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, signedSession } from "./dev-session.ts";
+import { TOWN } from "./town.ts";
 
 const TIMEOUT_MS = 3000;
 
@@ -104,6 +106,12 @@ export class Peer {
     return this.view.get(memberId)?.motion;
   }
 
+  // 今の時刻に、その人がいるマップと motion。扉まで歩き終えていれば、扉の向こう（画面と同じ settle）。
+  placeOf(memberId: string): Placed | undefined {
+    const presence = this.view.get(memberId);
+    return presence && settle(TOWN, presence, this.serverNow());
+  }
+
   // ping を送り、timeoutMs 以内に pong が返ったか。
   async ping(timeoutMs = TIMEOUT_MS): Promise<boolean> {
     const before = this.pongs;
@@ -154,7 +162,7 @@ export class Peer {
         return;
       case "moved": {
         const presence = this.view.get(message.memberId);
-        if (presence) this.view.set(message.memberId, { ...presence, motion: message.motion });
+        if (presence) this.view.set(message.memberId, { ...presence, map: message.map, motion: message.motion });
         return;
       }
       default:

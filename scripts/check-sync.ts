@@ -50,7 +50,7 @@ function roomToWalk(map: TownMap, start: Tile): { dx: number; dy: number } | nul
   return null;
 }
 
-// 出発点の近くは、広場の時計塔とモニターで歩けないマスがあり、10×6 マスが空いていないことが多い。
+// 出発点の船着場は、幅 2 マスの桟橋で、10×6 マスが空いていない。
 // そのときは、確かめる前に、A を空いているいちばん近いマスまで歩かせ、A と B に届く moved を読んでおく。
 async function standWithRoom(a: Peer, b: Peer, from: Tile): Promise<Tile> {
   if (roomToWalk(OUTDOOR, from) !== null) return from;
