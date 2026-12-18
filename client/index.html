@@ -80,22 +80,22 @@
         font-size: 13px;
         line-height: 1.5;
       }
-      #menu label {
+      :is(#menu, #welcome) label {
         display: flex;
         align-items: center;
         gap: 8px;
         font-size: 16px;
       }
-      #menu p + label {
+      :is(#menu, #welcome) p + label {
         margin-top: 14px;
       }
-      #menu input[type="checkbox"] {
+      :is(#menu, #welcome) input[type="checkbox"] {
         flex: none;
         width: 22px;
         height: 22px;
         margin: 0;
       }
-      #menu p {
+      :is(#menu, #welcome) p {
         margin: 8px 0 0;
       }
       #activity-note,
@@ -106,6 +106,17 @@
       #visits-error {
         color: #ff8a80;
       }
+      #welcome {
+        width: min(320px, 82vw);
+        padding: 20px;
+        background: #243044;
+        border: 1px solid #586982;
+        color: white;
+        border-radius: 16px;
+        font: 14px/1.6 system-ui;
+      }
+      #welcome h2 { margin: 0 0 16px; }
+      #enter { margin-top: 20px; width: 100%; padding: 12px; background: #a9ead9; color: #172438; border: none; border-radius: 8px; font: bold 16px system-ui; }
       #logout {
         margin-top: 12px;
         font-size: 14px;
@@ -343,7 +354,13 @@
     <a id="login" href="/auth/login" hidden>GitHub でログイン</a>
     <div id="status"></div>
     <button id="menu-button" type="button" aria-expanded="false" aria-controls="menu" hidden>メニュー</button>
+    <dialog id="welcome" aria-labelledby="welcome-title">
+      <h2 id="welcome-title">港町へようこそ</h2>
+      <p id="save-error" role="alert" hidden></p>
+      <button id="enter" type="button">この設定で町に入る</button>
+    </dialog>
     <div id="menu" hidden>
+      <div id="settings">
       <label><input id="activity-opt-in" type="checkbox" disabled />GitHub の活動で町を育てる</label>
       <p id="activity-note"></p>
       <p id="activity-error" hidden></p>
@@ -352,6 +369,7 @@
         町に入った・出た時刻を記録し、上の「町にいる人」の一覧で、直近 24 時間の時刻と、来た日数・いた時間をメンバーに見せます。オフにすると、これまでの記録を消し、それからは記録しません。
       </p>
       <p id="visits-error" hidden></p>
+      </div>
       <button id="logout" type="button">ログアウト</button>
     </div>
     <button id="online" type="button" aria-expanded="false" aria-controls="online-list" hidden>

@@ -36,7 +36,7 @@ export function parseOptIn(contentType: string | null, body: string): boolean | 
   return isRecord(data) && typeof data.optIn === "boolean" ? data.optIn : null;
 }
 
-const MEMBER = "SELECT name, activity_opt_in, opted_in_at FROM members WHERE github_id = ?";
+const MEMBER = "SELECT settings_confirmed, name, activity_opt_in, opted_in_at FROM members WHERE github_id = ?";
 
 // GitHub の webhook。署名を確かめて読み、希望した人の活動だけを D1 の activities に書き、町の Durable Object に積ませる。
 // GitHub が同じ配達を送り直しても、D1 には 1 回だけ書き、町も 1 回だけ積む（PLAN.md の決めたこと）。
@@ -94,28 +94,39 @@ async function countedIn(db: D1Database, deliveryId: string): Promise<CountedAct
 export async function readOptIn(request: Request, env: Env, now: number): Promise<Response> {
   const session = await sessionOf(request, env.SESSION_SECRET, now);
   if (session === null) return new Response("login required", { status: 401 });
-  return settingResponse(parseConsent(await env.DB.prepare(MEMBER).bind(Number(session.memberId)).first()), env);
+  const row = await env.DB.prepare(MEMBER).bind(Number(session.memberId)).first();
+  return settingResponse(parseConsent(row), env, row?.settings_confirmed === 1);
 }
 
 // 活動を読む希望を切り替える。オンにした時刻は、オフからオンにしたときだけ入れ、オフにすると消す。
-export async function writeOptIn(request: Request, env: Env, now: number): Promise<Response> {
+export async function writeOptIn(request: Request, env: Env, town: DurableObjectStub<Town>, now: number): Promise<Response> {
   const session = await sessionOf(request, env.SESSION_SECRET, now);
   if (session === null) return new Response("login required", { status: 401 });
-  const optIn = parseOptIn(request.headers.get("Content-Type"), await request.text());
+  const body = await request.text();
+  const data = parseJson(body);
+  const visits = isRecord(data) ? data.recordVisits : undefined;
+  if (visits !== undefined && typeof visits !== "boolean") return new Response("invalid recordVisits", { status: 400 });
+  const optIn = parseOptIn(request.headers.get("Content-Type"), body);
   if (optIn === null) return new Response("expected { optIn: boolean } as JSON", { status: 400 });
   const row = await env.DB.prepare(
     `UPDATE members SET
+       record_visits = COALESCE(?4, record_visits),
+       settings_confirmed = CASE WHEN ?4 IS NULL THEN settings_confirmed ELSE 1 END,
        activity_opt_in = ?2,
        opted_in_at = CASE WHEN ?2 = 0 THEN NULL WHEN activity_opt_in = 1 THEN opted_in_at ELSE ?3 END
-     WHERE github_id = ?1
-     RETURNING name, activity_opt_in, opted_in_at`,
+     WHERE github_id = ?1 AND (?4 IS NULL OR settings_confirmed = 0)
+     RETURNING settings_confirmed, name, activity_opt_in, opted_in_at`,
   )
-    .bind(Number(session.memberId), optIn ? 1 : 0, now)
+    .bind(Number(session.memberId), optIn ? 1 : 0, now, visits === undefined ? null : Number(visits))
     .first();
-  return settingResponse(parseConsent(row), env);
+  if (visits !== undefined) {
+    if (!row) return readOptIn(request, env, now);
+    await town.recordVisits(session.memberId, visits);
+  }
+  return settingResponse(parseConsent(row), env, row?.settings_confirmed === 1);
 }
 
-function settingResponse(consent: Consent | null, env: Env): Response {
+function settingResponse(consent: Consent | null, env: Env, confirmed: boolean): Response {
   if (consent === null) return new Response("not in the member table", { status: 404 });
-  return Response.json({ optedInAt: consent.optedInAt, org: env.GITHUB_ORG });
+  return Response.json({ confirmed, optedInAt: consent.optedInAt, org: env.GITHUB_ORG });
 }

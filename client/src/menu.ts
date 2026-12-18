@@ -7,6 +7,55 @@ const ERRORS = {
   other: "サーバーにつながりませんでした。もう一度試してください",
 } as const;
 
+// 初回はメニューと同じ欄を使う。保存するまではメニューの change を登録しない。
+export async function welcome(): Promise<void> {
+  const response = await fetch("/auth/me/activity");
+  if (response.status === 404) return;
+  if (!response.ok) throw new Error(ERRORS.other);
+  const data = await response.json();
+  if (!isRecord(data) || typeof data.org !== "string" || typeof data.confirmed !== "boolean") throw new Error(ERRORS.other);
+  if (data.confirmed) return;
+
+  const dialog = element("welcome", HTMLDialogElement);
+  const settings = element("settings", HTMLDivElement);
+  const error = element("save-error", HTMLParagraphElement);
+  const button = element("enter", HTMLButtonElement);
+  const activity = element("activity-opt-in", HTMLInputElement);
+  const visits = element("visits-opt-in", HTMLInputElement);
+  element("activity-note", HTMLParagraphElement).textContent = activityDescription(data.org);
+  for (const input of [activity, visits]) {
+    input.checked = true;
+    input.disabled = false;
+  }
+  error.before(settings);
+  dialog.oncancel = (event) => event.preventDefault();
+  dialog.showModal();
+  await new Promise<void>((resolve) => {
+    button.onclick = async () => {
+      button.disabled = activity.disabled = visits.disabled = true;
+      error.hidden = true;
+      const saved = await fetch("/auth/me/activity", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ optIn: activity.checked, recordVisits: visits.checked }),
+      }).catch(() => null);
+      if (!saved?.ok) {
+        error.textContent = saved?.status === 401 ? ERRORS[401] : ERRORS.other;
+        error.hidden = false;
+        button.disabled = activity.disabled = visits.disabled = false;
+        return;
+      }
+      dialog.close();
+      element("menu", HTMLDivElement).prepend(settings);
+      resolve();
+    };
+  });
+}
+
+function activityDescription(org: string): string {
+  return `オンにすると、GitHub の push・PR のマージ・レビュー（${org} の Organization）を読み、オンにしたあとの分を町の資源にします。`;
+}
+
 // 右上の「メニュー」。活動を読む希望と、町に来た時刻を記録するかの切り替えと、「ログアウト」を出す。
 export class Menu {
   private readonly button = element("menu-button", HTMLButtonElement);
@@ -22,7 +71,7 @@ export class Menu {
         if (!isRecord(data) || typeof data.org !== "string") return null;
         const { optedInAt } = data;
         if (optedInAt !== null && typeof optedInAt !== "number") return null;
-        activityNote.textContent = `オンにすると、GitHub の push・PR のマージ・レビュー（${data.org} の Organization）を読み、オンにしたあとの分を町の資源にします。`;
+        activityNote.textContent = activityDescription(data.org);
         return optedInAt !== null;
       }),
       // サーバー（GET・POST /auth/me/visits）が返すのは { optIn }。

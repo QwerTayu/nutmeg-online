@@ -2,7 +2,7 @@ import { TOWN } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
-import { Menu } from "./menu";
+import { Menu, welcome } from "./menu";
 import { onlineRows } from "./online";
 import { OnlineBar } from "./online-bar";
 import { deviceRatio } from "./scale";
@@ -84,6 +84,13 @@ for (const key of OLD_KEYS) localStorage.removeItem(key);
 // 画面を消して戻ると、ページが読み直されることがある（開発中の Vite、iOS が裏のページを捨てるとき）。
 // ログインの Cookie が残っていれば、そのまま町に入る。
 const me = await fetch("/auth/me").catch(() => null);
-if (me?.ok) enter();
+if (me?.ok) {
+  try {
+    await welcome();
+    enter();
+  } catch {
+    status.textContent = "設定を読み込めません。読み直してください";
+  }
+}
 else if (me?.status === 401) login.hidden = false;
 else status.textContent = "サーバーにつながりません。読み直してください";
