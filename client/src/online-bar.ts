@@ -93,7 +93,7 @@ export class OnlineBar {
     chips.forEach((chip, i) => {
       chip.hidden = i >= shown;
     });
-    this.more.textContent = `ほか ${chips.length - shown} 人`;
+    this.more.textContent = this.rows.slice(shown).some(row => row.bot) ? "一覧" : `ほか ${chips.length - shown} 人`;
     this.more.hidden = shown === chips.length;
   }
 
