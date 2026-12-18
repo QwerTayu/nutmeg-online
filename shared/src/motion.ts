@@ -1,4 +1,4 @@
-import type { TownMap } from "./town-map";
+import type { Door, MapId, Spot, Town, TownMap } from "./town-map";
 
 export type Tile = { readonly x: number; readonly y: number };
 
@@ -17,8 +17,34 @@ export const WALK_SPEED = 4;
 // Tiled で壁を足して道が延びても収まるように、倍の余裕を見る。道が 128 マスでも、socket の attachment は約 2 KB。
 export const MAX_PATH_TILES = 128;
 
+// どのマップの上の、どの motion か。
+export type Placed = { readonly map: MapId; readonly motion: Motion };
+
 export function standingAt(tile: Tile, now: number): Motion {
   return { path: [tile], startedAt: now, speed: WALK_SPEED };
+}
+
+// 道を歩き終える時刻。
+export function walkEndsAt(motion: Motion): number {
+  return motion.startedAt + ((motion.path.length - 1) / motion.speed) * 1000;
+}
+
+function doorAt(town: Town, { map, tile }: Spot): Door | undefined {
+  return town.maps.get(map)?.doors.find((door) => door.tile.x === tile.x && door.tile.y === tile.y);
+}
+
+// spot まで歩いて止まった人がいるところ。扉のマスなら、扉の向こうのマス。
+export function restingSpot(town: Town, spot: Spot): Spot {
+  return doorAt(town, spot)?.to ?? spot;
+}
+
+// now の時点で、その人がいるマップと motion。扉のマスまで歩き終えていれば、扉の向こうのマスに、着いた時刻から立っている。
+// 画面もサーバーも同じ道と時刻からこれを計算するので、扉をくぐるのにメッセージは要らない。
+export function settle(town: Town, placed: Placed, now: number): Placed {
+  const end = walkEndsAt(placed.motion);
+  const last = placed.motion.path.at(-1) ?? placed.motion.path[0];
+  const door = now < end ? undefined : doorAt(town, { map: placed.map, tile: last });
+  return door === undefined ? placed : { map: door.to.map, motion: standingAt(door.to.tile, end) };
 }
 
 function tilesTravelled(motion: Motion, now: number): number {

@@ -1,14 +1,12 @@
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Path, Presence, Tile, TownMap } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
-import { parseTownMap } from "../shared/src/town-map.ts";
 import { freshMemberId, freshTown } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
+import { OUTDOOR } from "./town.ts";
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
-const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 // 道の始まりを今の位置から 1 マス以内で確かめる作りでは、4 マス/秒で約 250 ms より遅れて届いた曲がり角が捨てられた。
 const TURN_LAG_MS = 300;
 const CONTINUITY_TILES = 0.05;
@@ -55,12 +53,12 @@ function roomToWalk(map: TownMap, start: Tile): { dx: number; dy: number } | nul
 // 出発点の近くは、広場の時計塔とモニターで歩けないマスがあり、10×6 マスが空いていないことが多い。
 // そのときは、確かめる前に、A を空いているいちばん近いマスまで歩かせ、A と B に届く moved を読んでおく。
 async function standWithRoom(a: Peer, b: Peer, from: Tile): Promise<Tile> {
-  if (roomToWalk(TOWN, from) !== null) return from;
-  const tiles = Array.from({ length: TOWN.width * TOWN.height }, (_, i) => ({ x: i % TOWN.width, y: Math.floor(i / TOWN.width) }));
+  if (roomToWalk(OUTDOOR, from) !== null) return from;
+  const tiles = Array.from({ length: OUTDOOR.width * OUTDOOR.height }, (_, i) => ({ x: i % OUTDOOR.width, y: Math.floor(i / OUTDOOR.width) }));
   const distance = (tile: Tile) => Math.abs(tile.x - from.x) + Math.abs(tile.y - from.y);
   for (const tile of tiles.sort((p, q) => distance(p) - distance(q))) {
-    if (roomToWalk(TOWN, tile) === null) continue;
-    const path = findPath(TOWN, from, tile);
+    if (roomToWalk(OUTDOOR, tile) === null) continue;
+    const path = findPath(OUTDOOR, from, tile);
     if (path === null) continue;
     a.send({ t: "move", path });
     await a.next("moved");
@@ -115,7 +113,7 @@ async function main(): Promise<void> {
   check(bJoined.presence.memberId === bSnapshot.you, "A に B の joined が届く", bJoined);
 
   const start = await standWithRoom(a, b, aSelf.motion.path[0]);
-  const room = roomToWalk(TOWN, start);
+  const room = roomToWalk(OUTDOOR, start);
   if (room === null) throw new Error("歩き回れる 10×6 マスに立てなかった");
   const { dx, dy } = room;
   const walk: Path = [start, ...[1, 2, 3].map((step) => ({ x: start.x + dx * step, y: start.y }))];
@@ -132,7 +130,7 @@ async function main(): Promise<void> {
 
   await sleep(walkDuration(movedAtB.motion) + 100);
   const end = walk.at(-1) ?? start;
-  const throughWall = pathThroughWall(TOWN, end);
+  const throughWall = pathThroughWall(OUTDOOR, end);
   a.send({ t: "move", path: throughWall });
   a.send({ t: "move", path: [end] });
   const afterWall = await b.next("moved");

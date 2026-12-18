@@ -1,16 +1,16 @@
-import { TOWN_MAP, type Path, type Tile, type TownMap, rerouteMove, regionAt, standingAt } from "@nutmeg/shared";
+import { type MapId, OUTDOOR, type Path, TOWN, type Tile, type TownMap, rerouteMove, standingAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
 import { findPath } from "./path";
 
 // 文字で書いた地図。# は歩けないマス。
 function mapOf(rows: readonly string[]): TownMap {
   return {
+    id: "test" as MapId,
     width: rows[0]?.length ?? 0,
     height: rows.length,
     regions: [],
-    // 道探しでは使わない。歩けないマスは # で書く。
-    structures: { tower: { x: 0, y: 0, width: 0, height: 0 }, monitor: { x: 0, y: 0, width: 0, height: 0 } },
-    spawn: { x: 0, y: 0 },
+    doors: [],
+    lots: [],
     walkable: ({ x, y }) => rows[y]?.[x] === ".",
   };
 }
@@ -64,14 +64,13 @@ describe("findPath", () => {
     expect(findPath(open, { x: 4, y: 3 }, { x: 4, y: 3 })).toEqual([{ x: 4, y: 3 }]);
   });
 
-  test("the server accepts the path from the spawn into each room of the town", () => {
-    for (const room of TOWN_MAP.regions.filter((region) => region.kind === "room")) {
-      const inside = { x: room.x + room.width - 2, y: room.y + room.height - 2 };
-      const path = findPath(TOWN_MAP, TOWN_MAP.spawn, inside);
-      expect(path, room.name).not.toBeNull();
+  test("the server accepts the path from the pier to the door of each building in the town", () => {
+    const spawn = TOWN.spawn.tile;
+    for (const door of OUTDOOR.doors) {
+      const path = findPath(OUTDOOR, spawn, door.tile);
+      expect(path, door.to.map).not.toBeNull();
       if (path === null) continue;
-      expect(regionAt(TOWN_MAP, inside)?.name).toBe(room.name);
-      expect(rerouteMove({ current: standingAt(TOWN_MAP.spawn, 0), path, now: 0, map: TOWN_MAP }).ok, room.name).toBe(true);
+      expect(rerouteMove({ current: standingAt(spawn, 0), path, now: 0, map: OUTDOOR }).ok, door.to.map).toBe(true);
     }
   });
 });

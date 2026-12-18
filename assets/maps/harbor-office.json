@@ -37,11 +37,6 @@
      "name": "港の案内所",
      "properties": [
       {
-       "name": "kind",
-       "type": "string",
-       "value": "room"
-      },
-      {
        "name": "bgm",
        "type": "string",
        "value": "harbor-office"

@@ -1,8 +1,7 @@
 import { describe, expect, test } from "vitest";
-import townJson from "../../assets/maps/town.json";
 import { MAX_PATH_TILES, type Tile, rerouteMove, standingAt } from "./motion";
-import { TOWN_MAP } from "./town";
-import { type Region, type TileRect, type TownMap, parseTownMap, regionAt } from "./town-map";
+import { OUTDOOR, TOWN, TOWN_JSON } from "./town";
+import { type MapId, type Spot, type TownMap, holds, mapOf, parseTown, regionAt, tilesIn } from "./town-map";
 
 const STEPS: readonly Tile[] = [
   { x: 1, y: 0 },
@@ -10,14 +9,14 @@ const STEPS: readonly Tile[] = [
   { x: 0, y: 1 },
   { x: 0, y: -1 },
 ];
+const OFFICE = mapOf(TOWN, "harbor-office" as MapId);
+const key = ({ map, tile }: Spot) => `${map}:${tile.x},${tile.y}`;
 
 function walkableTiles(map: TownMap): Tile[] {
-  const tiles: Tile[] = [];
-  for (let y = 0; y < map.height; y++) for (let x = 0; x < map.width; x++) if (map.walkable({ x, y })) tiles.push({ x, y });
-  return tiles;
+  return tilesIn({ x: 0, y: 0, width: map.width, height: map.height }).filter(map.walkable);
 }
 
-// from から歩けるマスへの歩数。届かないマスは入らない。
+// from から、同じマップの歩けるマスへの歩数。届かないマスは入らない。
 function stepsFrom(map: TownMap, from: Tile): Map<string, number> {
   const steps = new Map([[`${from.x},${from.y}`, 0]]);
   const queue = [from];
@@ -26,178 +25,232 @@ function stepsFrom(map: TownMap, from: Tile): Map<string, number> {
     const n = steps.get(`${tile.x},${tile.y}`) ?? 0;
     for (const step of STEPS) {
       const next = { x: tile.x + step.x, y: tile.y + step.y };
-      const key = `${next.x},${next.y}`;
-      if (!map.walkable(next) || steps.has(key)) continue;
-      steps.set(key, n + 1);
+      const k = `${next.x},${next.y}`;
+      if (!map.walkable(next) || steps.has(k)) continue;
+      steps.set(k, n + 1);
       queue.push(next);
     }
   }
   return steps;
 }
 
-function tilesIn({ x, y, width, height }: TileRect): Tile[] {
-  return Array.from({ length: width * height }, (_, i) => ({ x: x + (i % width), y: y + Math.floor(i / width) }));
+// 出発点から、扉をくぐって行けるマス（マップをまたぐ）。
+function reachableFromSpawn(): Set<string> {
+  const seen = new Set<string>();
+  const queue: Spot[] = [TOWN.spawn];
+  for (let head = 0; head < queue.length; head++) {
+    const spot = queue[head] ?? TOWN.spawn;
+    if (seen.has(key(spot))) continue;
+    seen.add(key(spot));
+    const map = mapOf(TOWN, spot.map);
+    const door = map.doors.find((d) => d.tile.x === spot.tile.x && d.tile.y === spot.tile.y);
+    if (door !== undefined) queue.push(door.to);
+    for (const step of STEPS) {
+      const tile = { x: spot.tile.x + step.x, y: spot.tile.y + step.y };
+      if (map.walkable(tile)) queue.push({ map: spot.map, tile });
+    }
+  }
+  return seen;
 }
 
-function edgeTiles({ x, y, width, height }: Region): Tile[] {
-  const tiles: Tile[] = [];
-  for (let i = x; i < x + width; i++) tiles.push({ x: i, y }, { x: i, y: y + height - 1 });
-  for (let j = y + 1; j < y + height - 1; j++) tiles.push({ x, y: j }, { x: x + width - 1, y: j });
-  return tiles;
-}
+const rawTown = (): Record<string, any> => JSON.parse(JSON.stringify(TOWN_JSON));
+const layerOf = (raw: Record<string, any>, name: string) => raw.layers.find((layer: { name: string }) => layer.name === name);
+const objectOf = (raw: Record<string, any>, layer: string, name: string) =>
+  layerOf(raw, layer).objects.find((o: { name: string }) => o.name === name);
 
-const rawTown = (): Record<string, any> => JSON.parse(JSON.stringify(townJson));
-
-describe("the town map (assets/maps/town.json)", () => {
-  test("is 50 by 50 tiles", () => {
-    expect([TOWN_MAP.width, TOWN_MAP.height]).toEqual([50, 50]);
+describe("the town (assets/maps)", () => {
+  test("is a 50 by 50 harbour, with the harbour office inside as its own small map", () => {
+    expect(OUTDOOR.id).toBe("town");
+    expect([OUTDOOR.width, OUTDOOR.height]).toEqual([50, 50]);
+    expect([OFFICE.width, OFFICE.height]).toEqual([7, 11]);
   });
 
-  test("has the harbour's areas", () => {
-    const kinds = Object.fromEntries(TOWN_MAP.regions.map((region) => [region.name, region.kind]));
-    expect(kinds).toEqual({ 丘: "street", 広場: "plaza", 工房通り: "street", 船着場: "street", 市場通り: "street", 岬: "street" });
+  test("gives every area its own BGM name, and the harbour office one of its own", () => {
+    const bgms = (map: TownMap) => Object.fromEntries(map.regions.map((region) => [region.name, region.bgm]));
+    expect(bgms(OUTDOOR)).toEqual({ 丘: "hill", 広場: "plaza", 工房通り: "workshops", 船着場: "pier", 市場通り: "market", 岬: "cape" });
+    expect(bgms(OFFICE)).toEqual({ 港の案内所: "harbor-office" });
   });
 
-  test("stands newcomers on a walkable tile of the pier", () => {
-    expect(TOWN_MAP.walkable(TOWN_MAP.spawn)).toBe(true);
-    expect(regionAt(TOWN_MAP, TOWN_MAP.spawn)?.name).toBe("船着場");
+  test.each<[string, MapId, Tile, string, string]>([
+    ["the pier where the ship lands", "town" as MapId, { x: 12, y: 36 }, "船着場", "pier"],
+    ["the plaza in front of the bell tower", "town" as MapId, { x: 20, y: 21 }, "広場", "plaza"],
+    ["the market street in front of the harbour office", "town" as MapId, { x: 26, y: 36 }, "市場通り", "market"],
+    ["the workshop street", "town" as MapId, { x: 43, y: 20 }, "工房通り", "workshops"],
+    ["the road on the hill", "town" as MapId, { x: 10, y: 12 }, "丘", "hill"],
+    ["the lighthouse site on the cape", "town" as MapId, { x: 44, y: 45 }, "岬", "cape"],
+    ["inside the harbour office", "harbor-office" as MapId, { x: 3, y: 5 }, "港の案内所", "harbor-office"],
+  ])("names the area and the BGM by the tile you stand on: %s", (_, map, tile, name, bgm) => {
+    expect(mapOf(TOWN, map).walkable(tile)).toBe(true);
+    expect(regionAt(mapOf(TOWN, map), tile)).toMatchObject({ name, bgm });
   });
 
-  test("walls each room in, with a doorway", () => {
-    for (const room of TOWN_MAP.regions.filter((region) => region.kind === "room")) {
-      const edge = edgeTiles(room);
-      const corners = [
-        { x: room.x, y: room.y },
-        { x: room.x + room.width - 1, y: room.y + room.height - 1 },
-      ];
-      expect(corners.map((tile) => TOWN_MAP.walkable(tile)), room.name).toEqual([false, false]);
-      expect(edge.filter((tile) => TOWN_MAP.walkable(tile)).length, room.name).toBeGreaterThan(0);
-      expect(edge.filter((tile) => !TOWN_MAP.walkable(tile)).length, room.name).toBeGreaterThan(edge.length / 2);
-    }
+  test("lands newcomers on the pier, next to where the ship berths on the water", () => {
+    expect(TOWN.spawn.map).toBe(OUTDOOR.id);
+    expect(OUTDOOR.walkable(TOWN.spawn.tile)).toBe(true);
+    expect(regionAt(OUTDOOR, TOWN.spawn.tile).name).toBe("船着場");
+    expect(tilesIn(TOWN.berth).filter(OUTDOOR.walkable)).toEqual([]);
+    const gap = Math.max(TOWN.berth.x - TOWN.spawn.tile.x, TOWN.spawn.tile.x - (TOWN.berth.x + TOWN.berth.width - 1));
+    expect(gap).toBeLessThanOrEqual(3);
   });
 
-  test("treats tiles outside the town as not walkable", () => {
-    for (const tile of [
-      { x: -1, y: 5 },
-      { x: 5, y: -1 },
-      { x: TOWN_MAP.width, y: 5 },
-      { x: 5, y: TOWN_MAP.height },
-    ]) {
-      expect(TOWN_MAP.walkable(tile), JSON.stringify(tile)).toBe(false);
-    }
+  test("has the harbour office built, and the rest as building sites you can walk onto", () => {
+    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(["港の案内所"]);
+    expect(OUTDOOR.lots.filter((lot) => !lot.built).map((lot) => lot.name)).toEqual(
+      expect.arrayContaining(["市場・商館", "灯台", "酒場", "学舎", "図書館", "住宅街", "円形闘技場（廃墟）", "評議会の館・石碑", "総督府", "星見の塔"]),
+    );
+    expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(5);
+    expect(OUTDOOR.lots.filter((lot) => lot.name === "空き区画")).toHaveLength(1);
+    for (const lot of OUTDOOR.lots.filter((l) => !l.built)) expect(tilesIn(lot).every(OUTDOOR.walkable), lot.name).toBe(true);
   });
 
-  // 画面もサーバーも、同じ TOWN_MAP.walkable で道を作り・確かめるので、時計塔とモニターの上を丸が歩かない。
-  test("keeps people off the tiles under the clock tower and the monitor, which stand in the plaza", () => {
-    for (const [name, rect] of Object.entries(TOWN_MAP.structures)) {
+  test("leads through the harbour office door inside, and back out to the tile in front of the door", () => {
+    const office = OUTDOOR.lots.find((lot) => lot.built);
+    const [door] = OUTDOOR.doors;
+    expect(OUTDOOR.doors).toHaveLength(1);
+    expect(office !== undefined && door !== undefined && holds(office, door.tile)).toBe(true);
+    expect(door?.to.map).toBe(OFFICE.id);
+    const [exit] = OFFICE.doors;
+    expect(exit?.to).toEqual({ map: OUTDOOR.id, tile: { x: door?.tile.x, y: (door?.tile.y ?? 0) + 1 } });
+    // 中に入ったところは、外へ出る扉のすぐ上。
+    expect(door?.to.tile).toEqual({ x: exit?.tile.x, y: (exit?.tile.y ?? 0) - 1 });
+  });
+
+  // 画面もサーバーも、同じ walkable で道を作り・確かめるので、鐘楼とモニターの上を丸が歩かない。
+  test("keeps people off the tiles under the bell tower and the monitor, which stand in the plaza", () => {
+    for (const [name, rect] of Object.entries(TOWN.structures)) {
       const under = tilesIn(rect);
       expect(under.length, name).toBeGreaterThan(0);
-      expect(under.filter((tile) => TOWN_MAP.walkable(tile)), name).toEqual([]);
-      expect(under.every((tile) => regionAt(TOWN_MAP, tile)?.kind === "plaza"), name).toBe(true);
+      expect(under.filter(OUTDOOR.walkable), name).toEqual([]);
+      expect(under.every((tile) => regionAt(OUTDOOR, tile).name === "広場"), name).toBe(true);
     }
   });
 
-  test("lets the server refuse a walk onto the clock tower from the tile below it", () => {
-    const { tower } = TOWN_MAP.structures;
+  test("lets the server refuse a walk onto the bell tower from the tile below it", () => {
+    const { tower } = TOWN.structures;
     const below = { x: tower.x, y: tower.y + tower.height };
     const onTower = { x: tower.x, y: tower.y + tower.height - 1 };
-    expect(TOWN_MAP.walkable(below)).toBe(true);
-    expect(rerouteMove({ current: standingAt(below, 0), path: [below, onTower], now: 0, map: TOWN_MAP })).toEqual({
+    expect(OUTDOOR.walkable(below)).toBe(true);
+    expect(rerouteMove({ current: standingAt(below, 0), path: [below, onTower], now: 0, map: OUTDOOR })).toEqual({
       ok: false,
       reason: "blocked",
     });
   });
 
-  test("lets you walk from the spawn to every walkable tile", () => {
-    const reached = stepsFrom(TOWN_MAP, TOWN_MAP.spawn);
-    const unreached = walkableTiles(TOWN_MAP).filter((tile) => !reached.has(`${tile.x},${tile.y}`));
-    expect(unreached).toEqual([]);
+  test("lets you walk from the pier to every walkable tile of every map, going through doors", () => {
+    const reached = reachableFromSpawn();
+    const all = [...TOWN.maps.values()].flatMap((map) => walkableTiles(map).map((tile) => key({ map: map.id, tile })));
+    expect(all.filter((k) => !reached.has(k))).toEqual([]);
   });
 
   // 画面は今いるマスから道を作り、サーバーは今の道の 1 マスをつないで受ける。いちばん長い道でも上限に収まる。
-  test("keeps the longest walk between two tiles under the server's path cap", () => {
-    let longest = 0;
-    for (const from of walkableTiles(TOWN_MAP)) longest = Math.max(longest, ...stepsFrom(TOWN_MAP, from).values());
-    expect(longest + 2).toBeLessThanOrEqual(MAX_PATH_TILES);
+  test("keeps the longest walk between two tiles of a map under the server's path cap", () => {
+    for (const map of TOWN.maps.values()) {
+      let longest = 0;
+      for (const from of walkableTiles(map)) longest = Math.max(longest, ...stepsFrom(map, from).values());
+      expect(longest + 2, map.id).toBeLessThanOrEqual(MAX_PATH_TILES);
+    }
+  });
+
+  test("treats tiles outside a map as not walkable", () => {
+    for (const map of TOWN.maps.values()) {
+      for (const tile of [
+        { x: -1, y: 5 },
+        { x: 5, y: -1 },
+        { x: map.width, y: 5 },
+        { x: 5, y: map.height },
+      ]) {
+        expect(map.walkable(tile), `${map.id} ${JSON.stringify(tile)}`).toBe(false);
+      }
+    }
   });
 });
 
-describe("parseTownMap", () => {
-  test("reads the same map from the Tiled JSON each time", () => {
-    const again = parseTownMap(rawTown());
-    expect(walkableTiles(again)).toEqual(walkableTiles(TOWN_MAP));
-    expect(again.regions).toEqual(TOWN_MAP.regions);
-    expect(again.spawn).toEqual(TOWN_MAP.spawn);
-    expect(again.structures).toEqual(TOWN_MAP.structures);
+describe("parseTown", () => {
+  test("reads the same town from the Tiled JSON each time", () => {
+    const again = parseTown(rawTown());
+    for (const map of TOWN.maps.values()) {
+      const read = mapOf(again, map.id);
+      expect(walkableTiles(read)).toEqual(walkableTiles(map));
+      expect({ ...read, walkable: undefined }).toEqual({ ...map, walkable: undefined });
+    }
+    expect({ ...again, maps: undefined }).toEqual({ ...TOWN, maps: undefined });
   });
 
   test("ignores Tiled's flip flags when it reads a wall", () => {
     const raw = rawTown();
     const corner = { x: 0, y: 0 };
-    expect(TOWN_MAP.walkable(corner)).toBe(false);
-    raw.layers[0].data[0] = (raw.layers[0].data[0] | 0x80000000) >>> 0;
-    expect(parseTownMap(raw).walkable(corner)).toBe(false);
+    expect(OUTDOOR.walkable(corner)).toBe(false);
+    raw.town.layers[0].data[0] = (raw.town.layers[0].data[0] | 0x80000000) >>> 0;
+    expect(mapOf(parseTown(raw), OUTDOOR.id).walkable(corner)).toBe(false);
   });
 
   test("rejects what is not a map", () => {
-    expect(() => parseTownMap([])).toThrow(/町の地図/);
+    expect(() => parseTown({ town: [] })).toThrow(/町の地図/);
   });
 
+  const { x: sx, y: sy } = TOWN.spawn.tile;
+  const [officeDoor] = OUTDOOR.doors;
   test.each<[string, (raw: Record<string, any>) => void]>([
-    ["an infinite map", (raw) => void (raw.infinite = true)],
-    ["a tile layer of the wrong size", (raw) => void raw.layers[0].data.pop()],
-    ["a tile layer in base64", (raw) => void (raw.layers[0].encoding = "base64")],
-    ["a tileset in another file", (raw) => void (raw.tilesets[0] = { firstgid: 1, source: "town.tsj" })],
-    ["no regions layer", (raw) => void (raw.layers[1].name = "areas")],
-    ["a region without a kind", (raw) => void (raw.layers[1].objects[0].properties = [])],
-    ["a region of an unknown kind", (raw) => void (raw.layers[1].objects[0].properties[0].value = "park")],
-    ["a region off the grid", (raw) => void (raw.layers[1].objects[0].x += 5)],
-    ["a region that is not a rectangle", (raw) => void (raw.layers[1].objects[0].ellipse = true)],
-    ["no spawn", (raw) => void (raw.layers[2].objects = [])],
-    ["a spawn on a wall", (raw) => void Object.assign(raw.layers[2].objects[0], { x: 16, y: 16 })],
-    ["no structures layer", (raw) => void (raw.layers[3].name = "things")],
-    ["no monitor", (raw) => void (raw.layers[3].objects = raw.layers[3].objects.filter((o: { name: string }) => o.name !== "monitor"))],
-    ["two clock towers", (raw) => void raw.layers[3].objects.push({ ...raw.layers[3].objects[0], id: 99 })],
-    ["an unknown structure", (raw) => void (raw.layers[3].objects[0].name = "fountain")],
-    ["a structure off the grid", (raw) => void (raw.layers[3].objects[0].x += 5)],
-    ["a structure over the spawn", (raw) => void Object.assign(raw.layers[3].objects[0], { x: TOWN_MAP.spawn.x * 32, y: TOWN_MAP.spawn.y * 32 })],
+    ["an infinite map", ({ town }) => void (town.infinite = true)],
+    ["a tile layer of the wrong size", ({ town }) => void town.layers[0].data.pop()],
+    ["a tile layer in base64", ({ town }) => void (town.layers[0].encoding = "base64")],
+    ["a tileset in another file", ({ town }) => void (town.tilesets[0] = { firstgid: 1, source: "town.tsj" })],
+    ["no regions layer", ({ town }) => void (layerOf(town, "regions").name = "areas")],
+    ["a region without a BGM", ({ town }) => void (layerOf(town, "regions").objects[0].properties = [])],
+    ["a region off the grid", ({ town }) => void (layerOf(town, "regions").objects[0].x += 5)],
+    ["a region that is not a rectangle", ({ town }) => void (layerOf(town, "regions").objects[0].ellipse = true)],
+    ["regions that overlap", ({ town }) => void (layerOf(town, "regions").objects[1].y -= 32)],
+    ["a walkable tile outside every region", ({ town }) => void layerOf(town, "regions").objects.pop()],
+    ["no spawn", ({ town }) => void (layerOf(town, "points").objects = layerOf(town, "points").objects.filter((o: any) => o.name !== "spawn"))],
+    ["a spawn on a wall", ({ town }) => void Object.assign(objectOf(town, "points", "spawn"), { x: 16, y: 16 })],
+    ["a spawn on a door", ({ town }) => void Object.assign(objectOf(town, "points", "spawn"), { x: (officeDoor?.tile.x ?? 0) * 32 + 16, y: (officeDoor?.tile.y ?? 0) * 32 + 16 })],
+    ["a second spawn inside a building", (raw) => void raw["harbor-office"].layers.push({ ...layerOf(raw.town, "points"), objects: [{ ...objectOf(raw.town, "points", "spawn"), x: 48, y: 48 }] })],
+    ["no layout version", ({ town }) => void delete town.properties],
+    ["a berth on land", ({ town }) => void Object.assign(objectOf(town, "points", "berth"), { x: sx * 32, y: sy * 32 })],
+    ["no structures layer", ({ town }) => void (layerOf(town, "structures").name = "things")],
+    ["no monitor", ({ town }) => void (layerOf(town, "structures").objects = layerOf(town, "structures").objects.filter((o: any) => o.name !== "monitor"))],
+    ["two bell towers", ({ town }) => void layerOf(town, "structures").objects.push({ ...objectOf(town, "structures", "tower"), id: 99 })],
+    ["an unknown structure", ({ town }) => void (objectOf(town, "structures", "tower").name = "fountain")],
+    ["a structure off the grid", ({ town }) => void (objectOf(town, "structures", "tower").x += 5)],
+    ["a structure over the spawn", ({ town }) => void Object.assign(objectOf(town, "structures", "tower"), { x: sx * 32, y: sy * 32 })],
+    ["a door to a map that does not exist", ({ town }) => void (layerOf(town, "doors").objects[0].properties[0].value = "tavern")],
+    ["a door that leads onto a wall", (raw) => void (layerOf(raw.town, "doors").objects[0].properties[2].value = 0)],
+    ["a door that leads onto another door", (raw) => void (layerOf(raw.town, "doors").objects[0].properties[2].value = OFFICE.height - 1)],
+    ["a door bigger than a tile", ({ town }) => void (layerOf(town, "doors").objects[0].width = 64)],
+    ["a door on a wall", ({ town }) => void (layerOf(town, "doors").objects[0].y -= 32)],
+    ["a built lot without a door", ({ town }) => void (layerOf(town, "doors").objects = [])],
+    ["a door on a lot that is not built yet", ({ town }) => void (objectOf(town, "lots", "港の案内所").properties[0].value = false)],
+    ["a lot that does not say whether it is built", ({ town }) => void (objectOf(town, "lots", "酒場").properties = [])],
   ])("rejects %s", (_, spoil) => {
     const raw = rawTown();
     spoil(raw);
-    expect(() => parseTownMap(raw)).toThrow(/町の地図/);
+    expect(() => parseTown(raw)).toThrow(/町の地図/);
   });
 });
 
 describe("regionAt", () => {
   const map: TownMap = {
+    id: "test" as MapId,
     width: 10,
     height: 10,
-    spawn: { x: 0, y: 0 },
     walkable: () => true,
-    structures: { tower: { x: 8, y: 8, width: 1, height: 1 }, monitor: { x: 9, y: 8, width: 1, height: 1 } },
+    doors: [],
+    lots: [],
     regions: [
-      { name: "広場", kind: "plaza", x: 2, y: 2, width: 3, height: 2 },
-      { name: "部屋", kind: "room", x: 5, y: 2, width: 2, height: 2 },
+      { name: "広場", bgm: "plaza", x: 2, y: 2, width: 3, height: 2 },
+      { name: "部屋", bgm: "room", x: 5, y: 2, width: 2, height: 2 },
     ],
   };
 
   test("is the region whose rectangle holds the tile, edges included", () => {
-    expect(regionAt(map, { x: 2, y: 2 })?.name).toBe("広場");
-    expect(regionAt(map, { x: 4, y: 3 })?.name).toBe("広場");
-    expect(regionAt(map, { x: 5, y: 2 })?.name).toBe("部屋");
-    expect(regionAt(map, { x: 6, y: 3 })?.name).toBe("部屋");
+    expect(regionAt(map, { x: 2, y: 2 }).name).toBe("広場");
+    expect(regionAt(map, { x: 4, y: 3 }).name).toBe("広場");
+    expect(regionAt(map, { x: 5, y: 2 }).name).toBe("部屋");
+    expect(regionAt(map, { x: 6, y: 3 }).bgm).toBe("room");
   });
 
-  test("is null outside every region", () => {
-    expect(regionAt(map, { x: 1, y: 2 })).toBeNull();
-    expect(regionAt(map, { x: 2, y: 4 })).toBeNull();
-    expect(regionAt(map, { x: 7, y: 2 })).toBeNull();
-  });
-
-  test("finds the rooms of the real town", () => {
-    for (const room of TOWN_MAP.regions.filter((region) => region.kind === "room")) {
-      const inside = { x: room.x + 1, y: room.y + 1 };
-      expect(regionAt(TOWN_MAP, inside)).toEqual(room);
-    }
+  // 地図を読むときに、歩けるマスはどれも区画に入ることを確かめてあるので、区画のないマスに人が立つことはない。
+  test("throws for a tile outside every region", () => {
+    expect(() => regionAt(map, { x: 7, y: 2 })).toThrow(/区画/);
   });
 });

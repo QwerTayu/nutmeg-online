@@ -1,17 +1,15 @@
 import { randomInt } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Path, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { positionAt, tileAhead } from "../shared/src/motion.ts";
-import { parseTownMap } from "../shared/src/town-map.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { Peer, check, sleep, within } from "./peer.ts";
+import { OUTDOOR } from "./town.ts";
 
 // 段階 2 の終わりの条件「3 台で歩き回っても、どの画面でも同じところに止まる。アプリを切り替えて戻っても、ずれない」を確かめる。
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
-const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 // くじの種。落ちたときに出る種を WALK_SEED に入れると、同じ行き先と待ち時間を選び直す（届く時刻のずれまでは同じにならない）。
 const SEED = Number(process.env.WALK_SEED ?? randomInt(2 ** 31));
 const MOVES = 6;
@@ -53,8 +51,8 @@ function find(members: readonly Presence[], memberId: string): Presence | undefi
 // from から MIN_STEPS〜MAX_STEPS 歩で行ける、くじで選んだマスまでの道。画面と同じ道探し（client/src/path.ts）で作る。
 function randomWalk(random: () => number, from: Tile): Path {
   for (;;) {
-    const to = { x: Math.floor(random() * TOWN.width), y: Math.floor(random() * TOWN.height) };
-    const path = findPath(TOWN, from, to);
+    const to = { x: Math.floor(random() * OUTDOOR.width), y: Math.floor(random() * OUTDOOR.height) };
+    const path = findPath(OUTDOOR, from, to);
     if (path !== null && path.length - 1 >= MIN_STEPS && path.length - 1 <= MAX_STEPS) return path;
   }
 }

@@ -76,11 +76,6 @@
      "name": "丘",
      "properties": [
       {
-       "name": "kind",
-       "type": "string",
-       "value": "street"
-      },
-      {
        "name": "bgm",
        "type": "string",
        "value": "hill"
@@ -98,11 +93,6 @@
      "id": 2,
      "name": "広場",
      "properties": [
-      {
-       "name": "kind",
-       "type": "string",
-       "value": "plaza"
-      },
       {
        "name": "bgm",
        "type": "string",
@@ -122,11 +112,6 @@
      "name": "工房通り",
      "properties": [
       {
-       "name": "kind",
-       "type": "string",
-       "value": "street"
-      },
-      {
        "name": "bgm",
        "type": "string",
        "value": "workshops"
@@ -144,11 +129,6 @@
      "id": 4,
      "name": "船着場",
      "properties": [
-      {
-       "name": "kind",
-       "type": "string",
-       "value": "street"
-      },
       {
        "name": "bgm",
        "type": "string",
@@ -168,11 +148,6 @@
      "name": "市場通り",
      "properties": [
       {
-       "name": "kind",
-       "type": "string",
-       "value": "street"
-      },
-      {
        "name": "bgm",
        "type": "string",
        "value": "market"
@@ -191,11 +166,6 @@
      "name": "市場通り",
      "properties": [
       {
-       "name": "kind",
-       "type": "string",
-       "value": "street"
-      },
-      {
        "name": "bgm",
        "type": "string",
        "value": "market"
@@ -213,11 +183,6 @@
      "id": 7,
      "name": "岬",
      "properties": [
-      {
-       "name": "kind",
-       "type": "string",
-       "value": "street"
-      },
       {
        "name": "bgm",
        "type": "string",

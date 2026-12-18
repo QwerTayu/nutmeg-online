@@ -1,6 +1,5 @@
-import { type MemberId, type Point, type Presence, TOWN_MAP, type Tile, type TileRect, positionAt, tileAhead } from "@nutmeg/shared";
+import { type MemberId, OUTDOOR, type Point, type Presence, TOWN, TOWN_JSON, type Tile, type TileRect, positionAt, tileAhead } from "@nutmeg/shared";
 import Phaser from "phaser";
-import townJson from "../../assets/maps/town.json";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
@@ -42,7 +41,7 @@ export class TownScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image("tiles", tilesUrl);
-    this.load.tilemapTiledJSON("town", townJson);
+    this.load.tilemapTiledJSON("town", TOWN_JSON.town);
   }
 
   create(): void {
@@ -53,7 +52,7 @@ export class TownScene extends Phaser.Scene {
     if (tileset === null) throw new Error("町の地図に、タイルセット placeholder がない");
     tilemap.createLayer("ground", tileset);
 
-    for (const region of TOWN_MAP.regions) {
+    for (const region of OUTDOOR.regions) {
       this.add
         .text((region.x + region.width / 2) * TILE_PX, (region.y + region.height / 2) * TILE_PX, region.name, {
           fontFamily: "sans-serif",
@@ -66,8 +65,8 @@ export class TownScene extends Phaser.Scene {
     }
 
     // 時計塔とモニターは、地図の structures の四角に描く。四角の中のマスは歩けない。
-    this.tower = new ClockTower(this, boxOf(TOWN_MAP.structures.tower));
-    this.monitor = new NewsMonitor(this, boxOf(TOWN_MAP.structures.monitor));
+    this.tower = new ClockTower(this, boxOf(TOWN.structures.tower));
+    this.monitor = new NewsMonitor(this, boxOf(TOWN.structures.monitor));
 
     this.frame();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.frame());
@@ -160,7 +159,7 @@ export class TownScene extends Phaser.Scene {
   private frame(): void {
     const { followOffsetY, bounds } = framing(
       this.coveredByBars(),
-      { width: TOWN_MAP.width * TILE_PX, height: TOWN_MAP.height * TILE_PX },
+      { width: OUTDOOR.width * TILE_PX, height: OUTDOOR.height * TILE_PX },
       TILE_CSS_PX / TILE_PX,
     );
     this.followOffsetY = followOffsetY;
@@ -200,7 +199,7 @@ export class TownScene extends Phaser.Scene {
     const me = this.town.you === null ? undefined : this.town.members.get(this.town.you);
     if (me === undefined) return;
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = findPath(TOWN_MAP, tileAhead(me.motion, this.town.serverNow()), target);
+    const path = findPath(OUTDOOR, tileAhead(me.motion, this.town.serverNow()), target);
     if (path !== null) this.town.send({ t: "move", path });
   }
 

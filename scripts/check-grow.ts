@@ -1,12 +1,11 @@
-import { readFileSync } from "node:fs";
 import type { Facility, ServerMessage, Tile, TileRect } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
-import { parseTownMap } from "../shared/src/town-map.ts";
 import { type AvatarOnScreen, Page, TIMEOUT_MS, type View, tappable, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { type LocalMember as Member, addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
 import { type Actor, type FakeKind, fakeEvent, postWebhook } from "./webhook.ts";
+import { OUTDOOR, TOWN } from "./town.ts";
 
 // 段階 4 の終わりの条件（希望した人が PR をマージすると、町にいる人の画面で設備の段が上がり、速報が出る。
 // 希望していない人の活動は数えない）を、署名した偽の webhook で確かめる。サーバーの受け持ちは仮のメンバーの WebSocket で、
@@ -29,7 +28,6 @@ const TOAST_MIN_MS = 3000;
 const TOAST_MAX_MS = 6000;
 // 時計塔とモニターがどちらも映る、広場のマス。出発点のまわりのどこからでも、画面に映っていてタップできる。
 const PLAZA_VIEWPOINT: Tile = { x: 19, y: 13 };
-const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 type Setting = { readonly optedInAt: number | null; readonly org: string };
 
@@ -267,8 +265,8 @@ async function neighbours(page: Page, m: Member, town: string, view: View): Prom
   const bFrom = (await b.next("snapshot")).members.find((presence) => presence.memberId === bId)?.motion.path[0];
   const beside = [1, -1]
     .map((dx) => ({ x: PLAZA_VIEWPOINT.x + dx, y: PLAZA_VIEWPOINT.y }))
-    .find((tile) => TOWN.walkable(tile) && tappable(view, tile));
-  const path = bFrom && beside && findPath(TOWN, bFrom, beside);
+    .find((tile) => OUTDOOR.walkable(tile) && tappable(view, tile));
+  const path = bFrom && beside && findPath(OUTDOOR, bFrom, beside);
   check(path != null, "自分の丸のとなりに、B が歩いて立てるマスが映っている", { bFrom, beside });
   if (path.length > 1) {
     b.send({ t: "move", path });

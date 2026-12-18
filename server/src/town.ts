@@ -12,7 +12,8 @@ import {
   type Presence,
   STALE_SWEEP_MS,
   type ServerMessage,
-  TOWN_MAP,
+  OUTDOOR,
+  TOWN,
   type TalkLog,
   type Tile,
   admitTalk,
@@ -82,7 +83,7 @@ export class Town extends DurableObject<Env> {
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
 
     // 保存したマスが今の地図で歩けなければ、出発点の近くに立たせ、そのマスで書き直す。
-    const tile = arrivalTile(TOWN_MAP, this.storedTile(memberId));
+    const tile = arrivalTile(OUTDOOR, TOWN.spawn.tile, this.storedTile(memberId));
     this.storeTile(memberId, tile);
     const presence: Presence = { memberId, name, motion: standingAt(tile, now) };
     const pair = new WebSocketPair();
@@ -114,7 +115,7 @@ export class Town extends DurableObject<Env> {
     const now = Date.now();
     switch (message.t) {
       case "move": {
-        const rerouted = rerouteMove({ current: me.presence.motion, path: message.path, now, map: TOWN_MAP });
+        const rerouted = rerouteMove({ current: me.presence.motion, path: message.path, now, map: OUTDOOR });
         if (!rerouted.ok) return;
         ws.serializeAttachment({ ...me, presence: { ...me.presence, motion: rerouted.motion } } satisfies Attachment);
         const { path } = rerouted.motion;

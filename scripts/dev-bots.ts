@@ -1,17 +1,15 @@
-import { readFileSync } from "node:fs";
 import type { Motion, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead } from "../shared/src/motion.ts";
 import { STAMP_IDS } from "../shared/src/talk.ts";
-import { parseTownMap } from "../shared/src/town-map.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { Peer, sleep } from "./peer.ts";
+import { OUTDOOR } from "./town.ts";
 
 // 手元で、仮のメンバーを町に歩き回らせ、ときどき話させる。端末が 1 台でも、ほかの人が歩く様子と、吹き出しやスタンプを画面で見られる。
 // 止めるまで続ける（Ctrl+C）。BOTS で人数、BASE_URL でつなぐ先を変えられる。
 const BASE_URL = process.env.BASE_URL ?? "ws://localhost:8787";
 const BOTS = Number(process.env.BOTS ?? 2);
-const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 // ボットが話す短い文。
 const LINES = [
   "こんにちは",
@@ -36,8 +34,8 @@ function endOf(motion: Motion): number {
 
 function randomPath(from: Tile) {
   for (;;) {
-    const to = { x: Math.floor(Math.random() * TOWN.width), y: Math.floor(Math.random() * TOWN.height) };
-    const path = findPath(TOWN, from, to);
+    const to = { x: Math.floor(Math.random() * OUTDOOR.width), y: Math.floor(Math.random() * OUTDOOR.height) };
+    const path = findPath(OUTDOOR, from, to);
     if (path !== null && path.length >= 4 && path.length <= 30) return path;
   }
 }

@@ -35,7 +35,7 @@ const KINDS = {
 type Kind = keyof typeof KINDS;
 const KIND_NAMES = Object.keys(KINDS) as Kind[];
 
-type Region = { readonly name: string; readonly bgm: string; readonly kind: "plaza" | "room" | "street"; readonly rects: readonly Rect[] };
+type Region = { readonly name: string; readonly bgm: string; readonly rects: readonly Rect[] };
 // 扉。tile まで歩いて止まると、map の to のマスに出る。to は向こうの扉の前のマスで、扉そのものにはしない（すぐ戻らないように）。
 type Door = { readonly name: string; readonly tile: Tile; readonly map: string; readonly to: Tile };
 // 建物の区画。建っていれば屋根と正面の壁と扉を描き、まだなら建設予定地の空き地にする。
@@ -154,20 +154,19 @@ const GROVES: readonly Rect[] = [
 ];
 
 const TOWN_REGIONS: readonly Region[] = [
-  { name: "丘", bgm: "hill", kind: "street", rects: [{ x: 0, y: 0, width: TOWN_W, height: 14 }] },
-  { name: "広場", bgm: "plaza", kind: "plaza", rects: [{ x: 0, y: 14, width: 42, height: 15 }] },
-  { name: "工房通り", bgm: "workshops", kind: "street", rects: [{ x: 42, y: 14, width: 8, height: 27 }] },
-  { name: "船着場", bgm: "pier", kind: "street", rects: [{ x: 0, y: 29, width: 21, height: 21 }] },
+  { name: "丘", bgm: "hill", rects: [{ x: 0, y: 0, width: TOWN_W, height: 14 }] },
+  { name: "広場", bgm: "plaza", rects: [{ x: 0, y: 14, width: 42, height: 15 }] },
+  { name: "工房通り", bgm: "workshops", rects: [{ x: 42, y: 14, width: 8, height: 27 }] },
+  { name: "船着場", bgm: "pier", rects: [{ x: 0, y: 29, width: 21, height: 21 }] },
   {
     name: "市場通り",
     bgm: "market",
-    kind: "street",
     rects: [
       { x: 21, y: 29, width: 21, height: 12 },
       { x: 21, y: 41, width: 17, height: 9 },
     ],
   },
-  { name: "岬", bgm: "cape", kind: "street", rects: [{ x: 38, y: 41, width: 12, height: 9 }] },
+  { name: "岬", bgm: "cape", rects: [{ x: 38, y: 41, width: 12, height: 9 }] },
 ];
 
 // ---- 港の案内所の中（7×11）。外の壁で囲み、上の方にカウンター、下の壁の真ん中に外へ出る扉。----
@@ -340,13 +339,8 @@ function rectObject(id: number, name: string, rect: Rect, properties: readonly T
 
 function mapJson(spec: MapSpec): string {
   let nextId = 1;
-  const regions = spec.regions.flatMap(({ name, bgm, kind, rects }) =>
-    rects.map((rect) =>
-      rectObject(nextId++, name, rect, [
-        { name: "kind", type: "string", value: kind },
-        { name: "bgm", type: "string", value: bgm },
-      ]),
-    ),
+  const regions = spec.regions.flatMap(({ name, bgm, rects }) =>
+    rects.map((rect) => rectObject(nextId++, name, rect, [{ name: "bgm", type: "string", value: bgm }])),
   );
   const doors = spec.doors.map(({ name, tile, map, to }) =>
     rectObject(nextId++, name, { ...tile, width: 1, height: 1 }, [
@@ -447,7 +441,7 @@ const MAPS: readonly MapSpec[] = [
     width: OFFICE_W,
     height: OFFICE_H,
     ground: paintOffice().cells,
-    regions: [{ name: "港の案内所", bgm: "harbor-office", kind: "room", rects: [{ x: 0, y: 0, width: OFFICE_W, height: OFFICE_H }] }],
+    regions: [{ name: "港の案内所", bgm: "harbor-office", rects: [{ x: 0, y: 0, width: OFFICE_W, height: OFFICE_H }] }],
     doors: [{ name: "外へ", tile: OFFICE_EXIT, map: "town", to: { x: OFFICE_DOOR.x, y: OFFICE_DOOR.y + 1 } }],
     lots: [],
   },

@@ -1,4 +1,4 @@
-import { TOWN_MAP } from "@nutmeg/shared";
+import { OUTDOOR } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
@@ -55,7 +55,7 @@ const enter = (): void => {
   });
   // 町にいる人の一覧は、町を描くたびに作り直す。歩いている人の区画は、メッセージが来なくても時刻とともに変わる。
   online.show([]);
-  game.events.on(Phaser.Core.Events.POST_STEP, () => online.show(onlineRows(town.members.values(), town.you, town.serverNow(), TOWN_MAP)));
+  game.events.on(Phaser.Core.Events.POST_STEP, () => online.show(onlineRows(town.members.values(), town.you, town.serverNow(), OUTDOOR)));
   const fit = (): void => fitCanvas(game, parent);
   fit();
   window.addEventListener("resize", fit);

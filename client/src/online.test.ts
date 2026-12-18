@@ -1,17 +1,18 @@
-import { type MemberId, type Presence, type Tile, type TownMap, standingAt } from "@nutmeg/shared";
+import { type MapId, type MemberId, type Presence, type Tile, type TownMap, standingAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
-import { OUTSIDE_AREA, namesThatFit, onlineRows } from "./online";
+import { namesThatFit, onlineRows } from "./online";
 
-// 10×10 の町。左上に広場（0,0 から 4×4）、右下に部屋 A（6,6 から 4×4）。ほかのマスはどの区画でもない。
+// 10×10 の町。左の 5 列が広場、右の 5 列が通り。
 const MAP: TownMap = {
+  id: "test" as MapId,
   width: 10,
   height: 10,
   regions: [
-    { name: "広場", kind: "plaza", x: 0, y: 0, width: 4, height: 4 },
-    { name: "部屋A", kind: "room", x: 6, y: 6, width: 4, height: 4 },
+    { name: "広場", bgm: "plaza", x: 0, y: 0, width: 5, height: 10 },
+    { name: "通り", bgm: "street", x: 5, y: 0, width: 5, height: 10 },
   ],
-  structures: { tower: { x: 0, y: 0, width: 1, height: 1 }, monitor: { x: 1, y: 0, width: 1, height: 1 } },
-  spawn: { x: 2, y: 2 },
+  doors: [],
+  lots: [],
   walkable: () => true,
 };
 const NOW = 1_000_000;
@@ -34,23 +35,22 @@ describe("onlineRows", () => {
     ]);
   });
 
-  test("names the area each person is standing in, and a common name for tiles outside every area", () => {
-    const rows = onlineRows([standing("1", "A", { x: 1, y: 1 }), standing("2", "B", { x: 7, y: 8 }), standing("3", "C", { x: 5, y: 5 })], null, NOW, MAP);
+  test("names the area each person is standing in", () => {
+    const rows = onlineRows([standing("1", "A", { x: 1, y: 1 }), standing("2", "B", { x: 7, y: 8 })], null, NOW, MAP);
     expect(rows.map((row) => [row.name, row.area])).toEqual([
       ["A", "広場"],
-      ["B", "部屋A"],
-      ["C", OUTSIDE_AREA],
+      ["B", "通り"],
     ]);
   });
 
   test("moves a walking person into the next area once their avatar is drawn there", () => {
-    // 広場の端（3,3）から部屋 A の角（6,6）の手前まで、1 秒に 4 マスで歩く。
-    const path = [{ x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }, { x: 6, y: 4 }, { x: 6, y: 5 }, { x: 6, y: 6 }] as const;
+    // 広場の 3,3 から、通りの 6,3 まで、1 秒に 4 マスで歩く。4,3 と 5,3 の真ん中を過ぎると、丸は通りのマスに描かれる。
+    const path = [{ x: 3, y: 3 }, { x: 4, y: 3 }, { x: 5, y: 3 }, { x: 6, y: 3 }] as const;
     const walker: Presence = { memberId: id("1"), name: "A", motion: { path, startedAt: NOW, speed: 4 } };
     const areaAt = (ms: number) => onlineRows([walker], null, NOW + ms, MAP)[0]?.area;
     expect(areaAt(0)).toBe("広場");
-    expect(areaAt(750)).toBe(OUTSIDE_AREA);
-    expect(areaAt(1500)).toBe("部屋A");
+    expect(areaAt(370)).toBe("広場");
+    expect(areaAt(380)).toBe("通り");
   });
 
   test("gives the same person the same colour wherever they stand", () => {

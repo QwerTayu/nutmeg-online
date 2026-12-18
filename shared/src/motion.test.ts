@@ -11,17 +11,17 @@ import {
   standingAt,
   tileAhead,
 } from "./motion";
-import type { TownMap } from "./town-map";
+import type { MapId, TownMap } from "./town-map";
 
 // 文字で書いた地図。# は歩けないマス。
 function mapOf(rows: readonly string[]): TownMap {
   return {
+    id: "test" as MapId,
     width: rows[0]?.length ?? 0,
     height: rows.length,
     regions: [],
-    // 道の確かめでは使わない。歩けないマスは # で書く。
-    structures: { tower: { x: 0, y: 0, width: 0, height: 0 }, monitor: { x: 0, y: 0, width: 0, height: 0 } },
-    spawn: { x: 0, y: 0 },
+    doors: [],
+    lots: [],
     walkable: ({ x, y }) => rows[y]?.[x] === ".",
   };
 }

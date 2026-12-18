@@ -1,12 +1,12 @@
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
+import { regionAt, tilesIn } from "../shared/src/town-map.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
-import { parseTownMap } from "../shared/src/town-map.ts";
 import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, tappable, withChrome } from "./browser.ts";
 import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
+import { OUTDOOR } from "./town.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 // 吹き出しとスタンプが出ている町を PNG にして書く場所。入れたときだけ書く。
@@ -20,7 +20,6 @@ const RETRY_WATCH_MS = 5000;
 const OFFLINE_MS = 4500;
 // 縦持ちのスマホで、指でタップしやすいマスの大きさ。
 const MIN_TILE_CSS_PX = 40;
-const TOWN = parseTownMap(JSON.parse(readFileSync(new URL("../assets/maps/town.json", import.meta.url), "utf8")));
 
 // condition が TIMEOUT_MS 以内に成り立ったか。
 async function until(condition: () => boolean): Promise<boolean> {
@@ -53,17 +52,12 @@ function line(from: Tile, to: Tile): Tile[] {
   }));
 }
 
-// 画面に映っている部屋のマスのうち、まっすぐ行く 2 つの道（横に行ってから縦、縦に行ってから横）が、
-// どちらも壁にぶつかるもの。いちばん遠いマスを返す。
-function farRoomTile(from: Tile, view: View): Tile | undefined {
-  const onScreen = (tile: Tile) => tappable(view, tile);
-  const blocked = (corner: Tile, to: Tile) => [...line(from, corner), ...line(corner, to)].some((tile) => !TOWN.walkable(tile));
-  const candidates = TOWN.regions
-    .filter((region) => region.kind === "room")
-    .flatMap((room) =>
-      Array.from({ length: room.width * room.height }, (_, i) => ({ x: room.x + (i % room.width), y: room.y + Math.floor(i / room.width) })),
-    )
-    .filter((to) => TOWN.walkable(to) && onScreen(to))
+// 画面に映っている歩けるマスのうち、まっすぐ行く 2 つの道（横に行ってから縦、縦に行ってから横）が、
+// どちらも歩けないマスにぶつかるもの。いちばん遠いマスを返す。
+function tileAroundWalls(from: Tile, view: View): Tile | undefined {
+  const blocked = (corner: Tile, to: Tile) => [...line(from, corner), ...line(corner, to)].some((tile) => !OUTDOOR.walkable(tile));
+  const candidates = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height })
+    .filter((to) => OUTDOOR.walkable(to) && tappable(view, to))
     .filter((to) => blocked({ x: to.x, y: from.y }, to) && blocked({ x: from.x, y: to.y }, to));
   return candidates.sort((a, b) => manhattan(from, b) - manhattan(from, a))[0];
 }
@@ -132,7 +126,7 @@ async function run(port: number): Promise<void> {
     { x: from.x - 3, y: from.y },
     { x: from.x, y: from.y + 3 },
     { x: from.x, y: from.y - 3 },
-  ].find(TOWN.walkable);
+  ].find(OUTDOOR.walkable);
   check(target !== undefined, "入ったマスから 3 マス先に、歩けるマスがある", from);
   const firstView = await page.view(from);
   check(firstView !== undefined, "町の画面が、カメラを自分の丸に合わせて映す");
@@ -197,8 +191,8 @@ async function run(port: number): Promise<void> {
   check(view !== undefined, "読み直したあとも、カメラが自分の丸に合う");
   await talk(page, first.you, target, view);
   await rename(page, first.you);
-  const far = farRoomTile(target, view);
-  check(far !== undefined, "画面に、まっすぐ行くと壁にぶつかる部屋のマスが映っている", { target });
+  const far = tileAroundWalls(target, view);
+  check(far !== undefined, "画面に、まっすぐ行くと歩けないマスにぶつかるマスが映っている", { target });
   const around = await page.walkTo(far, first.you, view);
   const path = around?.motion.path;
   check(
@@ -206,9 +200,9 @@ async function run(port: number): Promise<void> {
       path !== undefined &&
       isDeepStrictEqual(path[0], target) &&
       isDeepStrictEqual(path.at(-1), far) &&
-      path.every(TOWN.walkable) &&
+      path.every(OUTDOOR.walkable) &&
       path.slice(1).every((tile, i) => manhattan(tile, path[i] ?? tile) === 1),
-    "遠くの部屋のマスをタップすると、壁を通らずに回り込んでそこまで歩く",
+    "遠くのそのマスをタップすると、歩けないマスを通らずに回り込んでそこまで歩く",
     { from: target, far, straight: manhattan(target, far), steps: path && path.length - 1, path },
   );
   await sleep(walkDuration(around.motion) + 200);
@@ -407,9 +401,9 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   // 自分の丸から 2〜3 マス横（画面の端の近く）の、画面に映るマス。互いの吹き出しが重ならないように、なるべく 2 段上か下にする。
   const spot = [-3, 3, -2, 2]
     .flatMap((dx) => [-2, 2, -1, 1, 0].map((dy) => ({ x: standing.x + dx, y: standing.y + dy })))
-    .find((tile) => TOWN.walkable(tile) && tappable(view, tile) && findPath(TOWN, bFrom, tile) !== null);
+    .find((tile) => OUTDOOR.walkable(tile) && tappable(view, tile) && findPath(OUTDOOR, bFrom, tile) !== null);
   check(spot !== undefined, "自分の丸の近くに、B が立てるマスが映っている", { standing });
-  const path = findPath(TOWN, bFrom, spot);
+  const path = findPath(OUTDOOR, bFrom, spot);
   if (path !== null && path.length > 1) {
     b.send({ t: "move", path });
     const moved = await b.next("moved", (message) => message.memberId === bId);
@@ -548,7 +542,7 @@ async function onlineList(page: Page, me: string, bId: string, spot: Tile): Prom
     shown,
   );
   await page.click("#online");
-  const area = TOWN.regions.find((r) => spot.x >= r.x && spot.y >= r.y && spot.x < r.x + r.width && spot.y < r.y + r.height)?.name ?? "町なか";
+  const area = regionAt(OUTDOOR, spot).name;
   const opened = await read();
   const bRow = opened.rows.find((row) => row.id === bId);
   check(

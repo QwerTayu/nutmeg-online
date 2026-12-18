@@ -9,15 +9,12 @@ export type OnlineRow = {
   readonly area: string;
 };
 
-// どの区画（広場・部屋・通り）にも入っていないマスにいる人の、区画の名前。
-export const OUTSIDE_AREA = "町なか";
-
 // 町にいる人を、自分を先に、あとは名前の順に並べる。区画は、今の時刻に丸が描かれているマスで決める。
 // 歩いている人は時刻とともに区画が変わるので、描くたびに呼び直す。
 export function onlineRows(members: Iterable<Presence>, you: MemberId | null, now: number, map: TownMap): OnlineRow[] {
   const rows = [...members].map(({ memberId, name, motion }): OnlineRow => {
     const { x, y } = positionAt(motion, now);
-    const area = regionAt(map, { x: Math.round(x), y: Math.round(y) })?.name ?? OUTSIDE_AREA;
+    const area = regionAt(map, { x: Math.round(x), y: Math.round(y) }).name;
     return { memberId, name, hue: avatarHue(memberId), you: memberId === you, area };
   });
   return rows.sort(
