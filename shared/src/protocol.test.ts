@@ -21,6 +21,13 @@ describe("githubMemberId", () => {
 });
 
 describe("parseClientMessage", () => {
+  test("時計合わせには送った時刻が要る", () => {
+    const request = { t: "clock", sentAt: 123 };
+    expect(parseClientMessage(JSON.stringify(request))).toEqual(request);
+    expect(parseClientMessage('{"t":"clock"}')).toBeNull();
+    expect(parseClientMessage('{"t":"clock","sentAt":"123"}')).toBeNull();
+  });
+
   test("reads a move with its map and path", () => {
     const raw = JSON.stringify({
       t: "move",
