@@ -49,18 +49,18 @@ function edgeTiles({ x, y, width, height }: Region): Tile[] {
 const rawTown = (): Record<string, any> => JSON.parse(JSON.stringify(townJson));
 
 describe("the town map (assets/maps/town.json)", () => {
-  test("is 40 by 30 tiles", () => {
-    expect([TOWN_MAP.width, TOWN_MAP.height]).toEqual([40, 30]);
+  test("is 50 by 50 tiles", () => {
+    expect([TOWN_MAP.width, TOWN_MAP.height]).toEqual([50, 50]);
   });
 
-  test("has a plaza, two rooms and streets", () => {
+  test("has the harbour's areas", () => {
     const kinds = Object.fromEntries(TOWN_MAP.regions.map((region) => [region.name, region.kind]));
-    expect(kinds).toEqual({ 広場: "plaza", 部屋A: "room", 部屋B: "room", 通り: "street" });
+    expect(kinds).toEqual({ 丘: "street", 広場: "plaza", 工房通り: "street", 船着場: "street", 市場通り: "street", 岬: "street" });
   });
 
-  test("stands newcomers on a walkable tile in the plaza", () => {
+  test("stands newcomers on a walkable tile of the pier", () => {
     expect(TOWN_MAP.walkable(TOWN_MAP.spawn)).toBe(true);
-    expect(regionAt(TOWN_MAP, TOWN_MAP.spawn)?.kind).toBe("plaza");
+    expect(regionAt(TOWN_MAP, TOWN_MAP.spawn)?.name).toBe("船着場");
   });
 
   test("walls each room in, with a doorway", () => {
@@ -160,7 +160,7 @@ describe("parseTownMap", () => {
     ["two clock towers", (raw) => void raw.layers[3].objects.push({ ...raw.layers[3].objects[0], id: 99 })],
     ["an unknown structure", (raw) => void (raw.layers[3].objects[0].name = "fountain")],
     ["a structure off the grid", (raw) => void (raw.layers[3].objects[0].x += 5)],
-    ["a structure over the spawn", (raw) => void Object.assign(raw.layers[3].objects[0], { x: 19 * 32, y: 14 * 32 })],
+    ["a structure over the spawn", (raw) => void Object.assign(raw.layers[3].objects[0], { x: TOWN_MAP.spawn.x * 32, y: TOWN_MAP.spawn.y * 32 })],
   ])("rejects %s", (_, spoil) => {
     const raw = rawTown();
     spoil(raw);
