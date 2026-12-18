@@ -32,6 +32,7 @@ export class TownConnection {
   news: readonly NewsItem[] = [];
   you: MemberId | null = null;
   private clockOffset = 0;
+  private byShip = false;
   private socket: WebSocket | null = null;
   private status: ConnectionStatus = "connecting";
   private retryMs = FIRST_RETRY_MS;
@@ -68,6 +69,13 @@ export class TownConnection {
     // 確かめるスクリプト（scripts/check-rejoin.ts）が、pong が来なかったときと同じく接続を捨てさせる。開発中だけ置く。
     if (import.meta.env.DEV) Object.assign(window, { dropSocket: () => this.abandon() });
     this.connect();
+  }
+
+  // 船で着いた snapshot を受けたか。画面が、船が入ってくるところを見せ始めるときに 1 回だけ true を受け取る。
+  takeArrivalByShip(): boolean {
+    const byShip = this.byShip;
+    this.byShip = false;
+    return byShip;
   }
 
   serverNow(): number {
@@ -142,6 +150,7 @@ export class TownConnection {
       case "snapshot":
         this.clockOffset = message.serverNow - Date.now();
         this.you = message.you;
+        if (message.byShip) this.byShip = true;
         this.members.clear();
         this.said.clear();
         this.stamped.clear();

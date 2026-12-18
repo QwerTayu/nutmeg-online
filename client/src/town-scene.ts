@@ -24,6 +24,7 @@ import { type Covered, framing } from "./framing";
 import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
 import { findPath } from "./path";
+import { type Arrival, arrivalAt } from "./ship";
 import { BellTower, type Box, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
 import { type TalkColumn, stackTalk } from "./stack";
@@ -55,6 +56,10 @@ export class TownScene extends Phaser.Scene {
   private readonly origins = mapOrigins(TOWN);
   // 自分がいるマップ。カメラは、このマップの中だけを映す。
   private here: TownMap = OUTDOOR;
+  // 船で着くところを見せている間の、船の絵と、今の船と自分の丸。
+  private ship: Phaser.GameObjects.Container | undefined;
+  private shipStartedAt: number | null = null;
+  private arrival: Arrival | null = null;
   private tower: BellTower | undefined;
   private monitor: NewsMonitor | undefined;
   // モニターの文を指でなぞって送っている間の、その指と、前に動いたときの y（canvas の px）。
@@ -80,6 +85,7 @@ export class TownScene extends Phaser.Scene {
     // 鐘楼とモニターは、地図の structures の四角に描く。四角の中のマスは歩けない。
     this.tower = new BellTower(this, this.boxOf(OUTDOOR, TOWN.structures.tower));
     this.monitor = new NewsMonitor(this, this.boxOf(OUTDOOR, TOWN.structures.monitor));
+    this.ship = this.drawShip();
 
     this.frame();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.frame());
@@ -119,6 +125,7 @@ export class TownScene extends Phaser.Scene {
         avatarsOnScreen: () => this.avatarsOnScreen(),
         plazaOnScreen: () => this.plazaOnScreen(),
         whereAmI: () => this.whereAmI(),
+        arrivalOnScreen: () => this.arrivalOnScreen(),
       });
     }
   }
@@ -137,6 +144,7 @@ export class TownScene extends Phaser.Scene {
     const now = this.town.serverNow();
     const me = this.me(now);
     if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(TOWN, me.map));
+    this.sail(me, now);
     const origin = this.originOf(this.here.id);
     const view = this.cameras.main.worldView;
     // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
@@ -155,7 +163,7 @@ export class TownScene extends Phaser.Scene {
         avatar.stamp.prepare(undefined, 0, now);
         continue;
       }
-      const { x, y } = positionAt(placed.motion, now);
+      const { x, y } = (memberId === this.town.you ? this.arrival?.you : null) ?? positionAt(placed.motion, now);
       const centerX = origin.x + (x + 0.5) * TILE_PX;
       avatar.body.setPosition(centerX, origin.y + (y + 0.5) * TILE_PX);
       // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
@@ -186,6 +194,57 @@ export class TownScene extends Phaser.Scene {
   private me(now: number): Placed | undefined {
     const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
     return you && settle(TOWN, you, now);
+  }
+
+  // 船で着いたときは、船が海から入り江に入って泊まり、自分の丸が船着場に降りるまでを見せる。丸は船の上に描き、カメラも船を追う。
+  private sail(me: Placed | undefined, now: number): void {
+    if (this.town.takeArrivalByShip()) this.shipStartedAt = Date.now();
+    if (this.shipStartedAt === null || me === undefined || this.ship === undefined) return;
+    const arrival = arrivalAt(Date.now() - this.shipStartedAt, TOWN.berth, tileAhead(me.motion, now), OUTDOOR.height);
+    this.arrival = arrival.ship === null ? null : arrival;
+    if (this.arrival === null) this.shipStartedAt = null;
+    const origin = this.originOf(OUTDOOR.id);
+    this.ship.setVisible(arrival.ship !== null);
+    if (arrival.ship !== null) {
+      this.ship.setPosition(origin.x + (arrival.ship.at.x + 0.5) * TILE_PX, origin.y + (arrival.ship.at.y + 0.5) * TILE_PX).setAlpha(arrival.ship.alpha);
+    }
+  }
+
+  // 仮の船。上から見た帆船で、舳先を上（入り江の奥）に向ける。大きさは、船が泊まる四角に合わせる。
+  private drawShip(): Phaser.GameObjects.Container {
+    const half = (TOWN.berth.width * TILE_PX) / 2;
+    const length = TOWN.berth.height * TILE_PX;
+    const bow = -length / 2;
+    const stern = length / 2;
+    const hull = this.add
+      .graphics()
+      .fillStyle(0x5a3a22)
+      .fillPoints([
+        { x: 0, y: bow },
+        { x: half, y: bow + length * 0.3 },
+        { x: half, y: stern - 4 },
+        { x: half - 6, y: stern },
+        { x: -half + 6, y: stern },
+        { x: -half, y: stern - 4 },
+        { x: -half, y: bow + length * 0.3 },
+      ], true)
+      .fillStyle(0x9a6a40)
+      .fillPoints([
+        { x: 0, y: bow + 8 },
+        { x: half - 5, y: bow + length * 0.32 },
+        { x: half - 5, y: stern - 6 },
+        { x: -half + 5, y: stern - 6 },
+        { x: -half + 5, y: bow + length * 0.32 },
+      ], true);
+    const sails = this.add
+      .graphics()
+      .fillStyle(0xf4efe2)
+      .fillRoundedRect(-half - 8, bow + length * 0.18, half * 2 + 16, 10, 3)
+      .fillRoundedRect(-half - 2, bow + length * 0.76, half * 2 + 4, 9, 3)
+      .fillStyle(0x3a2418)
+      .fillCircle(0, bow + length * 0.18 + 5, 3)
+      .fillCircle(0, bow + length * 0.76 + 4.5, 3);
+    return this.add.container(0, 0, [hull, sails]).setDepth(0.8).setVisible(false);
   }
 
   // 扉をくぐって、ほかのマップに移った。カメラをそのマップに合わせ、暗いところから明るくする。
@@ -338,7 +397,7 @@ export class TownScene extends Phaser.Scene {
   private walkTo(tapped: Tile): void {
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (me === undefined) return;
+    if (me === undefined || (this.arrival !== null && !this.arrival.landed)) return;
     const map = mapOf(TOWN, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = findPath(map, tileAhead(me.motion, now), tapTarget(map, tapped));
@@ -419,6 +478,12 @@ export class TownScene extends Phaser.Scene {
           stamp: stampDrawn && { emoji: stampDrawn.emoji, ...this.worldOnScreen(stampDrawn) },
         };
       });
+  }
+
+  // 船で着くところを見せている間の、船のページの上の位置（CSS px）と、降り終えたか。見せていなければ null。
+  private arrivalOnScreen() {
+    if (this.arrival?.ship == null || this.ship === undefined) return null;
+    return { ship: this.worldOnScreen(this.ship), landed: this.arrival.landed };
   }
 
   // 自分がいるマップと、丸が描かれているマスの区画の名前と BGM の名前。
