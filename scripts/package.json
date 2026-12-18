@@ -6,6 +6,7 @@
     "check:sync": "node check-sync.ts",
     "check:bots": "node check-bots.ts",
     "check:webhook": "node check-webhook.ts",
+    "check:avatars": "node check-avatars.ts",
     "check:harbor": "node check-harbor.ts",
     "check:walk": "node check-walk.ts",
     "check:stale": "node check-stale.ts",

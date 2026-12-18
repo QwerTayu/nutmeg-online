@@ -10,6 +10,7 @@
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:bots": "pnpm --filter @nutmeg/scripts check:bots",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
+    "check:avatars": "pnpm --filter @nutmeg/scripts check:avatars",
     "check:harbor": "pnpm --filter @nutmeg/scripts check:harbor",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
     "check:stale": "pnpm --filter @nutmeg/scripts check:stale",
