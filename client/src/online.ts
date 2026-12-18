@@ -1,4 +1,4 @@
-import { type MemberId, type Presence, type TownMap, positionAt, regionAt } from "@nutmeg/shared";
+import { type MemberId, type Presence, type Town, mapOf, positionAt, regionAt, settle } from "@nutmeg/shared";
 
 // 上の段の「町にいる人」の一覧の 1 行。hue は丸の色の色相（0〜360）、area は今いる区画の名前。
 export type OnlineRow = {
@@ -9,12 +9,14 @@ export type OnlineRow = {
   readonly area: string;
 };
 
-// 町にいる人を、自分を先に、あとは名前の順に並べる。区画は、今の時刻に丸が描かれているマスで決める。
+// 町にいる人を、自分を先に、あとは名前の順に並べる。区画は、今の時刻に丸が描かれているマップとマスで決める。建物の中にいる人は、その建物の区画。
 // 歩いている人は時刻とともに区画が変わるので、描くたびに呼び直す。
-export function onlineRows(members: Iterable<Presence>, you: MemberId | null, now: number, map: TownMap): OnlineRow[] {
-  const rows = [...members].map(({ memberId, name, motion }): OnlineRow => {
+export function onlineRows(members: Iterable<Presence>, you: MemberId | null, now: number, town: Town): OnlineRow[] {
+  const rows = [...members].map((presence): OnlineRow => {
+    const { memberId, name } = presence;
+    const { map, motion } = settle(town, presence, now);
     const { x, y } = positionAt(motion, now);
-    const area = regionAt(map, { x: Math.round(x), y: Math.round(y) }).name;
+    const area = regionAt(mapOf(town, map), { x: Math.round(x), y: Math.round(y) }).name;
     return { memberId, name, hue: avatarHue(memberId), you: memberId === you, area };
   });
   return rows.sort(

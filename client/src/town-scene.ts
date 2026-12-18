@@ -1,14 +1,19 @@
 import {
+  type Lot,
+  type MapId,
   type MemberId,
   OUTDOOR,
+  type Placed,
   type Point,
   type Presence,
   TOWN,
   TOWN_JSON,
   type Tile,
   type TileRect,
+  type TownMap,
   mapOf,
   positionAt,
+  regionAt,
   settle,
   tileAhead,
 } from "@nutmeg/shared";
@@ -16,9 +21,10 @@ import Phaser from "phaser";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
+import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
 import { findPath } from "./path";
-import { type Box, BellTower, NewsMonitor } from "./plaza-view";
+import { BellTower, type Box, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
 import { type TalkColumn, stackTalk } from "./stack";
 import { type Extent, SpeechBubble, StampMark } from "./talk-view";
@@ -26,6 +32,11 @@ import { type Extent, SpeechBubble, StampMark } from "./talk-view";
 // 吹き出しとスタンプの間と、上に積んだ列どうしの間（町の px）。
 const STAMP_GAP = 1;
 const TALK_GAP = 2;
+// 扉をくぐって、ほかのマップに移ったときに、画面を暗いところから明るくする時間。
+const ENTER_FADE_MS = 300;
+const SITE_LINE = 0xf3e3c3;
+const POST = 0x6b4a2b;
+const SIGN = 0x8a5a2b;
 
 type Avatar = {
   readonly body: Phaser.GameObjects.Arc;
@@ -40,6 +51,10 @@ type Talking = { readonly avatar: Avatar; readonly x: number; readonly column: T
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
   private readonly avatars = new Map<MemberId, Avatar>();
+  // マップごとの、1 枚の絵の上の左上（町の px）。
+  private readonly origins = mapOrigins(TOWN);
+  // 自分がいるマップ。カメラは、このマップの中だけを映す。
+  private here: TownMap = OUTDOOR;
   private tower: BellTower | undefined;
   private monitor: NewsMonitor | undefined;
   // モニターの文を指でなぞって送っている間の、その指と、前に動いたときの y（canvas の px）。
@@ -54,32 +69,17 @@ export class TownScene extends Phaser.Scene {
 
   preload(): void {
     this.load.image("tiles", tilesUrl);
-    this.load.tilemapTiledJSON("town", TOWN_JSON.town);
+    for (const [id, json] of Object.entries(TOWN_JSON)) this.load.tilemapTiledJSON(id, json);
   }
 
   create(): void {
     // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
     this.textures.get("tiles").setFilter(Phaser.Textures.FilterMode.NEAREST);
-    const tilemap = this.make.tilemap({ key: "town" });
-    const tileset = tilemap.addTilesetImage("placeholder", "tiles");
-    if (tileset === null) throw new Error("町の地図に、タイルセット placeholder がない");
-    tilemap.createLayer("ground", tileset);
-
-    for (const region of OUTDOOR.regions) {
-      this.add
-        .text((region.x + region.width / 2) * TILE_PX, (region.y + region.height / 2) * TILE_PX, region.name, {
-          fontFamily: "sans-serif",
-          fontSize: "16px",
-          color: "#ffffff",
-          resolution: canvasPxPerTownPx(),
-        })
-        .setOrigin(0.5)
-        .setAlpha(0.5);
-    }
+    for (const map of TOWN.maps.values()) this.drawMap(map);
 
     // 鐘楼とモニターは、地図の structures の四角に描く。四角の中のマスは歩けない。
-    this.tower = new BellTower(this, boxOf(TOWN.structures.tower));
-    this.monitor = new NewsMonitor(this, boxOf(TOWN.structures.monitor));
+    this.tower = new BellTower(this, this.boxOf(OUTDOOR, TOWN.structures.tower));
+    this.monitor = new NewsMonitor(this, this.boxOf(OUTDOOR, TOWN.structures.monitor));
 
     this.frame();
     this.scale.on(Phaser.Scale.Events.RESIZE, () => this.frame());
@@ -91,7 +91,8 @@ export class TownScene extends Phaser.Scene {
         this.monitorDrag = { pointerId: pointer.id, y: pointer.y };
         return;
       }
-      this.walkTo({ x: Math.floor(world.x / TILE_PX), y: Math.floor(world.y / TILE_PX) });
+      const origin = this.originOf(this.here.id);
+      this.walkTo({ x: Math.floor((world.x - origin.x) / TILE_PX), y: Math.floor((world.y - origin.y) / TILE_PX) });
     });
     this.input.on("pointermove", (pointer: Phaser.Input.Pointer) => {
       const drag = this.monitorDrag;
@@ -110,12 +111,14 @@ export class TownScene extends Phaser.Scene {
       if (this.monitor?.holds(this.cameras.main.getWorldPoint(pointer.x, pointer.y))) this.monitor.scrollBy(dy / (TILE_CSS_PX / TILE_PX));
     });
 
-    // 確かめるスクリプト（scripts/check-rejoin.ts）が、マスを画面のどこでタップすればよいかと、丸の頭の上に何が出ているかを読む。開発中だけ置く。
+    // 確かめるスクリプト（scripts/check-*.ts）が、マスを画面のどこでタップすればよいか、丸の頭の上に何が出ているか、
+    // 自分がどのマップのどの区画にいるかを読む。開発中だけ置く。
     if (import.meta.env.DEV) {
       Object.assign(window, {
         tileOnScreen: (tile: Tile) => this.tileOnScreen(tile),
         avatarsOnScreen: () => this.avatarsOnScreen(),
         plazaOnScreen: () => this.plazaOnScreen(),
+        whereAmI: () => this.whereAmI(),
       });
     }
   }
@@ -132,27 +135,40 @@ export class TownScene extends Phaser.Scene {
       this.avatars.delete(memberId);
     }
     const now = this.town.serverNow();
+    const me = this.me(now);
+    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(TOWN, me.map));
+    const origin = this.originOf(this.here.id);
     const view = this.cameras.main.worldView;
     // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
     // 1 人の吹き出しとスタンプを 1 つの列にし、近くの人の列と重なれば、あとから出た列を上に積む。
+    // 自分と違うマップにいる人（建物の中と外）は描かない。
     const talking: Talking[] = [];
     for (const presence of this.town.members.values()) {
       const { memberId } = presence;
       const avatar = this.avatars.get(memberId) ?? this.addAvatar(presence);
-      const { x, y } = positionAt(presence.motion, now);
-      const centerX = (x + 0.5) * TILE_PX;
-      avatar.body.setPosition(centerX, (y + 0.5) * TILE_PX);
+      const placed = settle(TOWN, presence, now);
+      const shown = placed.map === this.here.id;
+      avatar.body.setVisible(shown);
+      avatar.label.setVisible(shown);
+      if (!shown) {
+        avatar.bubble.prepare(undefined, 0, now, view);
+        avatar.stamp.prepare(undefined, 0, now);
+        continue;
+      }
+      const { x, y } = positionAt(placed.motion, now);
+      const centerX = origin.x + (x + 0.5) * TILE_PX;
+      avatar.body.setPosition(centerX, origin.y + (y + 0.5) * TILE_PX);
       // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
-      avatar.label.setText(presence.name).setPosition(centerX, y * TILE_PX - 2);
+      avatar.label.setText(presence.name).setPosition(centerX, origin.y + y * TILE_PX - 2);
       const bubble = avatar.bubble.prepare(this.town.said.get(memberId), centerX, now, view);
       const stamp = avatar.stamp.prepare(this.town.stamped.get(memberId), centerX, now);
-      const shown = [bubble, stamp].filter((extent) => extent !== null);
-      if (shown.length === 0) continue;
+      const extents = [bubble, stamp].filter((extent): extent is Extent => extent !== null);
+      if (extents.length === 0) continue;
       const column: TalkColumn = {
         id: memberId,
-        at: Math.min(...shown.map((extent) => extent.at)),
-        left: Math.min(...shown.map((extent) => extent.left)),
-        right: Math.max(...shown.map((extent) => extent.right)),
+        at: Math.min(...extents.map((extent) => extent.at)),
+        left: Math.min(...extents.map((extent) => extent.left)),
+        right: Math.max(...extents.map((extent) => extent.right)),
         bottom: avatar.label.y - avatar.label.height - 1,
         height: (bubble?.height ?? 0) + (stamp === null ? 0 : stamp.height + STAMP_GAP),
       };
@@ -166,19 +182,130 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
-  // カメラの倍率と、自分の丸を置くところを決める。画面の大きさが変わるたびに決め直す。
+  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
+  private me(now: number): Placed | undefined {
+    const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
+    return you && settle(TOWN, you, now);
+  }
+
+  // 扉をくぐって、ほかのマップに移った。カメラをそのマップに合わせ、暗いところから明るくする。
+  private enter(map: TownMap): void {
+    this.here = map;
+    this.frame();
+    this.cameras.main.fadeIn(ENTER_FADE_MS, 0x1d, 0x22, 0x30);
+  }
+
+  // マップを 1 枚描く。地面のタイルと、区画の名前と、建物の区画（建っていれば建物の名前、まだなら建設予定地の囲いと札）。
+  private drawMap(map: TownMap): void {
+    const origin = this.originOf(map.id);
+    const tilemap = this.make.tilemap({ key: map.id });
+    const tileset = tilemap.addTilesetImage("placeholder", "tiles");
+    if (tileset === null) throw new Error(`町の地図 ${map.id} に、タイルセット placeholder がない`);
+    tilemap.createLayer("ground", tileset, origin.x, origin.y);
+
+    const named = new Set<string>();
+    for (const region of map.regions) {
+      if (named.has(region.name)) continue;
+      named.add(region.name);
+      const box = this.boxOf(map, region);
+      this.add
+        .text((box.left + box.right) / 2, (box.top + box.bottom) / 2, region.name, {
+          fontFamily: "sans-serif",
+          fontSize: "16px",
+          color: "#ffffff",
+          resolution: canvasPxPerTownPx(),
+        })
+        .setOrigin(0.5)
+        .setAlpha(0.5);
+    }
+    for (const lot of map.lots) {
+      if (lot.built) this.drawBuildingName(this.boxOf(map, lot), lot);
+      else this.drawSite(this.boxOf(map, lot), lot);
+    }
+  }
+
+  // 建設予定地。破線で囲い、四隅に杭を打ち、真ん中に名前の札を立てる。中は歩ける。
+  private drawSite(box: Box, lot: Lot): void {
+    const inset = 3;
+    const left = box.left + inset;
+    const top = box.top + inset;
+    const right = box.right - inset;
+    const bottom = box.bottom - inset;
+    const g = this.add.graphics().lineStyle(2, SITE_LINE, 0.85);
+    const dash = (x1: number, y1: number, x2: number, y2: number) => {
+      const length = Math.hypot(x2 - x1, y2 - y1);
+      for (let d = 0; d < length; d += 10) {
+        const t1 = d / length;
+        const t2 = Math.min(d + 6, length) / length;
+        g.lineBetween(x1 + (x2 - x1) * t1, y1 + (y2 - y1) * t1, x1 + (x2 - x1) * t2, y1 + (y2 - y1) * t2);
+      }
+    };
+    dash(left, top, right, top);
+    dash(right, top, right, bottom);
+    dash(right, bottom, left, bottom);
+    dash(left, bottom, left, top);
+    g.fillStyle(POST);
+    for (const [x, y] of [
+      [left, top],
+      [right, top],
+      [left, bottom],
+      [right, bottom],
+    ] as const) {
+      g.fillRect(x - 3, y - 3, 6, 6);
+    }
+    const sign = this.add
+      .text((box.left + box.right) / 2, (box.top + box.bottom) / 2, `${lot.name}\n建設予定地`, {
+        fontFamily: "sans-serif",
+        fontSize: "11px",
+        color: "#fff7e8",
+        align: "center",
+        lineSpacing: 1,
+        resolution: canvasPxPerTownPx(),
+      })
+      .setOrigin(0.5)
+      .setDepth(0.5);
+    const pad = 4;
+    this.add
+      .graphics()
+      .fillStyle(POST)
+      .fillRect(sign.x - 1.5, sign.y + sign.height / 2, 3, 6)
+      .fillStyle(SIGN)
+      .fillRoundedRect(sign.x - sign.width / 2 - pad, sign.y - sign.height / 2 - pad / 2, sign.width + pad * 2, sign.height + pad, 3)
+      .lineStyle(1, POST)
+      .strokeRoundedRect(sign.x - sign.width / 2 - pad, sign.y - sign.height / 2 - pad / 2, sign.width + pad * 2, sign.height + pad, 3)
+      .setDepth(0.4);
+  }
+
+  private drawBuildingName(box: Box, lot: Lot): void {
+    this.add
+      .text((box.left + box.right) / 2, box.top + TILE_PX, lot.name, {
+        fontFamily: "sans-serif",
+        fontSize: "13px",
+        color: "#ffffff",
+        stroke: "#3a2418",
+        strokeThickness: 3,
+        resolution: canvasPxPerTownPx(),
+      })
+      .setOrigin(0.5)
+      .setDepth(0.5);
+  }
+
+  // カメラの倍率と、自分の丸を置くところと、映す範囲（自分のいるマップ）を決める。画面の大きさが変わるたびと、ほかのマップに移ったときに決め直す。
   // 1 マスを TILE_CSS_PX の大きさに見せる。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
   // 自分の丸は、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く。
   private frame(): void {
+    const canvas = this.game.canvas.getBoundingClientRect();
     const { followOffsetY, bounds } = framing(
       this.coveredByBars(),
-      { width: OUTDOOR.width * TILE_PX, height: OUTDOOR.height * TILE_PX },
+      { width: this.here.width * TILE_PX, height: this.here.height * TILE_PX },
       TILE_CSS_PX / TILE_PX,
+      { width: canvas.width, height: canvas.height },
     );
+    const origin = this.originOf(this.here.id);
     this.followOffsetY = followOffsetY;
     this.cameras.main
       .setZoom(canvasPxPerTownPx())
-      .setBounds(bounds.x, bounds.y, bounds.width, bounds.height)
+      .setBounds(origin.x + bounds.x, origin.y + bounds.y, bounds.width, bounds.height)
       .setFollowOffset(0, followOffsetY);
   }
 
@@ -194,7 +321,7 @@ export class TownScene extends Phaser.Scene {
 
   private addAvatar(presence: Presence): Avatar {
     const isYou = presence.memberId === this.town.you;
-    const body = this.add.circle(0, 0, TILE_PX * 0.38, colorOf(presence.memberId));
+    const body = this.add.circle(0, 0, TILE_PX * 0.38, colorOf(presence.memberId)).setDepth(1);
     if (isYou) {
       body.setStrokeStyle(3, 0xffffff);
       this.cameras.main.startFollow(body, true, 1, 1, 0, this.followOffsetY);
@@ -208,19 +335,35 @@ export class TownScene extends Phaser.Scene {
     return avatar;
   }
 
-  private walkTo(target: Tile): void {
-    const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
-    if (you === undefined) return;
+  private walkTo(tapped: Tile): void {
     const now = this.town.serverNow();
-    const me = settle(TOWN, you, now);
+    const me = this.me(now);
+    if (me === undefined) return;
+    const map = mapOf(TOWN, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = findPath(mapOf(TOWN, me.map), tileAhead(me.motion, now), target);
+    const path = findPath(map, tileAhead(me.motion, now), tapTarget(map, tapped));
     if (path !== null) this.town.send({ t: "move", map: me.map, path });
   }
 
-  // マスの真ん中が、ページのどこ（CSS px）に描かれているか。
+  private originOf(map: MapId): Point {
+    return this.origins.get(map) ?? { x: 0, y: 0 };
+  }
+
+  // マップの上のマスの四角を、1 枚の絵の上の町の px の四角にする。
+  private boxOf(map: TownMap, { x, y, width, height }: TileRect): Box {
+    const origin = this.originOf(map.id);
+    return {
+      left: origin.x + x * TILE_PX,
+      top: origin.y + y * TILE_PX,
+      right: origin.x + (x + width) * TILE_PX,
+      bottom: origin.y + (y + height) * TILE_PX,
+    };
+  }
+
+  // 自分のいるマップのマスの真ん中が、ページのどこ（CSS px）に描かれているか。
   private tileOnScreen(tile: Tile): Point {
-    return this.worldOnScreen({ x: (tile.x + 0.5) * TILE_PX, y: (tile.y + 0.5) * TILE_PX });
+    const origin = this.originOf(this.here.id);
+    return this.worldOnScreen({ x: origin.x + (tile.x + 0.5) * TILE_PX, y: origin.y + (tile.y + 0.5) * TILE_PX });
   }
 
   // 町の上の点が、ページのどこ（CSS px）に描かれているか。カメラは画面の真ん中を中心に拡大する。
@@ -242,44 +385,52 @@ export class TownScene extends Phaser.Scene {
     return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
   }
 
-  // 鐘楼の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。
+  // 鐘楼の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。広場は屋外にあるので、建物の中にいる間は null。
   private plazaOnScreen() {
     const tower = this.tower?.drawn();
     const monitor = this.monitor?.drawn();
-    if (tower == null || monitor === undefined) return null;
+    if (this.here !== OUTDOOR || tower == null || monitor === undefined) return null;
     return {
       facility: { label: tower.label, bar: tower.bar, ...this.boxOnScreen(tower.box) },
       monitor: { text: monitor.text, scroll: monitor.scroll, ...this.boxOnScreen(monitor.box) },
     };
   }
 
-  // 描いている丸と、その頭の上に今見えている吹き出しとスタンプの、ページの上の位置（CSS px）。
+  // 描いている丸と、その頭の上に今見えている吹き出しとスタンプの、ページの上の位置（CSS px）。ほかのマップにいる人は入らない。
   private avatarsOnScreen() {
-    return [...this.avatars].map(([memberId, { body, label, bubble, stamp }]) => {
-      const center = this.worldOnScreen(body);
-      const bubbleDrawn = bubble.drawn();
-      const stampDrawn = stamp.drawn();
-      return {
-        memberId,
-        name: label.text,
-        body: center,
-        radius: center.y - this.worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
-        bubble: bubbleDrawn && {
-          text: bubbleDrawn.text,
-          ...this.worldOnScreen(bubbleDrawn),
-          top: this.worldOnScreen({ x: bubbleDrawn.x, y: bubbleDrawn.top }).y,
-          left: this.worldOnScreen({ x: bubbleDrawn.left, y: bubbleDrawn.y }).x,
-          right: this.worldOnScreen({ x: bubbleDrawn.right, y: bubbleDrawn.y }).x,
-        },
-        stamp: stampDrawn && { emoji: stampDrawn.emoji, ...this.worldOnScreen(stampDrawn) },
-      };
-    });
+    return [...this.avatars]
+      .filter(([, { body }]) => body.visible)
+      .map(([memberId, { body, label, bubble, stamp }]) => {
+        const center = this.worldOnScreen(body);
+        const bubbleDrawn = bubble.drawn();
+        const stampDrawn = stamp.drawn();
+        return {
+          memberId,
+          name: label.text,
+          body: center,
+          radius: center.y - this.worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
+          bubble: bubbleDrawn && {
+            text: bubbleDrawn.text,
+            ...this.worldOnScreen(bubbleDrawn),
+            top: this.worldOnScreen({ x: bubbleDrawn.x, y: bubbleDrawn.top }).y,
+            left: this.worldOnScreen({ x: bubbleDrawn.left, y: bubbleDrawn.y }).x,
+            right: this.worldOnScreen({ x: bubbleDrawn.right, y: bubbleDrawn.y }).x,
+          },
+          stamp: stampDrawn && { emoji: stampDrawn.emoji, ...this.worldOnScreen(stampDrawn) },
+        };
+      });
   }
-}
 
-// マスの四角を、町の px の四角にする。
-function boxOf({ x, y, width, height }: TileRect): Box {
-  return { left: x * TILE_PX, top: y * TILE_PX, right: (x + width) * TILE_PX, bottom: (y + height) * TILE_PX };
+  // 自分がいるマップと、丸が描かれているマスの区画の名前と BGM の名前。
+  private whereAmI() {
+    const now = this.town.serverNow();
+    const me = this.me(now);
+    if (me === undefined) return null;
+    const { x, y } = positionAt(me.motion, now);
+    const tile = { x: Math.round(x), y: Math.round(y) };
+    const region = regionAt(mapOf(TOWN, me.map), tile);
+    return { map: me.map, tile, area: region.name, bgm: region.bgm };
+  }
 }
 
 // 上の段の町にいる人の一覧（client/src/online-bar.ts）の点と、同じ色にする。
