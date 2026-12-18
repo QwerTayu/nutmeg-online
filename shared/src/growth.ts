@@ -11,7 +11,7 @@ export const RESOURCES: Readonly<Record<ActivityKind, number>> = {
 };
 
 // 広場の設備。1 段に cost の資源を積み、stages 段で建ち終わる。建ち終わったら、それ以上は積まない。
-export const FACILITY = { name: "時計塔", stages: 5, cost: 10 } as const;
+export const FACILITY = { name: "鐘楼", stages: 5, cost: 10 } as const;
 
 // 町の Durable Object が持つ、最近の速報の数。snapshot にはこれだけ入れる。
 export const NEWS_KEPT = 10;

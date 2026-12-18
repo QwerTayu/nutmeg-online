@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type Rgb, png } from "./png.ts";
 
-// ホーム画面に置くときの、仮のアイコン（client/public/icons/）を作る。広場の時計塔（client/src/plaza-view.ts）を、
+// ホーム画面に置くときの、仮のアイコン（client/public/icons/）を作る。広場の鐘楼（client/src/plaza-view.ts）を、
 // できあがった形で描く。絵は外から持ってこない。client/public/manifest.webmanifest と index.html が、この名前で指す。
 
 const BACKGROUND: Rgb = [29, 34, 48];
@@ -10,7 +10,7 @@ const MORTAR: Rgb = [90, 70, 50];
 const CLOCK: Rgb = [245, 240, 230];
 const PLAZA: Rgb = [205, 191, 164];
 
-// 絵は、幅と高さが 100 の四角の上で描く（x は真ん中が 0、y は上が 0）。時計塔の大きさは、町の時計塔と同じ割合。
+// 絵は、幅と高さが 100 の四角の上で描く（x は真ん中が 0、y は上が 0）。鐘楼の大きさは、町の鐘楼と同じ割合。
 const BLOCK_H = 14;
 const BASE_W = 56;
 const NARROWING = 4;

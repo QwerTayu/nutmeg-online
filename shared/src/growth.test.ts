@@ -39,7 +39,7 @@ describe("growTown", () => {
         {
           key: "delivery-1#0",
           facility: { stage: 0, progress: 5 },
-          news: { at: now, text: "テスト さんの PR がマージされ、時計塔に資源が 5 届いた（次の段まで 5/10）" },
+          news: { at: now, text: "テスト さんの PR がマージされ、鐘楼に資源が 5 届いた（次の段まで 5/10）" },
           headline: true,
         },
       ],
@@ -50,7 +50,7 @@ describe("growTown", () => {
     const { built, grew } = growTown(5, [activity(2, "pull_request_merged")], none, now);
     expect(built).toBe(10);
     expect(grew.map((g) => [g.facility, g.news.text])).toEqual([
-      [{ stage: 1, progress: 0 }, "テスト さんの PR がマージされ、時計塔が 1 段建った（1/5）"],
+      [{ stage: 1, progress: 0 }, "テスト さんの PR がマージされ、鐘楼が 1 段建った（1/5）"],
     ]);
   });
 
@@ -58,8 +58,8 @@ describe("growTown", () => {
     const { built, grew } = growTown(10, [activity(3, "pull_request_review", "モナ"), activity(4, "push", "オクト")], none, now);
     expect(built).toBe(13);
     expect(grew.map((g) => [g.facility, g.news.text])).toEqual([
-      [{ stage: 1, progress: 2 }, "モナ さんがレビューし、時計塔に資源が 2 届いた（次の段まで 2/10）"],
-      [{ stage: 1, progress: 3 }, "オクト さんが push し、時計塔に資源が 1 届いた（次の段まで 3/10）"],
+      [{ stage: 1, progress: 2 }, "モナ さんがレビューし、鐘楼に資源が 2 届いた（次の段まで 2/10）"],
+      [{ stage: 1, progress: 3 }, "オクト さんが push し、鐘楼に資源が 1 届いた（次の段まで 3/10）"],
     ]);
   });
 
@@ -67,7 +67,7 @@ describe("growTown", () => {
     const { built, grew } = growTown(48, [activity(5, "pull_request_merged")], none, now);
     expect(built).toBe(50);
     expect(grew.map((g) => [g.facility, g.news.text])).toEqual([
-      [{ stage: 5, progress: 0 }, "テスト さんの PR がマージされ、時計塔ができあがった（5/5）"],
+      [{ stage: 5, progress: 0 }, "テスト さんの PR がマージされ、鐘楼ができあがった（5/5）"],
     ]);
   });
 
@@ -89,7 +89,7 @@ describe("growTown", () => {
 
   test("a long display name is cut in the news", () => {
     const { grew } = growTown(0, [activity(9, "push", "あ".repeat(30))], none, now);
-    expect(grew[0]?.news.text).toBe(`${"あ".repeat(20)}… さんが push し、時計塔に資源が 1 届いた（次の段まで 1/10）`);
+    expect(grew[0]?.news.text).toBe(`${"あ".repeat(20)}… さんが push し、鐘楼に資源が 1 届いた（次の段まで 1/10）`);
   });
 
   // 画面の上に出す速報（headline）は、PR のマージと、段が建ったときだけ。モニターには全部出す（PLAN.md の段階 5 の (4)）。

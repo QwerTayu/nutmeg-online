@@ -36,7 +36,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 // 町は 1 つ。手元の wrangler dev でだけ、確かめるスクリプト（scripts/check-grow.ts）が Cookie の dev_town で別の町を選べる。
-// 走らせるたびに新しい町で確かめ、手元の町の時計塔を建て終えないようにするため。process.env.NODE_ENV は wrangler が
+// 走らせるたびに新しい町で確かめ、手元の町の鐘楼を建て終えないようにするため。process.env.NODE_ENV は wrangler が
 // バンドルするときに置き換える文字列で、wrangler deploy では "production" になるので、本番の Worker ではいつも同じ町になる。
 const TOWN = "town";
 const DEV_TOWN_COOKIE = "dev_town";

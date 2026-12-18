@@ -18,7 +18,7 @@ import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
 import { avatarHue } from "./online";
 import { findPath } from "./path";
-import { type Box, ClockTower, NewsMonitor } from "./plaza-view";
+import { type Box, BellTower, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
 import { type TalkColumn, stackTalk } from "./stack";
 import { type Extent, SpeechBubble, StampMark } from "./talk-view";
@@ -40,7 +40,7 @@ type Talking = { readonly avatar: Avatar; readonly x: number; readonly column: T
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
   private readonly avatars = new Map<MemberId, Avatar>();
-  private tower: ClockTower | undefined;
+  private tower: BellTower | undefined;
   private monitor: NewsMonitor | undefined;
   // モニターの文を指でなぞって送っている間の、その指と、前に動いたときの y（canvas の px）。
   private monitorDrag: { readonly pointerId: number; readonly y: number } | null = null;
@@ -77,8 +77,8 @@ export class TownScene extends Phaser.Scene {
         .setAlpha(0.5);
     }
 
-    // 時計塔とモニターは、地図の structures の四角に描く。四角の中のマスは歩けない。
-    this.tower = new ClockTower(this, boxOf(TOWN.structures.tower));
+    // 鐘楼とモニターは、地図の structures の四角に描く。四角の中のマスは歩けない。
+    this.tower = new BellTower(this, boxOf(TOWN.structures.tower));
     this.monitor = new NewsMonitor(this, boxOf(TOWN.structures.monitor));
 
     this.frame();
@@ -242,7 +242,7 @@ export class TownScene extends Phaser.Scene {
     return { left: topLeft.x, top: topLeft.y, right: bottomRight.x, bottom: bottomRight.y };
   }
 
-  // 時計塔の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。
+  // 鐘楼の札と棒、モニターの文と、それぞれのページの上の四角（CSS px）。
   private plazaOnScreen() {
     const tower = this.tower?.drawn();
     const monitor = this.monitor?.drawn();

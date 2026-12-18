@@ -9,8 +9,8 @@ import { OUTDOOR, TOWN } from "./town.ts";
 
 // 段階 4 の終わりの条件（希望した人が PR をマージすると、町にいる人の画面で設備の段が上がり、速報が出る。
 // 希望していない人の活動は数えない）を、署名した偽の webhook で確かめる。サーバーの受け持ちは仮のメンバーの WebSocket で、
-// 画面（時計塔・モニター・上に出る速報・右上のメニュー）はヘッドレスの Chrome で確かめる。
-// 手元の町の時計塔を建て終えないように、走らせるたびに新しい町（dev-session.ts の freshTown）で確かめる。
+// 画面（鐘楼・モニター・上に出る速報・右上のメニュー）はヘッドレスの Chrome で確かめる。
+// 手元の町の鐘楼を建て終えないように、走らせるたびに新しい町（dev-session.ts の freshTown）で確かめる。
 // 仮のメンバーは D1 に足し、終わったら消す。
 
 const WORKER_URL = process.env.GROW_WORKER_URL ?? "http://127.0.0.1:8787";
@@ -18,7 +18,7 @@ const WS_URL = WORKER_URL.replace(/^http/, "ws");
 const PAGE_URL = process.env.GROW_URL ?? "http://localhost:5173";
 // となりの 2 人の吹き出しと、上に出た速報が映った画面を PNG にして書く場所。入れたときだけ書く。
 const GROW_SCREENSHOT = process.env.GROW_SCREENSHOT;
-// 時計塔とモニターだけが映った画面を PNG にして書く場所。入れたときだけ書く。
+// 鐘楼とモニターだけが映った画面を PNG にして書く場所。入れたときだけ書く。
 const PLAZA_SCREENSHOT = process.env.PLAZA_SCREENSHOT;
 // 流れなかったことを確かめるときに待つ長さ。Worker は町に知らせ終わってから 202 を返すので、届くならこれより早く届く。
 const QUIET_MS = 500;
@@ -26,7 +26,7 @@ const MINUTE_MS = 60_000;
 // 画面の上に出る速報が見えている長さの見込み（client/src/toast.ts）。
 const TOAST_MIN_MS = 3000;
 const TOAST_MAX_MS = 6000;
-// 時計塔とモニターがどちらも映る、広場のマス。出発点のまわりのどこからでも、画面に映っていてタップできる。
+// 鐘楼とモニターがどちらも映る、広場のマス。出発点のまわりのどこからでも、画面に映っていてタップできる。
 const PLAZA_VIEWPOINT: Tile = { x: 19, y: 13 };
 
 type Setting = { readonly optedInAt: number | null; readonly org: string };
@@ -77,14 +77,14 @@ async function nothingGrew(label: string, sent: { status: number }, ...peers: Pe
   check(sent.status === 202 && !peers.some((peer) => peer.has(isGrew)), label, { status: sent.status });
 }
 
-// 1 つの町で、希望の切り替えと、数える活動・数えない活動を確かめる。終わったときの時計塔は 15 資源（1/5、次の段まで 5/10）。
+// 1 つの町で、希望の切り替えと、数える活動・数えない活動を確かめる。終わったときの鐘楼は 15 資源（1/5、次の段まで 5/10）。
 // いちばん新しい速報の文を返す。
 async function counting(town: string, a: Member, c: Member): Promise<string> {
   const o = await Peer.connect(WS_URL, "テスト 見る人 O", freshMemberId(), { town });
   const first = await o.next("snapshot");
   check(
     same(first.facility, { stage: 0, progress: 0 }) && first.news.length === 0,
-    "新しい町の snapshot には、時計塔が 0/5 で、速報がない",
+    "新しい町の snapshot には、鐘楼が 0/5 で、速報がない",
     { facility: first.facility, news: first.news },
   );
   const p = await Peer.connect(WS_URL, "テスト 見る人 P", freshMemberId(), { town });
@@ -126,8 +126,8 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   check(
     same(half.atA, half.atB) &&
       same(half.atA.facility, { stage: 0, progress: 5 }) &&
-      half.atA.news.text === "テスト A さんの PR がマージされ、時計塔に資源が 5 届いた（次の段まで 5/10）",
-    "希望した A の PR がマージされると、町にいる 2 人に同じ grew が届き、時計塔に 5 資源積まれる",
+      half.atA.news.text === "テスト A さんの PR がマージされ、鐘楼に資源が 5 届いた（次の段まで 5/10）",
+    "希望した A の PR がマージされると、町にいる 2 人に同じ grew が届き、鐘楼に 5 資源積まれる",
     half,
   );
   const second = await send("merged", actor(a), later, town);
@@ -135,8 +135,8 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   check(
     same(built.atA, built.atB) &&
       same(built.atA.facility, { stage: 1, progress: 0 }) &&
-      built.atA.news.text === "テスト A さんの PR がマージされ、時計塔が 1 段建った（1/5）",
-    "もう 1 件マージされると、時計塔が 1 段建ち（1/5）、町にいる 2 人に速報が出る",
+      built.atA.news.text === "テスト A さんの PR がマージされ、鐘楼が 1 段建った（1/5）",
+    "もう 1 件マージされると、鐘楼が 1 段建ち（1/5）、町にいる 2 人に速報が出る",
     built,
   );
 
@@ -157,7 +157,7 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   check(
     same(review, reviewAtP) &&
       same(review.facility, { stage: 1, progress: 2 }) &&
-      review.news.text === "テスト C さんがレビューし、時計塔に資源が 2 届いた（次の段まで 2/10）",
+      review.news.text === "テスト C さんがレビューし、鐘楼に資源が 2 届いた（次の段まで 2/10）",
     "希望した C のレビューは、2 資源を積む",
     review,
   );
@@ -166,7 +166,7 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   check(
     same(push, pushAtP) &&
       same(push.facility, { stage: 1, progress: 3 }) &&
-      push.news.text === "テスト A さんが push し、時計塔に資源が 1 届いた（次の段まで 3/10）",
+      push.news.text === "テスト A さんが push し、鐘楼に資源が 1 届いた（次の段まで 3/10）",
     "希望した A の push は、1 資源を積む",
     push,
   );
@@ -181,7 +181,7 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   const texts = [half, built].map((g) => g.atA.news.text).concat(review.news.text, push.news.text);
   check(
     same(late.facility, { stage: 1, progress: 3 }) && same(late.news.map((item) => item.text), texts),
-    "あとから入った人の snapshot に、今の時計塔（1/5、3/10）と、それまでの速報が古い順に入っている",
+    "あとから入った人の snapshot に、今の鐘楼（1/5、3/10）と、それまでの速報が古い順に入っている",
     { facility: late.facility, news: late.news },
   );
 
@@ -213,7 +213,7 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   return fifteen.news.text;
 }
 
-// 画面が開発中だけ置く window.plazaOnScreen が返す、時計塔の札・進み具合の棒・モニターの文と、ページの上の位置（CSS px）。
+// 画面が開発中だけ置く window.plazaOnScreen が返す、鐘楼の札・進み具合の棒・モニターの文と、ページの上の位置（CSS px）。
 type Box = { left: number; top: number; right: number; bottom: number };
 // scroll は、モニターの文をどれだけ上に送っているか（町の px）と、いちばん下まで読んだときの値。
 type PlazaOnScreen = {
@@ -296,19 +296,19 @@ async function neighbours(page: Page, m: Member, town: string, view: View): Prom
   return b;
 }
 
-// 時計塔とモニターのマスは歩けない。それぞれのまん中に近いマスをタップしても、自分の丸は歩かない。
+// 鐘楼とモニターのマスは歩けない。それぞれのまん中に近いマスをタップしても、自分の丸は歩かない。
 async function tapStructures(page: Page, me: string, view: View): Promise<void> {
   const tiles = Object.values(TOWN.structures).map((rect) => ({
     x: rect.x + Math.floor(rect.width / 2),
     y: rect.y + Math.floor(rect.height / 2),
   }));
-  check(tiles.every((tile) => tappable(view, tile)), "時計塔とモニターのマスが、タップできるところに映っている", tiles.map(view.at));
+  check(tiles.every((tile) => tappable(view, tile)), "鐘楼とモニターのマスが、タップできるところに映っている", tiles.map(view.at));
   for (const tile of tiles) await page.tap(view.at(tile));
   const moved = await page.next("moved", 1000, (message) => message.memberId === me);
-  check(moved === undefined, "時計塔とモニターのマスをタップしても、自分の丸は歩かない", moved);
+  check(moved === undefined, "鐘楼とモニターのマスをタップしても、自分の丸は歩かない", moved);
 }
 
-// 画面で、時計塔・モニター・上に出る速報・右上のメニューを確かめる。町は counting のあと（1/5、次の段まで 5/10）。
+// 画面で、鐘楼・モニター・上に出る速報・右上のメニューを確かめる。町は counting のあと（1/5、次の段まで 5/10）。
 async function screen(port: number, town: string, m: Member, latestNews: string): Promise<void> {
   const page = await Page.open(port);
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
@@ -324,15 +324,15 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     const from = await page.view(standing);
     check(from !== undefined, "町の画面が、カメラを自分の丸に合わせて映す");
     const walked = await page.walkTo(PLAZA_VIEWPOINT, m.id, from);
-    check(walked !== undefined, "広場の、時計塔とモニターが映るマスまで歩く", { standing });
+    check(walked !== undefined, "広場の、鐘楼とモニターが映るマスまで歩く", { standing });
     await sleep(((walked.motion.path.length - 1) / walked.motion.speed) * 1000 + 300);
   }
   const view = await page.view(PLAZA_VIEWPOINT);
   check(view !== undefined, "カメラが、広場のマスに立つ自分の丸に合う");
   const before = await plaza(page);
   check(
-    before !== null && before.facility.label === "時計塔 1/5" && before.facility.bar === 0.5 && inside(before.facility, view),
-    "広場に時計塔が描かれ、札に「時計塔 1/5」、棒に次の段までの進み具合（5/10）が出る",
+    before !== null && before.facility.label === "鐘楼 1/5" && before.facility.bar === 0.5 && inside(before.facility, view),
+    "広場に鐘楼が描かれ、札に「鐘楼 1/5」、棒に次の段までの進み具合（5/10）が出る",
     before,
   );
   check(
@@ -353,13 +353,13 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
       before.facility.right <= towerTiles.right &&
       before.facility.top >= towerTiles.top &&
       before.facility.bottom <= towerTiles.bottom,
-    "時計塔は、札と棒も含めて、地図の tower の四角（歩けないマス）の中に描かれる",
+    "鐘楼は、札と棒も含めて、地図の tower の四角（歩けないマス）の中に描かれる",
     { drawn: before.facility, tiles: towerTiles },
   );
   await tapStructures(page, m.id, view);
   if (PLAZA_SCREENSHOT !== undefined) {
     await page.screenshot(PLAZA_SCREENSHOT);
-    console.log(`    時計塔とモニターが映った画面を ${PLAZA_SCREENSHOT} に書いた`);
+    console.log(`    鐘楼とモニターが映った画面を ${PLAZA_SCREENSHOT} に書いた`);
   }
 
   await page.click("#menu-button");
@@ -391,7 +391,7 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
   const neighbour = await neighbours(page, m, town, view2);
   await send("merged", actor(m), Date.now() + MINUTE_MS, town);
   const grew = await page.next("grew");
-  const text = "テスト 画面 さんの PR がマージされ、時計塔が 1 段建った（2/5）";
+  const text = "テスト 画面 さんの PR がマージされ、鐘楼が 1 段建った（2/5）";
   check(grew?.news.text === text, "画面のメンバーの PR がマージされると、画面に grew が届く", grew);
   const shownAt = Date.now();
   check(
@@ -399,9 +399,9 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     "画面の上に、速報が出る",
     await page.evaluate(`({ hidden: ${TOAST}.hidden, text: ${TOAST}.textContent })`),
   );
-  const after = await page.waitFor(`window.plazaOnScreen().facility.label === "時計塔 2/5"`);
+  const after = await page.waitFor(`window.plazaOnScreen().facility.label === "鐘楼 2/5"`);
   const grown = await plaza(page);
-  check(after && grown?.facility.bar === 0, "時計塔の札が「時計塔 2/5」になり、棒が空に戻る", grown?.facility);
+  check(after && grown?.facility.bar === 0, "鐘楼の札が「鐘楼 2/5」になり、棒が空に戻る", grown?.facility);
   check(squeeze(grown.monitor.text).includes(squeeze(text)), "モニターに、新しい速報が出る", grown.monitor);
   if (GROW_SCREENSHOT !== undefined) {
     // 上に出る速報は、0.2 秒かけて濃くなる。濃くなりきってから撮る。
@@ -421,7 +421,7 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
   // push は、段が建たなければ、モニターにだけ出し、画面の上には出さない。
   await send("push", actor(m), Date.now() + MINUTE_MS, town);
   const pushed = await page.next("grew");
-  const pushText = "テスト 画面 さんが push し、時計塔に資源が 1 届いた（次の段まで 1/10）";
+  const pushText = "テスト 画面 さんが push し、鐘楼に資源が 1 届いた（次の段まで 1/10）";
   check(pushed?.news.text === pushText && pushed.headline === false, "画面のメンバーの push が届く（headline でない）", pushed);
   const onMonitor = await page.waitFor(
     `window.plazaOnScreen().monitor.text.replace(/\\s+/g, "").includes(${JSON.stringify(squeeze(pushText))})`,
@@ -501,8 +501,8 @@ async function finishing(town: string, c: Member): Promise<void> {
   const [tenth, eleventh] = [grew[9], grew[10]];
   check(
     same(tenth?.facility, { stage: 5, progress: 0 }) &&
-      tenth?.news.text === "テスト C さんの PR がマージされ、時計塔ができあがった（5/5）",
-    "50 資源で、時計塔ができあがる（5/5）",
+      tenth?.news.text === "テスト C さんの PR がマージされ、鐘楼ができあがった（5/5）",
+    "50 資源で、鐘楼ができあがる（5/5）",
     tenth,
   );
   check(
@@ -547,7 +547,7 @@ async function main(): Promise<void> {
     removeMembers([a, c, m]);
   }
   const mainAfter = await mainTownFacility();
-  check(same(mainBefore, mainAfter), "Cookie で町を選ばない手元の町の時計塔は、確かめる前と変わらない", { mainBefore, mainAfter });
+  check(same(mainBefore, mainAfter), "Cookie で町を選ばない手元の町の鐘楼は、確かめる前と変わらない", { mainBefore, mainAfter });
 }
 
 main().catch((error: unknown) => {

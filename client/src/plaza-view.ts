@@ -10,7 +10,7 @@ import { measurer, wrapText } from "./wrap";
 // 町の上の四角。check:grow が、画面に収まっているかを見る。
 export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
 
-// 時計塔の積み木。下の段ほど幅が広い。
+// 鐘楼の積み木。下の段ほど幅が広い。
 const BLOCK_H = 14;
 const BASE_W = 56;
 const NARROWING = 4;
@@ -23,10 +23,10 @@ const LABEL_GAP = 3;
 const STONE = 0xd8b47a;
 const MORTAR = 0x5a4632;
 
-// 広場の時計塔（仮の絵）。地図の structures の tower の四角（footprint）に、敷石を敷いて描く。丸は敷石の上を歩けない。
+// 広場の鐘楼（仮の絵）。地図の structures の tower の四角（footprint）に、敷石を敷いて描く。丸は敷石の上を歩けない。
 // 建った段は積み木を重ね、まだの段は薄い枠だけを描く。できあがると、てっぺんに時計を描く。
-// 積み木の下に「時計塔 2/5」の札と、次の段までの進み具合の棒を出す。段が上がったときは、新しい段を白く光らせる。
-export class ClockTower {
+// 積み木の下に「鐘楼 2/5」の札と、次の段までの進み具合の棒を出す。段が上がったときは、新しい段を白く光らせる。
+export class BellTower {
   private readonly scene: Phaser.Scene;
   private readonly x: number;
   private readonly baseY: number;
@@ -94,7 +94,7 @@ export class ClockTower {
     if (grewTo !== null) this.flash(grewTo - 1);
   }
 
-  // 札の文と、棒の進み具合（0〜1）と、時計塔の全体（いちばん上の段の枠から棒まで）の四角。
+  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（いちばん上の段の枠から棒まで）の四角。
   drawn(): { label: string; bar: number; box: Box } | null {
     const facility = this.drawnFor;
     if (facility === undefined) return null;
