@@ -14,15 +14,20 @@ try {
   const bots = snapshot.members.filter(p => p.bot);
   for (const bot of bots) ids.add(bot.memberId);
   check(snapshot.members.length === 4 && ids.size === 3 && !ids.has(memberId), "人が 1 人、ボットが 3 人いる");
+  let previous = snapshot.serverNow;
   for (const bot of bots) {
-    const { motion, map } = await peer.next("moved", m => m.memberId === bot.memberId, 6000);
+    const { alarm } = await readState();
+    check(alarm !== null && Math.abs(alarm - previous - 15_000) < 1000, "次の alarm は 15 秒後");
+    const { motion, map } = await peer.next("moved", m => m.memberId === bot.memberId, 20_000);
+    previous = motion.startedAt;
+    check(await peer.ping(), "町との接続が続いている");
     check(map === OUTDOOR.id && motion.path.length > 1 && motion.path.every((tile, i, path) => {
       const prev = path[i - 1];
       return OUTDOOR.walkable(tile) && (!prev || Math.abs(prev.x - tile.x) + Math.abs(prev.y - tile.y) === 1);
     }), bot.name + "が壁を通らずに歩く");
   }
   const spoke = () => peer.has(m => (m.t === "said" || m.t === "stamped") && ids.has(m.memberId));
-  const deadline = Date.now() + 22000;
+  const deadline = Date.now() + 50_000;
   while (!spoke() && Date.now() < deadline) await sleep(100);
   check(spoke(), "ボットが話す");
   peer.send({ t: "history" });
@@ -34,12 +39,16 @@ try {
 }
 
 // 最後の人が切断したあとの left は、送り手の町で確かめる。
-const response = await fetch(base.replace(/^ws/, "http") + "/ws?check-bots", {
-  headers: { Cookie: `${SESSION_COOKIE}=${session}; ${DEV_TOWN_COOKIE}=${town}` },
-});
-const state = await response.json() as {
-  left: string[]; bots: number; alarm: number | null; positions: { member_id: string }[];
-};
+const state = await readState();
 check(state.left.length === 3 && state.left.every(id => ids.has(id)), "ボット全員の left を送った");
 check(state.bots === 0 && state.alarm === null, "町が空になり、見回りも散歩も止まった");
 check(state.positions.length === 1 && state.positions[0]?.member_id === memberId, "位置を残したのは人だけ");
+
+async function readState() {
+  const response = await fetch(base.replace(/^ws/, "http") + "/ws?check-bots", {
+    headers: { Cookie: `${SESSION_COOKIE}=${session}; ${DEV_TOWN_COOKIE}=${town}` },
+  });
+  return await response.json() as {
+    left: string[]; bots: number; alarm: number | null; positions: { member_id: string }[];
+  };
+}
