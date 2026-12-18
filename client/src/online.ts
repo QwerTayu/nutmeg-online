@@ -4,6 +4,7 @@ import { type MemberId, type Presence, type Town, mapOf, positionAt, regionAt, s
 export type OnlineRow = {
   readonly memberId: MemberId;
   readonly name: string;
+  readonly bot?: true;
   readonly hue: number;
   readonly you: boolean;
   readonly area: string;
@@ -17,7 +18,7 @@ export function onlineRows(members: Iterable<Presence>, you: MemberId | null, no
     const { map, motion } = settle(town, presence, now);
     const { x, y } = positionAt(motion, now);
     const area = regionAt(mapOf(town, map), { x: Math.round(x), y: Math.round(y) }).name;
-    return { memberId, name, hue: avatarHue(memberId), you: memberId === you, area };
+    return { memberId, name, ...(presence.bot ? { bot: true } : {}), hue: avatarHue(memberId), you: memberId === you, area };
   });
   return rows.sort(
     (a, b) => Number(b.you) - Number(a.you) || a.name.localeCompare(b.name, "ja") || a.memberId.localeCompare(b.memberId),

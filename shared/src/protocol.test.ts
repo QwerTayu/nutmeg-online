@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PING } from "./heartbeat";
-import { githubMemberId, parseClientMessage } from "./protocol";
+import { botMemberId, githubMemberId, parseClientMessage } from "./protocol";
 import { MAX_SAY_LENGTH, STAMP_IDS } from "./talk";
 
 describe("githubMemberId", () => {
@@ -103,4 +103,9 @@ describe("parseClientMessage", () => {
   test("ignores the heartbeat ping", () => {
     expect(parseClientMessage(PING)).toBeNull();
   });
+});
+
+test("ボットの ID はログインに使えず、画面からボットを名乗れない", () => {
+  expect(githubMemberId(botMemberId("1"))).toBeNull();
+  expect(parseClientMessage(JSON.stringify({ t: "say", bot: true, text: "波" }))).toEqual({ t: "say", text: "波" });
 });

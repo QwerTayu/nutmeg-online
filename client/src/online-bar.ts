@@ -38,7 +38,7 @@ export class OnlineBar {
     if (key === this.shownKey) return;
     this.shownKey = key;
     this.rows = rows;
-    this.count.textContent = `町に ${rows.length} 人`;
+    this.count.textContent = `町に ${rows.filter(row => !row.bot).length} 人`;
     this.names.replaceChildren(...rows.map((row) => who(row)));
     this.list.replaceChildren(
       ...rows.map((row) => {
@@ -112,12 +112,12 @@ export class OnlineBar {
 }
 
 // 丸の色の点と名前。自分には「（自分）」を付ける。
-function who({ name, hue, you }: Pick<OnlineRow, "name" | "hue" | "you">): HTMLSpanElement {
+function who({ name, hue, you, bot }: Pick<OnlineRow, "bot" | "name" | "hue" | "you">): HTMLSpanElement {
   const span = document.createElement("span");
   span.className = "who";
   const dot = document.createElement("i");
   dot.style.background = `hsl(${hue} 65% 60%)`;
   if (you) dot.classList.add("you");
-  span.append(dot, you ? `${name}（自分）` : name);
+  span.append(dot, you ? `${name}（自分）` : bot ? `${name}（ボット）` : name);
   return span;
 }

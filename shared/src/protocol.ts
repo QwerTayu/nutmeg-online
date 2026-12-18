@@ -8,6 +8,7 @@ export type MemberId = string & { readonly __brand: "MemberId" };
 
 // 町にいる人。map と motion は、最後に受け付けた道を歩き出したマップと道。扉まで歩き終えていれば、settle で向こうのマップに移す。
 export type Presence = Placed & {
+  readonly bot?: true;
   readonly memberId: MemberId;
   readonly name: string;
 };
@@ -47,9 +48,11 @@ export type ServerMessage =
 // 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。画面はこれで閉じられたら、つなぎ直さない。
 export const CLOSE_REPLACED = 4000;
 
-// MemberId は、GitHub のアカウントの数字の ID を 10 進で書いた文字列。webhook の活動の githubUserId と同じ人を指す。
-// MemberId を作るのはここだけで、呼ぶのは、ログインの Cookie を読むところと、GitHub の /user の応答を読むところと、
-// 町の SQLite に書いた入室の記録を読むところだけ（server/src の session.ts と github.ts と visit-log.ts）。
+// 人は GitHub の数字の ID、ボットは町だけが作る bot: で始まる ID。
+export function botMemberId(name: string): MemberId {
+  return `bot:${name}` as MemberId;
+}
+
 export function githubMemberId(id: unknown): MemberId | null {
   return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? (String(id) as MemberId) : null;
 }
