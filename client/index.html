@@ -386,6 +386,17 @@
       </div>
       <button id="online-close" type="button">閉じる</button>
     </div>
+    <div id="map-corner">
+      <button id="minimap" aria-label="全体マップを開く" hidden></button>
+      <div id="chart" inert></div>
+    </div>
+    <dialog id="full-map" aria-labelledby="map-title">
+      <h1 id="map-title">港町の地図</h1>
+      <div id="map-picked" aria-live="polite"></div>
+      <div id="map-count"></div>
+      <div id="map-list"></div>
+      <button id="map-close" autofocus>閉じる</button>
+    </dialog>
     <div id="toast" role="status" aria-live="polite" hidden></div>
     <form id="talk" autocomplete="off" hidden>
       <div id="palette" hidden></div>

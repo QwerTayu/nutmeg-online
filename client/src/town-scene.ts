@@ -24,6 +24,7 @@ import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
 import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
+import { Minimap } from "./minimap-view";
 import { findPath } from "./path";
 import { type Arrival, arrivalAt } from "./ship";
 import { BellTower, type Box, NewsMonitor } from "./plaza-view";
@@ -54,6 +55,7 @@ type Talking = { readonly avatar: Avatar; readonly x: number; readonly column: T
 
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
+  private readonly minimap = new Minimap();
   private readonly avatars = new Map<MemberId, Avatar>();
   // マップごとの、1 枚の絵の上の左上（町の px）。
   private readonly origins = mapOrigins(TOWN);
@@ -221,6 +223,7 @@ export class TownScene extends Phaser.Scene {
     const me = this.me(now);
     if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(TOWN, me.map));
     this.sail(me, now);
+    this.minimap.show(this.town.members, this.town.you, now);
     const origin = this.originOf(this.here.id);
     const view = this.cameras.main.worldView;
     // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
@@ -260,7 +263,17 @@ export class TownScene extends Phaser.Scene {
       };
       talking.push({ avatar, x: centerX, column, bubble: bubble !== null, stamp: stamp !== null });
     }
-    const lifts = stackTalk(talking.map((t) => t.column), TALK_GAP);
+    const columns = talking.map(t => t.column);
+    if (columns.length) {
+      // 地図を先に置いた列として扱い、重なる吹き出しをその上に積む。
+      const rect = this.minimap.small.getBoundingClientRect();
+      const scale = view.width / this.game.canvas.getBoundingClientRect().width;
+      columns.push({
+        id: "minimap", at: -Infinity, left: view.x + rect.left * scale, right: view.x + rect.right * scale,
+        bottom: view.y + rect.bottom * scale, height: rect.height * scale,
+      });
+    }
+    const lifts = stackTalk(columns, TALK_GAP);
     for (const { avatar, x, column, bubble, stamp } of talking) {
       const lift = lifts.get(column.id) ?? 0;
       const top = bubble ? avatar.bubble.place(x, column.bottom, lift) : column.bottom - lift;
