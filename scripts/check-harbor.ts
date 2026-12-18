@@ -51,8 +51,9 @@ async function screen(port: number): Promise<void> {
   const door = OUTDOOR.doors[0]!;
   const office = mapOf(TOWN, door.to.map);
   const exit = office.doors[0]!;
-  const path = findPath(OUTDOOR, start, door.tile);
-  check(path !== null, "案内所まで道がある");
+  const market = { x: 24, y: 37 };
+  const path = findPath(OUTDOOR, start, market);
+  check(path !== null, "水辺の建設予定地まで道がある");
   const peer = await Peer.connect(ws, "案内人", other, { town });
   const from = (await peer.next("snapshot")).members.find(m => m.memberId === other)?.motion.path[0];
   const guidePath = from && findPath(OUTDOOR, from, door.tile);
@@ -69,9 +70,12 @@ async function screen(port: number): Promise<void> {
     check(moved !== undefined, `マス (${target.x}, ${target.y}) へ歩く`);
     await sleep((moved.motion.path.length - 1) * 1000 / moved.motion.speed + 350);
   }
-  for (let i = 3; i < path.length - 2; i += 3) await walk(path[i]!);
-  await walk(exit.to.tile);
+  for (let i = 3; i < path.length - 1; i += 3) await walk(path[i]!);
+  await walk(market);
+  const street = await location();
+  check(street.area === "市場通り" && street.bgm === "market", "水辺では市場通りの曲に替わる");
   await shot("market");
+  await walk(exit.to.tile);
   await walk(door.tile);
   check(await page.waitFor(visible), "案内所に入ると中の人が見える");
   const inside = await location();
