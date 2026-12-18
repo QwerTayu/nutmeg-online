@@ -1,0 +1,80 @@
+import {
+  type Presence, type ServerMessage, type Tile, STAMP_IDS, TOWN, botMemberId,
+  mapOf, standingAt, tileAhead, walk, walkEndsAt,
+} from "@nutmeg/shared";
+import { arrivalOf } from "./arrival";
+
+const NAMES = ["うきわ丸", "しおかぜ号", "かもめ便"];
+const LINES = ["船が見えたよ", "潮のにおいがする", "広場に行こう", "いい風だね", "灯台まで散歩しよう"];
+type Random = () => number;
+export type Bot = { presence: Presence; moveAt: number; talkAt: number };
+
+export function botCount(value?: number | string): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? Math.min(n, NAMES.length) : 0;
+}
+
+function nextTalk(now: number, random: Random): number {
+  return now + 10000 + Math.floor(random() * 10000);
+}
+
+export function arrive(count: number, now: number, random: Random): Bot[] {
+  return NAMES.slice(0, count).map((name, i) => {
+    const { map, tile } = arrivalOf(TOWN, null, random).spot;
+    return {
+      presence: { bot: true, name, memberId: botMemberId(name), map, motion: standingAt(tile, now) },
+      moveAt: now + 1000 + i * 700,
+      talkAt: nextTalk(now, random),
+    };
+  });
+}
+
+// 扉を避け、直前のマスに戻らずに歩けるところまで進む。行き止まりでは次の散歩まで休む。
+function trail(from: Tile, random: Random): [Tile, ...Tile[]] {
+  const map = mapOf(TOWN, TOWN.spawn.map);
+  const path: [Tile, ...Tile[]] = [from];
+  const steps = 6 + Math.floor(random() * 18);
+  let here = from;
+  for (let i = 0; i < steps; i++) {
+    const { x, y } = here;
+    const options = [{ x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 }]
+      .filter(p => map.walkable(p) && !map.doors.some(d => same(d.tile, p)) && !path.some(t => same(t, p)));
+    const next = options[Math.floor(random() * options.length)];
+    if (!next) break;
+    path.push(next);
+    here = next;
+  }
+  return path;
+}
+
+function same(a: Tile, b: Tile): boolean {
+  return a.x === b.x && a.y === b.y;
+}
+
+export function advance(bot: Bot, now: number, random: Random): { bot: Bot; messages: ServerMessage[] } {
+  let { presence, moveAt, talkAt } = bot;
+  const { memberId, map } = presence;
+  const messages: ServerMessage[] = [];
+  if (now >= moveAt) {
+    const path = trail(tileAhead(presence.motion, now), random);
+    const result = walk(TOWN, presence, map, path, now);
+    moveAt = now + 1000;
+    if (result.ok && path.length > 1) {
+      const { motion } = result.placed;
+      presence = { ...presence, motion };
+      messages.push({ t: "moved", memberId, map, motion });
+      moveAt = Math.ceil(walkEndsAt(motion) + 1000 + random() * 2000);
+    }
+  }
+  if (now >= talkAt) {
+    if (random() < 0.5) {
+      const text = LINES[Math.floor(random() * LINES.length)] ?? "こんにちは";
+      messages.push({ t: "said", memberId, text, at: now });
+    } else {
+      const stampId = STAMP_IDS[Math.floor(random() * STAMP_IDS.length)] ?? "wave";
+      messages.push({ t: "stamped", memberId, stampId, at: now });
+    }
+    talkAt = nextTalk(now, random);
+  }
+  return { bot: { presence, moveAt, talkAt }, messages };
+}
