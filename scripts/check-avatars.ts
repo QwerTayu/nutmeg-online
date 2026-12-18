@@ -17,7 +17,8 @@ async function screen(port: number): Promise<void> {
     await page.send("Network.setBlockedURLs", { urls: blocked ? ["*avatars.githubusercontent.com*"] : [] });
     await page.loading(() => page.send("Page.navigate", { url }));
     const mode = blocked ? "画像を塞いだとき" : "画像を読めるとき";
-    check(await page.waitFor("window.avatarsOnScreen?.()?.length === 1 && !window.arrivalOnScreen()"), mode + "に町に入れる");
+    // 新しい町では、はじめての人として船で着くので、降りるまで待つ。
+    check(await page.waitFor("window.avatarsOnScreen?.()?.length === 1 && !window.arrivalOnScreen()", 15_000), mode + "に町に入れる");
     await page.click("#online");
     check(await page.waitFor('!!document.querySelector("#visit-rows .who i")'), mode + "に履歴が出る");
     check(await page.waitFor(`window.avatarsOnScreen()[0].hasIcon === ${!blocked} &&
