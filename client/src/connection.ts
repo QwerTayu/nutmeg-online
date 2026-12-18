@@ -12,6 +12,7 @@ import {
   type Visitor,
   facilityAt,
 } from "@nutmeg/shared";
+import { bestClockSample } from "./clock";
 import { Heartbeat } from "./heartbeat";
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced" | "loggedOut";
@@ -32,6 +33,8 @@ export class TownConnection {
   news: readonly NewsItem[] = [];
   you: MemberId | null = null;
   private clockOffset = 0;
+  private clockSample: ReturnType<typeof bestClockSample> | undefined;
+  private clockTimer: ReturnType<typeof setTimeout> | undefined;
   private byShip = false;
   private socket: WebSocket | null = null;
   private status: ConnectionStatus = "connecting";
@@ -103,6 +106,7 @@ export class TownConnection {
       if (document.visibilityState === "visible") this.heartbeat.start();
     });
     socket.addEventListener("message", (event) => {
+      if (socket !== this.socket) return;
       // pong は JSON の外の、ただの文字列。
       if (event.data === PONG) this.heartbeat.pong();
       else this.receive(JSON.parse(String(event.data)));
@@ -121,6 +125,7 @@ export class TownConnection {
   private lost(socket: WebSocket, next: "closed" | "replaced"): void {
     if (this.socket !== socket) return;
     this.socket = null;
+    clearTimeout(this.clockTimer);
     this.heartbeat.stop();
     // 同じ ID でほかの画面がつないだ（replaced）。つなぎ直すと画面どうしで取り合うので、読み直すまでつながない。
     if (next === "replaced") this.setStatus("replaced");
@@ -145,9 +150,20 @@ export class TownConnection {
     else this.retryLater();
   }
 
+  private askTime(remaining: number): void {
+    this.send({ t: "clock", sentAt: Date.now() });
+    if (remaining > 1) this.clockTimer = setTimeout(() => this.askTime(remaining - 1), 500);
+  }
+
   private receive(message: ServerMessage): void {
     switch (message.t) {
+      case "clock":
+        this.clockSample = bestClockSample(this.clockSample, message.sentAt, Date.now(), message.serverNow);
+        this.clockOffset = this.clockSample.offset;
+        return;
       case "snapshot":
+        this.clockSample = undefined;
+        this.askTime(5);
         this.clockOffset = message.serverNow - Date.now();
         this.you = message.you;
         if (message.byShip) this.byShip = true;

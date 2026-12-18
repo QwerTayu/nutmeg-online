@@ -45,9 +45,25 @@ async function screen(port: number): Promise<void> {
   await shot("pier");
   check(await page.evaluate<boolean>(activity + ".then(s => s.confirmed && s.optedInAt !== null)") &&
     await page.evaluate<boolean>('fetch("/auth/me/visits").then(r => r.json()).then(s => !s.optIn)'), "選んだ活動と入退室の設定が残る");
+  // 読み込みで忙しい画面をまねて、最初の snapshot を読むのを遅らせる。
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.WebSocket = class extends WebSocket {
+      constructor(...args) {
+        super(...args);
+        this.addEventListener("message", event => {
+          if (typeof event.data !== "string" || !event.data.includes('"snapshot"')) return;
+          const end = performance.now() + 300;
+          while (performance.now() < end) {}
+          window.delayedSnapshot = true;
+        });
+      }
+    }`,
+  });
   await page.loading(() => page.send("Page.reload"));
   check((await page.next("snapshot"))?.byShip === false && !(await page.evaluate<boolean>(open)), "次は確認も船もなく入る");
   // 同じ機械の上なので、画面の時計のずれはほぼ 0 のはず。遅れると、歩いている途中のタップで丸が前に跳んでから戻る。
+  check(await page.waitFor("window.delayedSnapshot"), "snapshot を読むのを遅らせた");
+  await page.waitFor("Math.abs(window.clockOffset()) < 50", 3000);
   const offset = await page.evaluate<number>("window.clockOffset()");
   check(Math.abs(offset) < 50, `画面の時計が、サーバーの時計に合っている（ずれ ${offset} ms）`);
 
