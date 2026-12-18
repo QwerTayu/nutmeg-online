@@ -26,8 +26,8 @@ const MINUTE_MS = 60_000;
 // 画面の上に出る速報が見えている長さの見込み（client/src/toast.ts）。
 const TOAST_MIN_MS = 3000;
 const TOAST_MAX_MS = 6000;
-// 鐘楼とモニターがどちらも映る、広場のマス。出発点のまわりのどこからでも、画面に映っていてタップできる。
-const PLAZA_VIEWPOINT: Tile = { x: 19, y: 13 };
+// 鐘楼とモニターがどちらも映る、広場のマス。鐘楼とモニターの 2 マス下。
+const PLAZA_VIEWPOINT: Tile = { x: 20, y: 20 };
 
 type Setting = { readonly optedInAt: number | null; readonly org: string };
 
@@ -309,7 +309,20 @@ async function tapStructures(page: Page, me: string, view: View): Promise<void> 
 }
 
 // 画面で、鐘楼・モニター・上に出る速報・右上のメニューを確かめる。町は counting のあと（1/5、次の段まで 5/10）。
+// 画面を開く前に、仮のメンバーの WebSocket で、船着場から広場のマスまで歩かせておく。町は歩き終えるマスを保存するので、
+// 開いた画面は、船で着かずに広場のマスから始まる。
+async function walkToPlaza(town: string, m: Member): Promise<void> {
+  const peer = await Peer.connect(WS_URL, m.name, m.id, { town });
+  const from = (await peer.next("snapshot")).members.find((presence) => presence.memberId === m.id)?.motion.path[0];
+  const path = from && findPath(OUTDOOR, from, PLAZA_VIEWPOINT);
+  check(path != null, "船着場から、鐘楼とモニターが映る広場のマスまで歩ける", { from });
+  peer.send({ t: "move", map: OUTDOOR.id, path });
+  await peer.next("moved", (message) => message.memberId === m.id);
+  await peer.close();
+}
+
 async function screen(port: number, town: string, m: Member, latestNews: string): Promise<void> {
+  await walkToPlaza(town, m);
   const page = await Page.open(port);
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
   const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
@@ -317,16 +330,17 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
   }
   await page.loading(() => page.send("Page.reload"));
+  check(await page.waitFor('document.querySelector("#welcome").open'), "初回の設定が開く");
+  await page.click("#activity-opt-in");
+  await page.click("#enter");
   check(await page.waitFor(OPEN), "ログインの Cookie と町の Cookie で開くと、その町に画面がつながる");
-  const standing = (await page.next("snapshot"))?.members.find((presence) => presence.memberId === m.id)?.motion.path[0];
-  check(standing !== undefined, "snapshot に自分の丸がいる");
-  if (standing.x !== PLAZA_VIEWPOINT.x || standing.y !== PLAZA_VIEWPOINT.y) {
-    const from = await page.view(standing);
-    check(from !== undefined, "町の画面が、カメラを自分の丸に合わせて映す");
-    const walked = await page.walkTo(PLAZA_VIEWPOINT, m.id, from);
-    check(walked !== undefined, "広場の、鐘楼とモニターが映るマスまで歩く", { standing });
-    await sleep(((walked.motion.path.length - 1) / walked.motion.speed) * 1000 + 300);
-  }
+  const snapshot = await page.next("snapshot");
+  const standing = snapshot?.members.find((presence) => presence.memberId === m.id)?.motion.path[0];
+  check(
+    snapshot?.byShip === false && standing?.x === PLAZA_VIEWPOINT.x && standing.y === PLAZA_VIEWPOINT.y,
+    "前に広場まで歩いた人は、船で着かず、広場のマスに立つ",
+    { standing },
+  );
   const view = await page.view(PLAZA_VIEWPOINT);
   check(view !== undefined, "カメラが、広場のマスに立つ自分の丸に合う");
   const before = await plaza(page);

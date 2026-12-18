@@ -234,6 +234,9 @@ async function screen(port: number, town: string, m: Member, a: Member, b: Membe
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
   }
   await page.loading(() => page.send("Page.reload"));
+  check(await page.waitFor('document.querySelector("#welcome").open'), "初回の設定が開く");
+  await page.click("#activity-opt-in");
+  await page.click("#enter");
   check(await page.waitFor(OPEN), "ログインの Cookie と町の Cookie で開くと、その町に画面がつながる");
 
   const visitors = await openPanel(page);
