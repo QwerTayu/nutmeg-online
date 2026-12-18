@@ -39,7 +39,7 @@ const ENTER_FADE_MS = 300;
 const SITE_LINE = 0xf3e3c3;
 const POST = 0x6b4a2b;
 const SIGN = 0x8a5a2b;
-const YOU_RING_PX = 1.5;
+const RING_PX = 1.5;
 
 type Avatar = {
   readonly body: Phaser.GameObjects.Arc;
@@ -460,7 +460,7 @@ export class TownScene extends Phaser.Scene {
     const isYou = presence.memberId === this.town.you;
     const body = this.add.circle(0, 0, TILE_PX * 0.38, colorOf(presence.memberId)).setDepth(1);
     if (isYou) {
-      body.setStrokeStyle(YOU_RING_PX, 0xffffff);
+      body.setStrokeStyle(RING_PX, 0xffffff);
       this.cameras.main.startFollow(body, true, 1, 1, 0, this.followOffsetY);
     }
     const label = this.add
@@ -473,8 +473,8 @@ export class TownScene extends Phaser.Scene {
       if (!canvas || !body.active) return;
       const key = "avatar:" + presence.memberId;
       if (!this.textures.exists(key) && !this.textures.addCanvas(key, canvas)) return;
-      // 線は丸の縁をまたいで描かれるので、自分のアイコンは線の内側の半分まで広げる。
-      const size = 2 * (body.radius - (isYou ? YOU_RING_PX / 2 : 2));
+      // 自分の白い線は丸の縁をまたいで描かれるので、アイコンを線の内側の半分まで広げ、縁の太さをほかの人とそろえる。
+      const size = 2 * (body.radius - (isYou ? RING_PX / 2 : RING_PX));
       avatar.icon = this.add.image(body.x, body.y, key).setDepth(1).setDisplaySize(size, size).setVisible(body.visible);
     });
     return avatar;
