@@ -39,6 +39,7 @@ type Attachment = {
   readonly acceptedAt: number;
   // 連投の上限を数える、受け付けた吹き出しとスタンプの時刻。保存しない。
   readonly talk: TalkLog;
+  readonly clockCount?: number;
 };
 
 export class Town extends DurableObject<Env> {
@@ -116,6 +117,14 @@ export class Town extends DurableObject<Env> {
     const { memberId } = me.presence;
     const now = Date.now();
     switch (message.t) {
+      case "clock": {
+        // 町につないだときの 5 回だけ答える。吹き出しの回数には含めない。
+        const count = me.clockCount ?? 0;
+        if (count >= 5) return;
+        ws.serializeAttachment({ ...me, clockCount: count + 1 } satisfies Attachment);
+        ws.send(JSON.stringify({ ...message, serverNow: now } satisfies ServerMessage));
+        return;
+      }
       case "move": {
         const walked = walk(TOWN, me.presence, message.map, message.path, now);
         if (!walked.ok) return;
