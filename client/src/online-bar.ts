@@ -1,3 +1,4 @@
+import { avatarIcon } from "./avatar";
 import type { MemberId, Visitor } from "@nutmeg/shared";
 import { element } from "./element";
 import { type OnlineRow, avatarHue, namesThatFit } from "./online";
@@ -72,7 +73,7 @@ export class OnlineBar {
         const total = document.createElement("span");
         total.className = "total";
         total.textContent = visitTotal(days, totalMs);
-        item.append(who({ name, hue: avatarHue(memberId), you: memberId === you }), spans, total);
+        item.append(who({ memberId, name, hue: avatarHue(memberId), you: memberId === you }), spans, total);
         return item;
       }),
     );
@@ -111,13 +112,19 @@ export class OnlineBar {
   }
 }
 
-// 丸の色の点と名前。自分には「（自分）」を付ける。
-function who({ name, hue, you, bot }: Pick<OnlineRow, "bot" | "name" | "hue" | "you">): HTMLSpanElement {
+// アイコンと名前。自分には「（自分）」を付ける。
+function who({ memberId, name, hue, you, bot }: Pick<OnlineRow, "memberId" | "bot" | "name" | "hue" | "you">): HTMLSpanElement {
   const span = document.createElement("span");
   span.className = "who";
   const dot = document.createElement("i");
   dot.style.background = `hsl(${hue} 65% 60%)`;
   if (you) dot.classList.add("you");
+  void avatarIcon(memberId).then(icon => {
+    if (!icon) return;
+    const copy = icon.cloneNode() as HTMLCanvasElement;
+    copy.getContext("2d")?.drawImage(icon, 0, 0);
+    dot.append(copy);
+  });
   span.append(dot, you ? `${name}（自分）` : bot ? `${name}（ボット）` : name);
   return span;
 }

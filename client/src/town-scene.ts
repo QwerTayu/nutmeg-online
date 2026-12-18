@@ -1,3 +1,4 @@
+import { avatarIcon } from "./avatar";
 import {
   type Lot,
   type MapId,
@@ -41,6 +42,7 @@ const SIGN = 0x8a5a2b;
 
 type Avatar = {
   readonly body: Phaser.GameObjects.Arc;
+  icon?: Phaser.GameObjects.Image;
   readonly label: Phaser.GameObjects.Text;
   readonly bubble: SpeechBubble;
   readonly stamp: StampMark;
@@ -160,7 +162,7 @@ export class TownScene extends Phaser.Scene {
       const avatarsOnScreen = () => {
         return [...this.avatars]
           .filter(([, { body }]) => body.visible)
-          .map(([memberId, { body, label, bubble, stamp }]) => {
+          .map(([memberId, { body, icon, label, bubble, stamp }]) => {
             const center = worldOnScreen(body);
             const bubbleDrawn = bubble.drawn();
             const stampDrawn = stamp.drawn();
@@ -168,6 +170,7 @@ export class TownScene extends Phaser.Scene {
               memberId,
               name: label.text,
               body: center,
+              hasIcon: !!icon?.visible,
               radius: center.y - worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
               bubble: bubbleDrawn && {
                 text: bubbleDrawn.text,
@@ -207,6 +210,7 @@ export class TownScene extends Phaser.Scene {
     for (const [memberId, avatar] of this.avatars) {
       if (this.town.members.has(memberId)) continue;
       avatar.body.destroy();
+      avatar.icon?.destroy();
       avatar.label.destroy();
       avatar.bubble.destroy();
       avatar.stamp.destroy();
@@ -228,6 +232,7 @@ export class TownScene extends Phaser.Scene {
       const placed = settle(TOWN, presence, now);
       const shown = placed.map === this.here.id;
       avatar.body.setVisible(shown);
+      avatar.icon?.setVisible(shown);
       avatar.label.setVisible(shown);
       if (!shown) {
         avatar.bubble.prepare(undefined, 0, now, view);
@@ -237,6 +242,7 @@ export class TownScene extends Phaser.Scene {
       const { x, y } = (memberId === this.town.you ? this.arrival?.you : null) ?? positionAt(placed.motion, now);
       const centerX = origin.x + (x + 0.5) * TILE_PX;
       avatar.body.setPosition(centerX, origin.y + (y + 0.5) * TILE_PX);
+      avatar.icon?.setPosition(avatar.body.x, avatar.body.y);
       // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
       avatar.label.setText(presence.name).setPosition(centerX, origin.y + y * TILE_PX - 2);
       const bubble = avatar.bubble.prepare(this.town.said.get(memberId), centerX, now, view);
@@ -460,8 +466,15 @@ export class TownScene extends Phaser.Scene {
       .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: canvasPxPerTownPx() })
       .setOrigin(0.5, 1)
       .setDepth(1);
-    const avatar = { body, label, bubble: new SpeechBubble(this), stamp: new StampMark(this) };
+    const avatar: Avatar = { body, label, bubble: new SpeechBubble(this), stamp: new StampMark(this) };
     this.avatars.set(presence.memberId, avatar);
+    void avatarIcon(presence.memberId).then(canvas => {
+      if (!canvas || !body.active) return;
+      const key = "avatar:" + presence.memberId;
+      if (!this.textures.exists(key) && !this.textures.addCanvas(key, canvas)) return;
+      const size = 2 * (body.radius - (isYou ? 1.5 : 2));
+      avatar.icon = this.add.image(body.x, body.y, key).setDepth(1).setDisplaySize(size, size).setVisible(body.visible);
+    });
     return avatar;
   }
 
