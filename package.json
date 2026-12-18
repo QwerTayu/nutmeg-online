@@ -8,6 +8,7 @@
     "dev:client": "pnpm --filter @nutmeg/client dev",
     "db:migrate": "pnpm --filter @nutmeg/server db:migrate",
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
+    "check:bots": "pnpm --filter @nutmeg/scripts check:bots",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
     "check:harbor": "pnpm --filter @nutmeg/scripts check:harbor",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",

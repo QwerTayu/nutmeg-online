@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "check:sync": "node check-sync.ts",
+    "check:bots": "node check-bots.ts",
     "check:webhook": "node check-webhook.ts",
     "check:harbor": "node check-harbor.ts",
     "check:walk": "node check-walk.ts",
