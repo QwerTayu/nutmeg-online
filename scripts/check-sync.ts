@@ -100,6 +100,8 @@ async function main(): Promise<void> {
     "A の snapshot に、Cookie の ID と名前で A 自身がいる",
     aSnapshot,
   );
+  // 同じ機械の上なので、snapshot の serverNow は届いた時刻とほぼ同じはず。古い時刻だと、画面の時計が遅れ、歩いている途中のタップで丸が前に跳んでから戻る。
+  check(Math.abs(a.clockOffset) < 50, `snapshot の serverNow が、送った時刻になっている（ずれ ${a.clockOffset} ms）`, aSnapshot);
 
   const b = await Peer.connect(BASE_URL, "テスト B", bId, { town });
   const bSnapshot = await b.next("snapshot");

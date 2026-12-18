@@ -67,7 +67,7 @@ export class TownConnection {
       else if (this.status === "closed") void this.reconnect();
     });
     // 確かめるスクリプト（scripts/check-rejoin.ts）が、pong が来なかったときと同じく接続を捨てさせる。開発中だけ置く。
-    if (import.meta.env.DEV) Object.assign(window, { dropSocket: () => this.abandon() });
+    if (import.meta.env.DEV) Object.assign(window, { dropSocket: () => this.abandon(), clockOffset: () => this.clockOffset });
     this.connect();
   }
 

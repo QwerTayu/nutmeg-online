@@ -96,7 +96,8 @@ export class Town extends DurableObject<Env> {
       t: "snapshot",
       you: memberId,
       members: this.presences(),
-      serverNow: now,
+      // now は D1 を読む前の時刻。読むのが遅い（起きたばかりの町など）と古くなり、画面の時計が遅れるので、送る時刻を渡す。
+      serverNow: Date.now(),
       facility: facilityAt(this.built()),
       news: this.recentNews(),
       byShip,

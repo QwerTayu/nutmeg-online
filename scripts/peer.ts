@@ -37,7 +37,7 @@ export class Peer {
   private readonly view = new Map<string, Presence>();
   private readonly label: string;
   private readonly ws: WebSocket;
-  private clockOffset = 0;
+  clockOffset = 0;
   private pongs = 0;
   readonly closed: Promise<CloseEvent>;
 

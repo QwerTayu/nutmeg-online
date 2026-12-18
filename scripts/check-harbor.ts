@@ -47,6 +47,9 @@ async function screen(port: number): Promise<void> {
     await page.evaluate<boolean>('fetch("/auth/me/visits").then(r => r.json()).then(s => !s.optIn)'), "選んだ活動と入退室の設定が残る");
   await page.loading(() => page.send("Page.reload"));
   check((await page.next("snapshot"))?.byShip === false && !(await page.evaluate<boolean>(open)), "次は確認も船もなく入る");
+  // 同じ機械の上なので、画面の時計のずれはほぼ 0 のはず。遅れると、歩いている途中のタップで丸が前に跳んでから戻る。
+  const offset = await page.evaluate<number>("window.clockOffset()");
+  check(Math.abs(offset) < 50, `画面の時計が、サーバーの時計に合っている（ずれ ${offset} ms）`);
 
   const door = OUTDOOR.doors[0]!;
   const office = mapOf(TOWN, door.to.map);
