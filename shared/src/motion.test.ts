@@ -5,7 +5,7 @@ import {
   type Path,
   type Point,
   type Reroute,
-  WALK_SPEED,
+  WALK_SPEED, snap, walkEndsAt, validatePath, routePoint,
   positionAt,
   rerouteMove,
   standingAt,
@@ -136,18 +136,8 @@ describe("rerouteMove", () => {
     expectAt(motion, now + after(10), { x: 7, y: 4 });
   });
 
-  test("walks back along the path to an earlier tile", () => {
-    const now = T0 + after(2.25);
-    const motion = accepted(
-      reroute(along, now, [
-        { x: 5, y: 5 },
-        { x: 5, y: 6 },
-      ]),
-    );
-    expectAt(motion, now, { x: 7.25, y: 5 });
-    expectAt(motion, now + after(1.25), { x: 6, y: 5 });
-    expectAt(motion, now + after(2.25), { x: 5, y: 5 });
-    expectAt(motion, now + after(10), { x: 5, y: 6 });
+  test("付け替えは前後 1 マスまで", () => {
+    for (const x of [6.1875, 8.3125]) expect(reroute(along, T0 + after(2.25), [{ x, y: 5 }]).ok).toBe(false);
   });
 
   test("joins the path where the start tile is nearest to the avatar", () => {
@@ -209,13 +199,33 @@ describe("rerouteMove", () => {
     expect(reroute(standing, T0, [{ x: 6, y: 6 }])).toEqual({ ok: false, reason: "off-path" });
   });
 
-  test("rejects a diagonal step", () => {
-    expect(
-      reroute(standing, T0, [
-        { x: 5, y: 5 },
-        { x: 6, y: 6 },
-      ]),
-    ).toEqual({ ok: false, reason: "not-adjacent" });
+  test("斜めも毎秒4マスで進み、途中で止まれる", () => {
+    const motion = accepted(reroute(standing, T0, [{ x: 5, y: 5 }, { x: 8, y: 8 }]));
+    expect(walkEndsAt(motion) - T0).toBeCloseTo(after(3 * Math.SQRT2));
+    const now = T0 + 250;
+    expectAt(motion, now, { x: 5 + Math.SQRT1_2, y: 5 + Math.SQRT1_2 });
+    const stop = snap(positionAt(motion, now));
+    expect(stop).toEqual({ x: 5.6875, y: 5.6875 });
+    const stopped = accepted(reroute(motion, now, [stop]));
+    expectAt(stopped, now, positionAt(motion, now));
+    expectAt(stopped, now + 100, stop);
+  });
+
+  test("中心へ向かう途中も道を外れずに曲がる", () => {
+    const a = { x: 5.375, y: 5.25 }, b = { x: 5, y: 5 };
+    const current: Motion = { path: [a, b], startedAt: T0, speed: WALK_SPEED };
+    const now = T0 + 48;
+    const p = routePoint(current, now);
+    expect(p).toEqual({ x: 5.1875, y: 5.125 });
+    expectAt(accepted(reroute(current, now, [p])), now, positionAt(current, now));
+    expect(reroute(current, now, [{ x: 5.125, y: 5.0625 }]).ok).toBe(false);
+  });
+
+  test("点の刻み、体の幅、区間の角、全長を確かめる", () => {
+    expect(validatePath(open, [{ x: 2.1, y: 1 }])).toBe("off-grid");
+    expect(validatePath(walled, [{ x: 6.25, y: 5 }])).toBe("blocked");
+    expect(validatePath(walled, [{ x: 6, y: 4 }, { x: 7, y: 3 }])).toBe("blocked");
+    expect(validatePath(open, [{ x: 0, y: 0 }, ...Array.from({ length: 8 }, (_, i) => ({ x: i % 2 ? 0 : 19, y: 0 }))])).toBe("too-long");
   });
 
   test("rejects a step that stays on the same tile", () => {
@@ -224,7 +234,7 @@ describe("rerouteMove", () => {
         { x: 5, y: 5 },
         { x: 5, y: 5 },
       ]),
-    ).toEqual({ ok: false, reason: "not-adjacent" });
+    ).toEqual({ ok: false, reason: "duplicate" });
   });
 
   test("rejects a path longer than the cap", () => {
@@ -234,8 +244,8 @@ describe("rerouteMove", () => {
 
   test("rejects a path that goes over the cap once joined to the current path", () => {
     const now = T0 + after(0.5);
-    expect(reroute(along, now, backAndForth(7, MAX_PATH_TILES - 2)).ok).toBe(true);
-    expect(reroute(along, now, backAndForth(7, MAX_PATH_TILES - 1))).toEqual({ ok: false, reason: "too-long" });
+    expect(reroute(along, now, backAndForth(6, MAX_PATH_TILES - 2)).ok).toBe(true);
+    expect(reroute(along, now, backAndForth(6, MAX_PATH_TILES))).toEqual({ ok: false, reason: "too-long" });
   });
 
   test("rejects a path that leaves the town", () => {
@@ -280,7 +290,7 @@ describe("rerouteMove", () => {
 
   // 今の道が壁を通るのは、歩いている途中で地図が替わったときだけ。今の道に沿って戻ると壁を通るなら、断る。
   test("rejects a path that is joined to the current path across a wall", () => {
-    const now = T0 + after(3.25);
+    const now = T0 + after(1.75);
     const back: Path = [
       { x: 6, y: 5 },
       { x: 6, y: 6 },

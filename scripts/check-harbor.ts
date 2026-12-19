@@ -1,3 +1,4 @@
+import { pathLength } from "../shared/src/motion.ts";
 import { writeFileSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
 import { mapOf } from "../shared/src/town-map.ts";
@@ -115,7 +116,7 @@ async function screen(port: number): Promise<void> {
     await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen(${JSON.stringify(target)})`));
     const moved = await page.next("moved", 3000, m => m.memberId === me.id);
     check(moved !== undefined, `マス (${target.x}, ${target.y}) へ歩く`);
-    await sleep((moved.motion.path.length - 1) * 1000 / moved.motion.speed + 350);
+    await sleep(pathLength(moved.motion.path) * 1000 / moved.motion.speed + 350);
   }
   async function onMap(tile: typeof market, destination?: typeof market) {
     await page.click("#minimap");
@@ -133,7 +134,7 @@ async function screen(port: number): Promise<void> {
     }
     const end = move?.motion.path.at(-1);
     check(!opened && move !== undefined && end?.x === destination.x && end.y === destination.y, "地図が閉じて目的地へ歩く");
-    await sleep((move.motion.path.length - 1) * 1000 / move.motion.speed + 350);
+    await sleep(pathLength(move.motion.path) * 1000 / move.motion.speed + 350);
   }
   await onMap(market, market);
   const street = await location();

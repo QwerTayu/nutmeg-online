@@ -1,4 +1,4 @@
-import { type Presence, type Lot, holds, positionAt, standingAt, tilesIn, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
+import { clear, locate, onGrid, type Presence, type Lot, holds, standingAt, tilesIn, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
 
 const NEAR_SPAWN = 2;
 
@@ -18,15 +18,21 @@ function nearestGround(town: Town, point: Tile): Tile {
 
 export function outsideWorkshop(town: Town, tile: Tile): Tile {
   const lots = mapOf(town, town.spawn.map).lots;
-  return lots.some(l => l.built && l.name.startsWith("工房 ") && holds(l, tile)) ? nearestGround(town, tile) : tile;
+  return lots.some(l => l.built && l.name.startsWith("工房 ") && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
 }
 
 export function clearRoute(town: Town, built: readonly Lot[], person: Presence, now: number): Presence {
   if (person.map !== town.spawn.map) return person;
   const { motion } = person;
-  const first = Math.min(motion.path.length - 1, Math.floor(Math.max(0, now - motion.startedAt) * motion.speed / 1000));
-  if (!motion.path.slice(first).some(p => built.some(l => holds(l, p)))) return person;
-  const tile = nearestGround(town, positionAt(motion, now));
+  const { point, next } = locate(motion, now);
+  const map = { walkable: (p: Tile) => !built.some(l => holds(l, p)) };
+  let prev = point;
+  if (clear(map, point) && motion.path.slice(next).every(p => {
+    const safe = clear(map, prev, p);
+    prev = p;
+    return safe;
+  })) return person;
+  const tile = nearestGround(town, point);
   return { ...person, motion: standingAt(tile, now) };
 }
 
@@ -37,7 +43,7 @@ export function arrivalOf(town: Town, stored: StoredSpot | null, random: () => n
   if (stored !== null && map !== null) {
     const saved = { x: stored.x, y: stored.y };
     const tile = map === town.spawn.map ? outsideWorkshop(town, saved) : saved;
-    if (mapOf(town, map).walkable(tile)) return { spot: { map, tile }, byShip: false };
+    if (onGrid(tile) && clear(mapOf(town, map), tile)) return { spot: { map, tile }, byShip: false };
   }
   return { spot: { map: town.spawn.map, tile: landingTile(town, random) }, byShip: true };
 }

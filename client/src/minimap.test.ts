@@ -15,9 +15,9 @@ const person: Presence = {
   motion: { startedAt: 0, speed: 1, path: [{ x: 25, y: 36 }, { x: 26, y: 36 }, { x: 26, y: 35 }] },
 };
 
-test("角を曲がる前と後で道に沿う", () => {
-  expect(mapPoint(person, 500)).toMatchObject({ x: 25.5, y: 36, area: "市場通り", inside: false });
-  expect(mapPoint(person, 1500)).toMatchObject({ x: 26, y: 35.5 });
+test("地図の点は角の前後で今いるマスに置く", () => {
+  expect(mapPoint(person, 500)).toMatchObject({ x: 26, y: 36, area: "市場通り", inside: false });
+  expect(mapPoint(person, 1500)).toMatchObject({ x: 26, y: 36 });
 });
 
 test("扉に着いたら屋外の扉に点を残す", () => {

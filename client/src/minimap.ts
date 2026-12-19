@@ -1,4 +1,4 @@
-import { OUTDOOR, TOWN, TOWN_JSON, holds, type Tile, type Presence, type TownMap, mapOf, positionAt, regionAt, settle, tilesIn } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, TOWN_JSON, holds, type Tile, type Presence, type TownMap, mapOf, positionAt, tileOf, regionAt, settle, tilesIn } from "@nutmeg/shared";
 
 const colors: Record<string, string> = {
   sea: "#468ccb", sand: "#decc96", pier: "#684226", plaza: "#cdbfa4", road: "#b2a286",
@@ -21,8 +21,8 @@ export function mapColors(map: TownMap, json: typeof TOWN_JSON.town, structures:
 
 export function mapPoint(person: Presence, now: number, town = TOWN) {
   const { map, motion } = settle(town, person, now);
-  const point = positionAt(motion, now);
-  const area = regionAt(mapOf(town, map), { x: Math.round(point.x), y: Math.round(point.y) }).name;
+  const point = tileOf(positionAt(motion, now));
+  const area = regionAt(mapOf(town, map), point).name;
   if (map === OUTDOOR.id) return { map, ...point, area, inside: false };
   const door = mapOf(town, OUTDOOR.id).doors.find(d => d.to.map === map);
   if (!door) throw new Error("建物の扉がない");

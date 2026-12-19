@@ -63,3 +63,8 @@ describe("arrivalOf", () => {
     expect(new Set(arrivals.map(({ spot }) => `${spot.tile.x},${spot.tile.y}`)).size).toBeGreaterThan(1);
   });
 });
+
+test("小数の停止位置に戻る", () => {
+  const tile = { x: SPAWN.x + 0.1875, y: SPAWN.y - 0.125 };
+  expect(arrivalOf(TOWN, stored("town", tile))).toEqual({ spot: { map: OUTDOOR.id, tile }, byShip: false });
+});

@@ -1,3 +1,4 @@
+import { pathLength } from "../shared/src/motion.ts";
 import { createServer } from "node:http";
 import { findPath } from "../client/src/path.ts";
 import { Page, withChrome } from "./browser.ts";
@@ -134,7 +135,7 @@ async function verify(a: number, b: number) {
     await who.page.evaluate(`townSocket.send(JSON.stringify(${JSON.stringify({ t: "move", map: OUTDOOR.id, path })}))`);
     const m = await who.page.next("moved", 5000, (m) => m.memberId === who.memberId);
     check(!!m, "歩き始める");
-    await sleep((1000 * (path.length - 1)) / m.motion.speed + 500);
+    await sleep((1000 * pathLength(m.motion.path)) / m.motion.speed + 500);
   }
   const outside = route.slice(0, -1);
   await speaker.page.click("#mic");

@@ -117,3 +117,9 @@ describe("walk", () => {
     expect(walk(TOWN, inside, ROOM, [{ x: 1, y: 1 }, { x: 2, y: 1 }, { x: 3, y: 1 }], 0)).toEqual({ ok: false, reason: "out-of-bounds" });
   });
 });
+
+test("扉の中心まで行かずに止まってもくぐる", () => {
+  const placed = walking(OUT, row(1, 3, 3.75));
+  expect(settle(TOWN, placed, 187).map).toBe(OUT);
+  expect(settle(TOWN, placed, 188).map).toBe(ROOM);
+});

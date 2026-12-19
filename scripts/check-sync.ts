@@ -1,14 +1,14 @@
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Path, Presence, Tile, TownMap } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
-import { positionAt, tileAhead } from "../shared/src/motion.ts";
+import { positionAt, snap, pathLength } from "../shared/src/motion.ts";
 import { freshMemberId, freshTown } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
 
 const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
-// 道の始まりを今の位置から 1 マス以内で確かめる作りでは、4 マス/秒で約 250 ms より遅れて届いた曲がり角が捨てられた。
-const TURN_LAG_MS = 300;
+// 付け替えの上限は 1 マス（250 ms）。
+const TURN_LAG_MS = 200;
 const CONTINUITY_TILES = 0.05;
 // 同じ ID でほかの画面がつないだとき、サーバーが古い socket を閉じるコード。
 const CLOSE_REPLACED = 4000;
@@ -25,7 +25,7 @@ function copies(members: readonly Presence[], memberId: string): number {
 }
 
 function walkDuration(motion: Motion): number {
-  return ((motion.path.length - 1) / motion.speed) * 1000;
+  return (pathLength(motion.path) / motion.speed) * 1000;
 }
 
 // from〜to の間で、2 つの motion の位置がいちばん近づいたときの距離（マス）。
@@ -143,14 +143,13 @@ async function main(): Promise<void> {
   );
   await a.next("moved");
 
-  a.send({ t: "move", map: OUTDOOR.id, path: [end, { x: end.x + dx, y: end.y + dy }] });
   const corner: Tile = { x: end.x, y: end.y + dy };
-  const step: Path = [end, corner];
+  const step: Path = [end, { x: end.x + dx, y: end.y + dy }, corner];
   a.send({ t: "move", map: OUTDOOR.id, path: step });
   const afterDiagonal = await b.next("moved");
   check(
     isDeepStrictEqual(afterDiagonal.motion.path, step),
-    "斜めの move は流れず、B に次に届く moved はそのあとの正しい move",
+    "斜めの区間を含む道が B に届く",
     afterDiagonal.motion.path,
   );
   await a.next("moved");
@@ -160,9 +159,9 @@ async function main(): Promise<void> {
   a.send({ t: "move", map: OUTDOOR.id, path: straight });
   const straightMotion = (await a.next("moved")).motion;
   await b.next("moved");
-  // 次のマスに着く手前（1.9 マス）で曲がる。送るまでの間に、向かっていたマスを 1 マスより先まで通り過ぎる。
+  // 次のマスに着く手前（1.9 マス）で曲がる。
   await sleep(straightMotion.startedAt + (1.9 / straightMotion.speed) * 1000 - a.serverNow());
-  const turnFrom = tileAhead(straightMotion, a.serverNow());
+  const turnFrom = snap(positionAt(straightMotion, a.serverNow()));
   await sleep(TURN_LAG_MS);
   const sentAt = a.serverNow();
   const turn: Path = [turnFrom, ...[1, 2, 3, 4].map((n) => ({ x: turnFrom.x, y: turnFrom.y + dy * n }))];
