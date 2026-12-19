@@ -1,3 +1,4 @@
+import { pathLength } from "../shared/src/motion.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
@@ -63,7 +64,7 @@ function tileAroundWalls(from: Tile, view: View): Tile | undefined {
 }
 
 function walkDuration(motion: Motion): number {
-  return ((motion.path.length - 1) / motion.speed) * 1000;
+  return (pathLength(motion.path) / motion.speed) * 1000;
 }
 
 const LOGIN_SHOWN = `!document.getElementById("login").hidden`;

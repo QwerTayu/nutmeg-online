@@ -2,7 +2,7 @@ import { randomInt } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Path, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
-import { positionAt, tileAhead } from "../shared/src/motion.ts";
+import { positionAt, routePoint, tileOf, distance, walkEndsAt } from "../shared/src/motion.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { Peer, check, sleep, within } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
@@ -13,8 +13,8 @@ const BASE_URL = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 // くじの種。落ちたときに出る種を WALK_SEED に入れると、同じ行き先と待ち時間を選び直す（届く時刻のずれまでは同じにならない）。
 const SEED = Number(process.env.WALK_SEED ?? randomInt(2 ** 31));
 const MOVES = 6;
-// 道を作ってからサーバーに届くまでの遅れ。check-sync の曲がり角と同じく、300 ms まで。
-const MAX_LAG_MS = 300;
+// 道を作ってからサーバーに届くまでの遅れ。check-sync の曲がり角と同じく、付け替えの上限 1 マスに収まるようにする。
+const MAX_LAG_MS = 200;
 // 1 回に歩く歩数。長いと、確かめるのに時間がかかる。
 const MIN_STEPS = 2;
 const MAX_STEPS = 12;
@@ -34,10 +34,6 @@ function lottery(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-function endOf(motion: Motion): number {
-  return motion.startedAt + ((motion.path.length - 1) / motion.speed) * 1000;
 }
 
 function lastTile(path: Path): Tile {
@@ -65,11 +61,13 @@ async function move(walker: Walker): Promise<Move> {
   const current = peer.motionOf(id);
   if (current === undefined) throw new Error(`${walker.label} の画面に、自分の丸がいない`);
   const now = peer.serverNow();
-  const sent = randomWalk(random, tileAhead(current, now));
+  const start = routePoint(current, now);
+  const route = randomWalk(random, tileOf(start));
+  const sent: Path = distance(start, route[0]) ? [start, ...route] : route;
   await sleep(random() * MAX_LAG_MS);
   peer.send({ t: "move", map: OUTDOOR.id, path: sent });
   const moved = await peer.next("moved", (message) => message.memberId === id).catch(() => undefined);
-  return { sent, midWalk: now < endOf(current), motion: moved?.motion };
+  return { sent, midWalk: now < walkEndsAt(current), motion: moved?.motion };
 }
 
 // MOVES 回歩く。偶数回目のあとは歩いている途中で次を送り、奇数回目のあとは止まるまで待つ。
@@ -79,7 +77,7 @@ async function wander(walker: Walker): Promise<Move[]> {
     const done = await move(walker);
     moves.push(done);
     if (done.motion === undefined) return moves;
-    const left = endOf(done.motion) - walker.peer.serverNow();
+    const left = walkEndsAt(done.motion) - walker.peer.serverNow();
     await sleep(i % 2 === 0 ? left * (0.2 + 0.5 * walker.random()) : left + walker.random() * 300);
   }
   return moves;
@@ -93,7 +91,7 @@ function viewOf(peer: Peer, ids: readonly string[]): (Motion | undefined)[] {
 async function untilAllStop(peers: readonly Peer[], ids: readonly string[]): Promise<void> {
   const [first] = peers;
   if (first === undefined) return;
-  const ends = peers.flatMap((peer) => viewOf(peer, ids).map((motion) => (motion ? endOf(motion) : 0)));
+  const ends = peers.flatMap((peer) => viewOf(peer, ids).map((motion) => (motion ? walkEndsAt(motion) : 0)));
   await sleep(Math.max(0, ...ends) - first.serverNow() + 200);
 }
 
@@ -167,14 +165,14 @@ async function main(): Promise<void> {
   await Promise.all([move(a), move(b)]);
   const cWalk = await move(c);
   if (cWalk.motion === undefined) throw new Error("C の道が受け付けられない");
-  await sleep((endOf(cWalk.motion) - c.peer.serverNow()) * 0.4);
+  await sleep((walkEndsAt(cWalk.motion) - c.peer.serverNow()) * 0.4);
   const cutAt = c.peer.serverNow();
   await c.peer.close();
   for (const peer of others) await peer.next("left", (message) => message.memberId === c.id);
   const c2 = await connect("テスト C", c.id, random);
   for (const peer of others) await peer.next("joined", (message) => message.presence.memberId === c.id);
   const back = viewOf(c2.peer, ids);
-  check(cutAt < endOf(cWalk.motion), "C は、歩いている途中で切れた", { cutAt, end: endOf(cWalk.motion) });
+  check(cutAt < walkEndsAt(cWalk.motion), "C は、歩いている途中で切れた", { cutAt, end: walkEndsAt(cWalk.motion) });
   check(
     others.every((peer) => isDeepStrictEqual(viewOf(peer, ids), back)),
     "切れてつなぎ直した C の snapshot の 3 人の motion は、A と B の画面と同じ",
@@ -190,7 +188,7 @@ async function main(): Promise<void> {
   await Promise.all([move(a), move(b)]);
   const c2Walk = await move(c2);
   if (c2Walk.motion === undefined) throw new Error("つなぎ直した C の道が受け付けられない");
-  await sleep((endOf(c2Walk.motion) - c2.peer.serverNow()) * 0.4);
+  await sleep((walkEndsAt(c2Walk.motion) - c2.peer.serverNow()) * 0.4);
   const c3 = await connect("テスト C", c.id, random);
   for (const peer of others) await peer.next("joined", (message) => message.presence.memberId === c.id);
   const replaced = viewOf(c3.peer, ids);
