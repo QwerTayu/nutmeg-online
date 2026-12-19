@@ -120,7 +120,7 @@ async function run(port: number, second: number) {
         await sleep(500);
         await go(inside, 2, 10, OUTDOOR.id, 46, 33);
         await go(inside, 44, 37, OUTDOOR.id);
-        await go(inside, 46, 39, workshopId(8), 2, 9);
+        await go(inside, 46, 40, workshopId(8), 2, 9);
         check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は店先だけ");
         await shot(inside, "tm");
       }
