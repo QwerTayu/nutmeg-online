@@ -1,6 +1,6 @@
 # nutmeg-online
 
-NUTMEG の町を作る Web アプリ。何を作るかは NOTE.md に、どう作るか・どの順に作るかは PLAN.md に書いてある。
+NUTMEG の町を作る Web アプリ。何を作るかは NOTE.md に、どう作るか・どの順に作るかは PLAN.md に、実装で決めたことは ADR.md に書いてある。
 
 ## 手元で動かす
 
