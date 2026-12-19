@@ -30,7 +30,7 @@ const KINDS = {
   floor: { color: [154, 117, 82], walkable: true },
   counter: { color: [112, 78, 48], walkable: false },
   tree: { color: [46, 91, 51], walkable: false },
-  workshop: { color: [156, 124, 88], walkable: false },
+  workshop: { color: [156, 124, 88], walkable: true },
   rock: { color: [128, 126, 122], walkable: false },
 } as const satisfies Record<string, { color: Rgb; walkable: boolean }>;
 type Kind = keyof typeof KINDS;

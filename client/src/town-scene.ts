@@ -70,6 +70,7 @@ export class TownScene extends Phaser.Scene {
   private ship: Phaser.GameObjects.Container | undefined;
   private shipStartedAt: number | null = null;
   private arrival: Arrival | null = null;
+  private sites: Phaser.GameObjects.GameObject[] = [];
   private rooms: Phaser.GameObjects.GameObject[] = [];
   private shops: ReturnType<typeof drawWorkshop>[] = [];
   private drawnShops?: typeof this.town.workshops;
@@ -223,6 +224,10 @@ export class TownScene extends Phaser.Scene {
         house.destroy();
         label.destroy();
       }
+      for (const item of this.sites) item.destroy();
+      this.sites = mapOf(this.town.layout, OUTDOOR.id).lots
+        .filter(lot => !lot.built && lot.name.startsWith("工房 "))
+        .flatMap(lot => this.drawSite(this.boxOf(OUTDOOR, lot), "工房"));
       this.shops = this.drawnShops.map(shop => drawWorkshop(this, this.boxOf(OUTDOOR, workshopLot(shop.plot)), shop));
       this.origins = mapOrigins(this.town.layout);
       for (const item of this.rooms) item.destroy();
@@ -396,12 +401,12 @@ export class TownScene extends Phaser.Scene {
     }
     for (const lot of map.lots) {
       if (lot.built) this.drawBuildingName(this.boxOf(map, lot), lot);
-      else if (!lot.name.startsWith("工房 ")) this.drawSite(this.boxOf(map, lot), lot);
+      else if (!lot.name.startsWith("工房 ")) this.drawSite(this.boxOf(map, lot), lot.name);
     }
   }
 
   // 建設予定地。破線で囲い、四隅に杭を打ち、真ん中に名前の札を立てる。中は歩ける。
-  private drawSite(box: Box, lot: Lot): void {
+  private drawSite(box: Box, name: string) {
     const inset = 3;
     const left = box.left + inset;
     const top = box.top + inset;
@@ -430,7 +435,7 @@ export class TownScene extends Phaser.Scene {
       g.fillRect(x - 3, y - 3, 6, 6);
     }
     const sign = this.add
-      .text((box.left + box.right) / 2, (box.top + box.bottom) / 2, `${lot.name}\n建設予定地`, {
+      .text((box.left + box.right) / 2, (box.top + box.bottom) / 2, `${name}\n建設予定地`, {
         fontFamily: "sans-serif",
         fontSize: "11px",
         color: "#fff7e8",
@@ -441,7 +446,7 @@ export class TownScene extends Phaser.Scene {
       .setOrigin(0.5)
       .setDepth(0.5);
     const pad = 4;
-    this.add
+    const board = this.add
       .graphics()
       .fillStyle(POST)
       .fillRect(sign.x - 1.5, sign.y + sign.height / 2, 3, 6)
@@ -450,6 +455,7 @@ export class TownScene extends Phaser.Scene {
       .lineStyle(1, POST)
       .strokeRoundedRect(sign.x - sign.width / 2 - pad, sign.y - sign.height / 2 - pad / 2, sign.width + pad * 2, sign.height + pad, 3)
       .setDepth(0.4);
+    return [g, board, sign];
   }
 
   private drawBuildingName(box: Box, lot: Lot): void {

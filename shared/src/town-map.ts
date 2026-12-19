@@ -19,7 +19,7 @@ export type Region = TileRect & { readonly name: string; readonly bgm: string };
 // 扉。tile まで歩いて止まった人は、to に立つ。to は向こうの扉の前のマスで、扉ではない。
 export type Door = { readonly tile: Tile; readonly to: Spot };
 
-// 建物の区画。建っていれば、四角のマスは扉のほか歩けず、扉から中のマップに入る。建設予定地は工房の区画を除いて中を歩ける。
+// 建物の区画。建っていれば、四角のマスは扉のほか歩けず、扉から中のマップに入る。建設予定地は中を歩ける。
 export type Lot = TileRect & { readonly name: string; readonly built: boolean };
 
 // 広場に建てたもの。画面はこの四角の中に、鐘楼とモニターを描く。
@@ -343,8 +343,9 @@ export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
     });
     return { ...lot, built: true };
   });
+  const buildings = lots.filter(l => l.built && l.name.startsWith("工房 "));
   maps.set(outside.id, { ...outside, lots, doors,
-    walkable: p => outside.walkable(p) || doors.some(d => d.tile.x === p.x && d.tile.y === p.y),
+    walkable: p => (outside.walkable(p) && !buildings.some(l => holds(l, p))) || doors.some(d => d.tile.x === p.x && d.tile.y === p.y),
   });
   return { ...base, maps };
 }

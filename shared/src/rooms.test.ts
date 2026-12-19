@@ -14,6 +14,8 @@ test("workshop doors face the street and lead back to walkable ground", () => {
     const x = lot.x + (lot.x === 45 ? 1 : 2);
     const y = lot.y + lot.height - 1;
     expect(outside.doors.find(d => d.to.map === id)?.tile).toEqual({ x, y });
+    expect(outside.walkable(lot)).toBe(false);
+    expect(outside.walkable({ x, y })).toBe(true);
     const front = { x, y: y + 1 };
     expect(mapOf(town, id).doors[0]?.to).toEqual({ map: outside.id, tile: front });
     expect(mapOf(TOWN, outside.id).walkable(front)).toBe(true);

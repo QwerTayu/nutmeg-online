@@ -100,7 +100,7 @@ describe("the town (assets/maps)", () => {
     );
     expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(9);
     for (const lot of OUTDOOR.lots.filter(l => !l.built)) {
-      for (const tile of tilesIn(lot)) expect(OUTDOOR.walkable(tile), lot.name).toBe(!lot.name.startsWith("工房 "));
+      for (const tile of tilesIn(lot)) expect(OUTDOOR.walkable(tile), lot.name).toBe(true);
     }
   });
 

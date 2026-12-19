@@ -29,8 +29,7 @@ export function mapPoint(person: Presence, now: number, town = TOWN) {
   return { map, ...door.tile, area: area + "の中", inside: true };
 }
 
-const destinations = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height })
-  .filter(p => OUTDOOR.walkable(p) && !OUTDOOR.doors.some(d => d.tile.x === p.x && d.tile.y === p.y));
+const tiles = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height });
 
 export function mapTarget(tap: Tile, town = TOWN): Tile {
   const lot = OUTDOOR.lots.find(l => holds(l, tap));
@@ -40,5 +39,7 @@ export function mapTarget(tap: Tile, town = TOWN): Tile {
 
   // 上下左右のマス数で比べる。建物や海の上でも、押した場所に近い側に着く。
   const distance = (p: Tile) => Math.abs(p.x - tap.x) + Math.abs(p.y - tap.y);
+  const map = mapOf(town, OUTDOOR.id);
+  const destinations = tiles.filter(p => map.walkable(p) && !map.doors.some(d => d.tile.x === p.x && d.tile.y === p.y));
   return destinations.reduce((best, p) => distance(p) < distance(best) ? p : best);
 }
