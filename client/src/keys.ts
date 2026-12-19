@@ -1,4 +1,5 @@
-import { MAX_PATH_TILES, type Motion, type Path, type Tile, type TownMap } from "@nutmeg/shared";
+import { findPath } from "./path";
+import { MAX_PATH_TILES, distance, GRID, MAX_LENGTH, clear, snap, tileOf, type Point, type Path, type Tile, type TownMap } from "@nutmeg/shared";
 
 const up = { x: 0, y: -1 };
 const down = { x: 0, y: 1 };
@@ -15,48 +16,49 @@ export function changeKeys(keys: readonly string[], code: string, pressed: boole
 }
 
 export function direction(keys: readonly string[]): Tile | undefined {
-  return directions.get(keys.at(-1) ?? "");
-}
-
-export function steps(keys: readonly string[]): [Tile?, Tile?] {
-  const first = direction(keys);
-  if (!first) return [];
-  for (const key of [...keys].reverse()) {
-    const other = directions.get(key);
-    if (other && other.x * first.x + other.y * first.y === 0) return [first, other];
+  let x = 0, y = 0;
+  for (const key of keys) {
+    const d = directions.get(key);
+    if (d?.x) x = d.x;
+    if (d?.y) y = d.y;
   }
-  return [first];
+  return x || y ? { x, y } : undefined;
 }
 
-export function stopTile(motion: Motion, now: number): Tile | undefined {
-  const travelled = Math.max(0, now - motion.startedAt) * motion.speed / 1000;
-  return motion.path[Math.floor(travelled) + 1];
-}
-
-export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Tile, step: Tile, other?: Tile): Path {
-  const path: [Tile, ...Tile[]] = [start];
-  let tile = start;
-  while (path.length < MAX_PATH_TILES) {
+export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Point, step: Tile) {
+  const path: [Point, ...Point[]] = [start];
+  if (!step.x && !step.y) return { path, more: false };
+  const choices = [step];
+  if (step.x && step.y) choices.push({ x: step.x, y: 0 }, { x: 0, y: step.y });
+  let here = start, length = 0, run = 0;
+  let last: Tile | undefined;
+  while (true) {
+    const tile = tileOf(here);
     if (map.doors.some(d => d.tile.x === tile.x && d.tile.y === tile.y)) break;
-    let next = { x: tile.x + step.x, y: tile.y + step.y };
-    if (map.walkable(next)) {
-      if (other) [step, other] = [other, step];
-    } else {
-      if (!other) break;
-      next = { x: tile.x + other.x, y: tile.y + other.y };
-      if (!map.walkable(next)) break;
+    const advance = (d: Tile) => snap({ x: here.x + d.x / GRID, y: here.y + d.y / GRID });
+    const d = choices.find(d => clear(map, here, advance(d)));
+    if (!d) break;
+    const stride = Math.hypot(d.x, d.y) / GRID;
+    // 付け替えで前に足す区間を短く保つため、直線も 2 マス以内で区切る。
+    const extend = last === d && run + stride <= 2;
+    if (length + stride > MAX_LENGTH - 4 || (!extend && path.length >= MAX_PATH_TILES - 4)) {
+      return { path, more: true };
     }
-    tile = next;
-    path.push(tile);
+    here = advance(d);
+    if (extend) path.pop();
+    path.push(here);
+    run = (extend ? run : 0) + stride;
+    length += stride;
+    last = d;
   }
-  return path;
+  return { path, more: false };
 }
 
 export const keysBlocked = () => document.querySelector(
   "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
 );
 
-export function listenForWalk(turn: (step?: Tile, other?: Tile) => void): () => void {
+export function listenForWalk(turn: (step?: Tile) => void): () => void {
   let keys: readonly string[] = [];
   const release = () => {
     if (!keys.length) return;
@@ -71,10 +73,10 @@ export function listenForWalk(turn: (step?: Tile, other?: Tile) => void): () => 
     if (!directions.has(event.code)) return;
     event.preventDefault();
     if (event.repeat) return;
-    const before = steps(keys);
+    const before = direction(keys);
     keys = changeKeys(keys, event.code, pressed);
-    const after = steps(keys);
-    if (before[0] !== after[0] || before[1] !== after[1]) turn(...after);
+    const after = direction(keys);
+    if (before?.x !== after?.x || before?.y !== after?.y) turn(after);
   };
   const guard = () => { if (keys.length && blocked()) release(); };
   const observer = new MutationObserver(guard);
@@ -89,4 +91,12 @@ export function listenForWalk(turn: (step?: Tile, other?: Tile) => void): () => 
     controller.abort();
     observer.disconnect();
   };
+}
+
+export function tapPath(map: TownMap, point: Point, to: Tile): Path | null {
+  const start = snap(point);
+  const center = tileOf(start);
+  const path = findPath(map, center, to);
+  if (!path || !clear(map, start, center)) return null;
+  return distance(start, center) ? [start, ...path] : path;
 }

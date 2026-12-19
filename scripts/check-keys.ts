@@ -1,3 +1,5 @@
+import { isDeepStrictEqual } from "node:util";
+import { distance, positionAt } from "../shared/src/motion.ts";
 import { Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
@@ -68,36 +70,45 @@ async function walk(page: Page, other: Page) {
     await key("keyUp", "ArrowRight");
     await page.next("moved");
     const end = (await page.next("moved"))?.motion.path.at(-1);
-    x++;
-    check(end?.x === x && end.y === tile.y && page.movesSent === before + 2, `40 ms で離すと 1 マスで止まる（遅れ ${delay} ms）`);
+    check(end !== undefined && end.x > x && end.x < x + 0.5 && end.y === tile.y && page.movesSent === before + 2,
+      `40 ms で離すと半マス以内で止まる（遅れ ${delay} ms）`);
     await verifyStop(page, other, end);
+    x = end.x;
     if (delay) check(await page.evaluate("window.delayedMoves === 2"), "歩き始めと停止の返事を遅らせた");
   }
   await page.evaluate("window.moveDelay = 0");
   const beforeTurn = page.movesSent;
   await key("keyDown", "ArrowRight");
-  check((await page.next("moved")) !== undefined, "もう一度右に歩く");
-  await sleep((TOWN.spawn.tile.x + 8 - x) * 250 - 120);
+  const right = await page.next("moved");
+  check(right !== undefined, "もう一度右に歩く");
+  await sleep((21 - x) * 250);
   await key("keyDown", "ArrowUp");
   const turn = await page.next("moved");
-  const path = turn?.motion.path ?? [];
-  const i = path.findIndex(p => p.y === tile.y - 1);
-  const first = path[i];
-  check(first !== undefined && path[i + 1]?.x === first.x + 1 && path[i + 1]?.y === first.y &&
-    path[i + 2]?.x === first.x + 1 && path[i + 2]?.y === first.y - 1 && page.movesSent === beforeTurn + 2,
-    "右と上で階段を進み、押すたびに 1 通送る");
-  check(path.map(p => `${p.x},${p.y}`).join(" ").includes("23,32 23,31 23,30 23,29 24,29 24,28 25,28"),
-    "壁に沿って上へ進み、壁が途切れたら右と上の階段に戻る");
-  await sleep(950);
+  check(turn !== undefined, "右上へ曲がった");
+  const { path } = turn.motion;
+  const i = path.findIndex((p, k) => p.y < (path[k - 1]?.y ?? p.y));
+  const a = path[i - 1]!, b = path[i]!;
+  check(b.x - a.x === a.y - b.y && b.x - a.x > 1, "右上へ直線を歩く");
+  const speed = (m: typeof turn.motion, t: number) => 10 * distance(positionAt(m, t), positionAt(m, t + 100));
+  const t = turn.motion.startedAt + distance(path[0], a) * 250;
+  check(Math.abs(speed(turn.motion, t) - speed(right.motion, right.motion.startedAt)) < 0.001, "斜めと横の速さが同じ");
+  check(path.some((p, k) => p.x === 23.1875 && path[k + 1]?.x === p.x && path[k + 1]!.y < p.y),
+    "壁に当たると上に滑る");
+  check(await other.next("moved", 2000, m => isDeepStrictEqual(m, turn)) !== undefined, "別の画面も同じ道、時刻、速さを受け取る");
+  await sleep(1100);
   await key("keyUp", "ArrowRight");
   const straight = await page.next("moved");
-  check(straight !== undefined && straight.motion.path.slice(1).every(p => p.x === straight.motion.path[1]?.x), "右を離すと上だけに進む");
-  const afterTurn = page.movesSent;
-  await sleep(straight.motion.path.length * 250);
-  await key("keyDown", "ArrowUp", true);
+  check(straight !== undefined && straight.motion.path.at(-1)?.x === 23.1875, "右を離すと上に進む");
+  await sleep(180);
   await key("keyUp", "ArrowUp");
-  await sleep(200);
-  check(page.movesSent === afterTurn, "壁まで進んだら長押しでも離しても送らない");
+  const stop = (await page.next("moved"))?.motion.path.at(-1);
+  check(stop !== undefined && stop.x === 23.1875 && page.movesSent === beforeTurn + 4, "押す、曲がる、離すたびに1通");
+  await verifyStop(page, other, stop);
+  await page.loading(() => page.send("Page.reload"));
+  const saved = (await page.next("snapshot"))?.members.find(m => m.memberId === you);
+  check(isDeepStrictEqual(saved?.motion.path, [stop]), "読み込み直しても小数の停止位置にいる");
+  await verifyStop(page, other, stop);
+  const afterTurn = page.movesSent;
   for (const selector of ["#menu-button", "#online", "#minimap", "#stamp-button"]) {
     await page.click(selector);
     await key("keyDown", "ArrowRight");

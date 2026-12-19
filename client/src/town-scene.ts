@@ -1,11 +1,12 @@
 import { avatarIcon } from "./avatar";
-import { listenForWalk, keyPath, stopTile } from "./keys";
+import { listenForWalk, keyPath, tapPath } from "./keys";
 import {
   type Lot,
   type MapId,
   type MemberId,
   OUTDOOR,
-  type Path,
+  routePoint,
+  walkEndsAt,
   type Placed,
   type Point,
   type Presence,
@@ -29,7 +30,6 @@ import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
 import { drawRooms, drawWorkshop, workshopLot } from "./buildings";
 import { Minimap } from "./minimap-view";
-import { findPath } from "./path";
 import { type Arrival, arrivalAt } from "./ship";
 import { BellTower, type Box, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
@@ -96,7 +96,7 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
-    const removeKeys = listenForWalk((step, other) => this.walkByKey(step, other));
+    const removeKeys = listenForWalk(step => this.walkByKey(step));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, removeKeys);
     this.events.once(Phaser.Scenes.Events.DESTROY, removeKeys);
     // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
@@ -226,6 +226,7 @@ export class TownScene extends Phaser.Scene {
   }
 
   override update(): void {
+    if (this.continueAt && this.town.serverNow() >= this.continueAt.time) this.walkByKey(this.continueAt.step);
     if (this.drawnShops !== this.town.workshops) {
       this.drawnShops = this.town.workshops;
       for (const { house, label } of this.shops) {
@@ -542,31 +543,24 @@ export class TownScene extends Phaser.Scene {
     return avatar;
   }
 
-  // moved が返る前にキーを離しても、送った道を短くできるようにする。
-  private predicted: Placed | undefined;
+  private continueAt?: { step: Tile; time: number } | undefined;
+  // 返事が届く前に離したときだけ、送信時の道で停止点を計算する。
+  private pending: { before: Placed; after: Placed } | undefined;
 
-  private walkByKey(step?: Tile, other?: Tile): void {
+  private walkByKey(step?: Tile): void {
+    this.continueAt = undefined;
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || (this.arrival && !this.arrival.landed)) return;
-    const predicted = this.predicted?.map === me.map ? this.predicted : undefined;
-    if (!step) this.predicted = undefined;
-    const current = predicted ?? me;
-    const start = tileAhead(current.motion, now);
-    let path: Path = step ? keyPath(mapOf(this.town.layout, me.map), start, step, other) : [start];
-    if (path.length === 1) {
-      const stop = stopTile(current.motion, now);
-      if (!predicted || !stop) return;
-      path = [stop];
-    }
-    // マスの途中で曲がると、walk が道の先頭に 1 マス足す。
-    let result = walk(this.town.layout, current, me.map, path, now);
-    if (!result.ok && result.reason === "too-long") {
-      path = [start, ...path.slice(1, -1)];
-      result = walk(this.town.layout, current, me.map, path, now);
-    }
+    const current = this.pending?.before.motion === me.motion ? this.pending.after : me;
+    const start = routePoint(current.motion, now);
+    const { path, more } = step ? keyPath(mapOf(this.town.layout, me.map), start, step)
+      : { path: [start] as const, more: false };
+    if (path.length === 1 && now >= walkEndsAt(current.motion)) return;
+    const result = walk(this.town.layout, current, me.map, path, now);
     if (!result.ok) return;
-    if (step) this.predicted = result.placed;
+    this.pending = { before: me, after: result.placed };
+    if (step && more) this.continueAt = { step, time: walkEndsAt(result.placed.motion) - 150 };
     this.town.send({ t: "move", map: me.map, path });
   }
 
@@ -576,9 +570,10 @@ export class TownScene extends Phaser.Scene {
     if (me === undefined || (this.arrival !== null && !this.arrival.landed)) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = findPath(map, tileAhead(me.motion, now), tapTarget(map, tapped));
+    const path = tapPath(map, routePoint(me.motion, now), tapTarget(map, tapped));
     if (path !== null) {
-      this.predicted = undefined;
+      this.pending = undefined;
+      this.continueAt = undefined;
       this.town.send({ t: "move", map: me.map, path });
     }
   }
