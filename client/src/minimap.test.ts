@@ -1,6 +1,6 @@
 import { OUTDOOR, TOWN, TOWN_JSON, type MemberId, type Presence } from "@nutmeg/shared";
 import { expect, test } from "vitest";
-import { mapColors, mapPoint } from "./minimap";
+import { mapColors, mapPoint, mapTarget } from "./minimap";
 
 test("海、建物、鐘楼、モニターを別の色で塗る", () => {
   const colors = mapColors(OUTDOOR, TOWN_JSON.town, TOWN.structures);
@@ -22,4 +22,19 @@ test("角を曲がる前と後で道に沿う", () => {
 
 test("扉に着いたら屋外の扉に点を残す", () => {
   expect(mapPoint(person, 2000)).toEqual({ map: "harbor-office", x: 26, y: 35, area: "港の案内所の中", inside: true });
+});
+
+test("案内所は扉の前、工房や鐘楼、海は近くの地面を選ぶ", () => {
+  expect(mapTarget({ x: 26, y: 35 })).toEqual({ x: 26, y: 36 });
+  for (const tap of [{ x: 46, y: 16 }, { x: 16, y: 15 }, { x: 0, y: 49 }]) {
+    const target = mapTarget(tap);
+    expect(OUTDOOR.walkable(target)).toBe(true);
+    expect(OUTDOOR.doors.map(d => d.tile)).not.toContainEqual(target);
+    const distance = (p: typeof tap) => Math.abs(p.x - tap.x) + Math.abs(p.y - tap.y);
+    for (let y = 0; y < OUTDOOR.height; y++) {
+      for (let x = 0; x < OUTDOOR.width; x++) {
+        if (distance({ x, y }) < distance(target)) expect(OUTDOOR.walkable({ x, y })).toBe(false);
+      }
+    }
+  }
 });

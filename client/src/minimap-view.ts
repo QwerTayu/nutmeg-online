@@ -1,7 +1,7 @@
 import { workshopLot } from "./buildings";
-import { type Workshop, type MemberId, OUTDOOR, TOWN, TOWN_JSON, type Presence } from "@nutmeg/shared";
+import { type Tile, type Workshop, type MemberId, OUTDOOR, TOWN, TOWN_JSON, type Presence } from "@nutmeg/shared";
 import { element } from "./element";
-import { mapColors, mapPoint } from "./minimap";
+import { mapColors, mapPoint, mapTarget } from "./minimap";
 import { avatarHue } from "./online";
 import "./minimap.css";
 
@@ -43,7 +43,14 @@ export class Minimap {
   private markers = new Map<MemberId, ReturnType<typeof marker>>();
   private selected: MemberId | null = null;
 
-  constructor() {
+  constructor(walk: (tile: Tile) => boolean) {
+    this.chart.onclick = event => {
+      if (!this.dialog.open || !(event.target instanceof HTMLCanvasElement)) return;
+      const rect = event.target.getBoundingClientRect();
+      const x = Math.floor((event.clientX - rect.left) * OUTDOOR.width / rect.width);
+      const y = Math.floor((event.clientY - rect.top) * OUTDOOR.height / rect.height);
+      if (walk(mapTarget({ x, y }))) this.dialog.close();
+    };
     this.chart.append(drawMap());
     const labels = new Map<string, [number, number]>([
       ["丘", [4, 1]], ["広場", [36, 42]], ["船着場", [4, 78]],

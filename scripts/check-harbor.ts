@@ -107,11 +107,9 @@ async function screen(port: number): Promise<void> {
   await shot("full-map");
   const close = rect("map-close");
   check(await page.evaluate<boolean>(`${close}.right === ${small}.right && ${close}.bottom === ${small}.bottom`), "閉じるボタンは小さい地図と同じ右下にある");
-  await page.click("#chart");
-  await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen(${JSON.stringify(path[1])})`));
   await page.click("#map-close");
   check(await page.waitFor('document.querySelector("#map-corner #chart") && !document.querySelector("#full-map").open'), "閉じると小さい地図に戻る");
-  check(!await page.next("moved", 500, m => m.memberId === me.id), "地図の操作では歩かない");
+  check(!await page.next("moved", 500, m => m.memberId === me.id), "点と一覧を押しても歩かない");
 
   async function walk(target: typeof TOWN.spawn.tile) {
     await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen(${JSON.stringify(target)})`));
@@ -119,12 +117,30 @@ async function screen(port: number): Promise<void> {
     check(moved !== undefined, `マス (${target.x}, ${target.y}) へ歩く`);
     await sleep((moved.motion.path.length - 1) * 1000 / moved.motion.speed + 350);
   }
-  for (let i = 3; i < path.length - 1; i += 3) await walk(path[i]!);
-  await walk(market);
+  async function onMap(tile: typeof market, destination?: typeof market) {
+    await page.click("#minimap");
+    const chart = await page.evaluate<{left:number; top:number; width:number; height:number}>(rect("chart") + ".toJSON()");
+    await page.tap({
+      x: chart.left + (tile.x + 0.5) * chart.width / OUTDOOR.width,
+      y: chart.top + (tile.y + 0.5) * chart.height / OUTDOOR.height,
+    });
+    const move = await page.next("moved", destination ? 3000 : 500, m => m.memberId === me.id);
+    const opened = await page.evaluate<boolean>('document.querySelector("#full-map").open');
+    if (!destination) {
+      check(opened && !move, "屋内では地図が閉じず、歩かない");
+      await page.click("#map-close");
+      return;
+    }
+    const end = move?.motion.path.at(-1);
+    check(!opened && move !== undefined && end?.x === destination.x && end.y === destination.y, "地図が閉じて目的地へ歩く");
+    await sleep((move.motion.path.length - 1) * 1000 / move.motion.speed + 350);
+  }
+  await onMap(market, market);
   const street = await location();
   check(street.area === "市場通り" && street.bgm === "market", "水辺では市場通りの曲に替わる");
   await shot("market");
-  await walk(exit.to.tile);
+  await onMap({ x: 26, y: 31 }, exit.to.tile);
+  check((await location()).area === "市場通り", "案内所の前で止まる");
   await walk(door.tile);
   check(await page.waitFor(visible), "案内所に入ると中の人が見える");
   const inside = await location();
@@ -132,6 +148,7 @@ async function screen(port: number): Promise<void> {
   await peer.close();
   await sleep(400);
   await shot("office");
+  await onMap(start);
   await walk(exit.tile);
   await page.loading(() => page.send("Page.reload"));
   const back = (await page.next("snapshot"))?.members.find(m => m.memberId === me.id);

@@ -31,6 +31,7 @@ body:has(#palette:not([hidden])) #map-corner { bottom: calc(198px + env(safe-are
 #chart canvas { display: block; width: 100%; height: 100%; }
 #map-corner canvas { opacity: .9; }
 #chart span {
+  pointer-events: none;
   position: absolute;
   font-size: 11px;
   text-shadow: 0 0 3px black, 0 0 2px black;
@@ -75,8 +76,8 @@ body:has(#palette:not([hidden])) #map-corner { bottom: calc(198px + env(safe-are
   transform: translate(-50%, -50%);
   justify-content: center;
   padding: 0;
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
 }
 #map-list button::before, #chart button::before {
   content: "";

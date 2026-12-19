@@ -56,7 +56,11 @@ type Talking = { readonly avatar: Avatar; readonly x: number; readonly column: T
 
 export class TownScene extends Phaser.Scene {
   private readonly town: TownConnection;
-  private readonly minimap = new Minimap();
+  private readonly minimap = new Minimap(tile => {
+    if (this.me(this.town.serverNow())?.map !== OUTDOOR.id) return false;
+    this.walkTo(tile);
+    return true;
+  });
   private readonly avatars = new Map<MemberId, Avatar>();
   // マップごとの、1 枚の絵の上の左上（町の px）。
   private readonly origins = mapOrigins(TOWN);
