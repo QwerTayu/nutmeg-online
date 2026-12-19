@@ -58,21 +58,21 @@ async function run(port: number, second: number) {
     await page.screenshot(`${shots}/tower-${stage}.png`);
   };
   await capture(0);
-  const inside = await screen(second, 47, 33, visitor);
+  const inside = await screen(second, 46, 33, visitor);
   await inside.click("#minimap");
   await shot(inside, "guide");
   await inside.click("#map-close");
   const shop = workshopId(4);
-  await go(inside, 47, 32, shop, 2, 9);
+  await go(inside, 46, 32, shop, 2, 9);
   await shot(inside, "inside-1");
   await inside.click("#minimap");
   await shot(inside, "guide-inside");
   await inside.click("#map-close");
   check(await page.waitFor(`!window.avatarsOnScreen().some(a => a.memberId === "${visitor.id}") &&
-    [...document.querySelectorAll("#chart button")].some(d => d.ariaLabel === "見学" && d.style.left === "95%" && d.style.top === "65%") &&
+    [...document.querySelectorAll("#chart button")].some(d => d.ariaLabel === "見学" && d.style.left === "93%" && d.style.top === "65%") &&
     document.querySelector("#map-list").textContent.includes("青葉の工房の中")`), "外からは丸が消え、地図の点が扉に出る");
-  await go(inside, 2, 10, OUTDOOR.id, 47, 33);
-  await go(inside, 47, 32, shop, 2, 9);
+  await go(inside, 2, 10, OUTDOOR.id, 46, 33);
+  await go(inside, 46, 32, shop, 2, 9);
   const probe = await Peer.connect(WS_URL, visitor.name, visitor.id, { town });
   const state = await probe.next("snapshot");
   assert.equal(state.members.find(p => p.memberId === visitor.id)?.map, shop);
@@ -116,9 +116,9 @@ async function run(port: number, second: number) {
         await inside.loading(() => inside.send("Page.reload"));
         check(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4" && window.whereAmI().tile.y === 3'), "開き直しても展示室にいる");
         await sleep(500);
-        await go(inside, 2, 10, OUTDOOR.id, 47, 33);
+        await go(inside, 2, 10, OUTDOOR.id, 46, 33);
         await go(inside, 44, 37, OUTDOOR.id);
-        await go(inside, 47, 39, workshopId(8), 2, 9);
+        await go(inside, 46, 39, workshopId(8), 2, 9);
         check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は店先だけ");
         await shot(inside, "tm");
       }

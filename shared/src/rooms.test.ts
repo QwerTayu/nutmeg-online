@@ -3,6 +3,23 @@ import { workshopAt } from "./growth";
 import { mapOf, withWorkshops, workshopId } from "./town-map";
 import { TOWN } from "./town";
 
+test("workshop doors face the street and lead back to walkable ground", () => {
+  const shops = Array.from({ length: 9 }, (_, i) =>
+    workshopAt({ plot: i + 1, name: "例", kind: "PJ", color: "#abcdef" }, 0));
+  const town = withWorkshops(TOWN, shops);
+  const outside = mapOf(town, town.spawn.map);
+  for (const { plot } of shops) {
+    const lot = outside.lots.find(l => l.name === `工房 ${plot}`)!;
+    const id = workshopId(plot);
+    const x = lot.x + (lot.x === 45 ? 1 : 2);
+    const y = lot.y + lot.height - 1;
+    expect(outside.doors.find(d => d.to.map === id)?.tile).toEqual({ x, y });
+    const front = { x, y: y + 1 };
+    expect(mapOf(town, id).doors[0]?.to).toEqual({ map: outside.id, tile: front });
+    expect(mapOf(TOWN, outside.id).walkable(front)).toBe(true);
+  }
+});
+
 test.each([
   ["PJ", 0, false, false], ["PJ", 10, true, false], ["PJ", 20, true, true], ["TM", 20, false, false],
 ] as const)("rooms for %s after %i", (kind, built, bench, gallery) => {

@@ -41,5 +41,5 @@ test("案内所は扉の前、工房や鐘楼、海は近くの地面を選ぶ",
 
 test("工房を押すと南の扉の前で止まる", () => {
   const shop = workshopAt({ plot: 4, name: "例", color: "#123456", kind: "PJ" }, 0);
-  expect(mapTarget({ x: 45, y: 30 }, withWorkshops(TOWN, [shop]))).toEqual({ x: 47, y: 33 });
+  expect(mapTarget({ x: 45, y: 30 }, withWorkshops(TOWN, [shop]))).toEqual({ x: 46, y: 33 });
 });

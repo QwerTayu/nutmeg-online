@@ -321,6 +321,10 @@ export function workshopFloor(stage: number, { x, y }: Tile): boolean {
   return !(y === 10 && (x < 8 || x === 10));
 }
 
+export function isWestWorkshop(lot: Lot): boolean {
+  return lot.x < 43;
+}
+
 export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
   const outside = mapOf(base, base.spawn.map);
   const maps = new Map(base.maps);
@@ -329,7 +333,7 @@ export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
     const shop = shops.find(s => lot.name === `工房 ${s.plot}`);
     if (!shop) return lot;
     const id = workshopId(shop.plot);
-    const tile = { x: lot.x + 2, y: lot.y + lot.height - 1 };
+    const tile = { x: lot.x + (isWestWorkshop(lot) ? 2 : 1), y: lot.y + lot.height - 1 };
     doors.push({ tile, to: { map: id, tile: { x: 2, y: 9 } } });
     maps.set(id, {
       id, width: 11, height: 11, lots: [],
