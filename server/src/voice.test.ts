@@ -1,7 +1,12 @@
+import { VoiceUsage } from "./voice-usage";
 import { expect, it, vi } from "vitest";
 import { TOWN, OUTDOOR, standingAt, volume, type Presence, type MemberId } from "@nutmeg/shared";
 import { Voice } from "./voice";
 import type { Env } from "./env";
+function memory() {
+  const data = new Map<string, number>();
+  return { get: data.get.bind(data), put: vi.fn(data.set.bind(data)) } as unknown as SyncKvStorage;
+}
 function person(x: number, y = 0, map = OUTDOOR.id): Presence {
   return { map, motion: standingAt({ x, y }, 0), memberId: String(x) as MemberId, name: "旅人" };
 }
@@ -23,6 +28,7 @@ it("遠い人、別の地図、他人のセッションは SFU を呼ぶ前に�
     { REALTIME_APP_ID: "example", REALTIME_APP_TOKEN: "dummy" } as Env,
     () => people,
     () => TOWN,
+    memory(),
   );
   const api = vi.fn(async () => Response.json({ sessionId: "s", tracks: [{ mid: "0" }] }));
   vi.stubGlobal("fetch", api);
@@ -57,12 +63,13 @@ function setup(options: Partial<Env> = {}) {
   const sockets = Array.from({ length: 8 }, () => ({ send: vi.fn() }) as unknown as WebSocket);
   const people = new Map(sockets.map(ws => [ws, person(0)]));
   const env = { REALTIME_APP_ID: "example", REALTIME_APP_TOKEN: "dummy", ...options } as Env;
-  const voice = new Voice(env, () => people, () => TOWN);
+  const storage = memory();
+  const voice = new Voice(env, () => people, () => TOWN, storage);
   let id = 0;
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ sessionId: String(++id), tracks: [{ mid: "0" }] })));
   const publish = (ws: WebSocket) => voice.request(ws, { action: "publish", sdp: "offer" });
   const listen = (source: string) => voice.request(sockets[0]!, { action: "listen", source });
-  return { sockets, voice, publish, listen };
+  return { storage, sockets, voice, publish, listen };
 }
 it("接続中も含めて7本目の受信を断る", async () => {
   vi.useFakeTimers();
@@ -74,5 +81,62 @@ it("接続中も含めて7本目の受信を断る", async () => {
   } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  }
+});
+
+it("鍵があっても無効なら状態を送らず配信を断る", async () => {
+  try {
+    const { sockets, voice, publish } = setup({ VOICE_ENABLED: "false" });
+    voice.sync();
+    expect(sockets[0]!.send).not.toHaveBeenCalled();
+    await expect(publish(sockets[0]!)).rejects.toThrow();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("配信は数えず、受信の合計が上限に達したら全て閉じ、UTCの翌月に戻す", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-12-31T23:59:56Z"));
+  try {
+    const { sockets, storage, voice, publish, listen } = setup({ VOICE_MONTHLY_GB: "0.000005" });
+    const source = (await publish(sockets[1]!)).id!;
+    vi.advanceTimersByTime(2000);
+    await listen(source);
+    vi.advanceTimersByTime(1000);
+    expect(storage.get("voice:2026-12")).toBe(5000);
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/close"))).toHaveLength(2);
+    expect(sockets[0]!.send).toHaveBeenLastCalledWith(JSON.stringify({ t: "voice", speakers: [], stopped: true, resetAt: Date.UTC(2027, 0) }));
+    await expect(publish(sockets[1]!)).rejects.toThrow();
+    await expect(listen(source)).rejects.toThrow();
+    vi.advanceTimersByTime(1000);
+    await voice.request(sockets[0]!, { action: "status" });
+    expect(sockets[0]!.send).toHaveBeenLastCalledWith(JSON.stringify({ t: "voice", speakers: [], stopped: false }));
+    await publish(sockets[1]!);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("2本分を1分で保存し、月をまたぐ時間を分けて閉じたときに残す", () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-12-31T23:58:59Z"));
+  try {
+    const storage = memory();
+    const usage = new VoiceUsage(storage);
+    for (let i = 0; i < 60; i++) {
+      vi.advanceTimersByTime(1000);
+      usage.tick(2);
+    }
+    expect(storage.put).toHaveBeenCalledTimes(1);
+    expect(storage.get("voice:2026-12")).toBe(600000);
+    vi.advanceTimersByTime(2000);
+    usage.tick(2, true);
+    expect(storage.get("voice:2026-12")).toBe(610000);
+    expect(storage.get("voice:2027-01")).toBe(10000);
+    expect(new VoiceUsage(storage, "0.000009").stopped).toBe(true);
+  } finally {
+    vi.useRealTimers();
   }
 });

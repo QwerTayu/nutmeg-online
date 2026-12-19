@@ -1,6 +1,8 @@
 import type { Town } from "./town";
 
 export interface Env {
+  VOICE_ENABLED?: string;
+  VOICE_MONTHLY_GB?: string;
   REALTIME_APP_ID?: string;
   REALTIME_APP_TOKEN?: string;
   REALTIME_API_BASE?: string;

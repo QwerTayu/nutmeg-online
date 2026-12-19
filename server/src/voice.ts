@@ -1,3 +1,4 @@
+import { VoiceUsage } from "./voice-usage";
 import { MAX_LISTEN, volume, settle, type Presence, type Town, type Speaker } from "@nutmeg/shared";
 import type { Env } from "./env";
 
@@ -12,13 +13,20 @@ export class Voice {
   private links = new Set<Link>();
   private sent = new Map<WebSocket, string>();
   private timer?: ReturnType<typeof setInterval>;
+  private usage: VoiceUsage;
   constructor(
     private env: Env,
     private people: () => Map<WebSocket, Presence>,
     private layout: () => Town,
-  ) {}
+    storage: SyncKvStorage,
+  ) {
+    this.usage = new VoiceUsage(storage, env.VOICE_MONTHLY_GB);
+  }
+  private measure(closing = false) {
+    this.usage.tick([...this.links].filter(l => l.source).length, closing);
+  }
   get enabled() {
-    return !!(this.env.REALTIME_APP_ID && this.env.REALTIME_APP_TOKEN);
+    return this.env.VOICE_ENABLED !== "false" && !!(this.env.REALTIME_APP_ID && this.env.REALTIME_APP_TOKEN);
   }
   private async call(path: string, body: unknown, method = "POST") {
     const base = (process.env.NODE_ENV === "development" && this.env.REALTIME_API_BASE) || "https://rtc.live.cloudflare.com/v1";
@@ -40,9 +48,10 @@ export class Voice {
   }
   sync() {
     if (!this.enabled) return;
+    this.measure();
     const people = this.people(),
       now = Date.now();
-    for (const link of this.links) if (!this.valid(link, people)) this.close(link);
+    for (const link of this.links) if (this.usage.stopped || !this.valid(link, people)) this.close(link);
     for (const ws of this.sent.keys()) if (!people.has(ws)) this.sent.delete(ws);
     for (const [ws, p] of people) {
       const speakers: Speaker[] = [];
@@ -51,7 +60,8 @@ export class Voice {
         if (other && !link.source && link.ready && settle(this.layout(), other, now).map === settle(this.layout(), p, now).map)
           speakers.push({ memberId: other.memberId, sessionId: link.id, trackName: "mic" });
       }
-      const state = JSON.stringify({ t: "voice", speakers });
+      const stopped = this.usage.stopped;
+      const state = JSON.stringify({ t: "voice", speakers, stopped, resetAt: stopped ? this.usage.resetAt : undefined });
       if (this.sent.get(ws) !== state) {
         ws.send(state);
         this.sent.set(ws, state);
@@ -63,6 +73,7 @@ export class Voice {
     }
   }
   private close(link: Link) {
+    if (link.source && this.links.has(link)) this.measure(true);
     this.links.delete(link);
     if (link.mid !== undefined) this.stop(link);
   }
@@ -73,6 +84,15 @@ export class Voice {
   }
   async request(ws: WebSocket, m: Record<string, unknown>) {
     if (!this.enabled) throw Error();
+    if (m.action === "status") {
+      this.sync();
+      return {};
+    }
+    this.measure();
+    if (this.usage.stopped) {
+      this.sync();
+      throw Error();
+    }
     const own = [...this.links].find((l) => l.owner === ws && l.id === m.id);
     if (m.action === "close" && own) {
       this.close(own);

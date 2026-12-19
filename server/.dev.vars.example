@@ -20,3 +20,7 @@ REALTIME_APP_ID=
 REALTIME_APP_TOKEN=
 # 手元の偽物を使うときだけ両方を dummy にし、次の行を有効にする。
 # REALTIME_API_BASE=http://127.0.0.1:8799
+
+# false で停止。月の送信量の見積もりの上限（GB、UTC の暦月）。
+VOICE_ENABLED=true
+VOICE_MONTHLY_GB=800

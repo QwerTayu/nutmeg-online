@@ -25,6 +25,8 @@ const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
 
 export class TownConnection {
+  private voiceTimer?: ReturnType<typeof setInterval>;
+  private notice = document.createElement("span");
   voice: Voice | undefined;
   readonly members = new Map<MemberId, Presence>();
   // メンバーごとに、いちばん新しい吹き出しとスタンプ。いつまで出すかは、描くときに at から決める。
@@ -95,6 +97,8 @@ export class TownConnection {
 
   private setStatus(next: ConnectionStatus): void {
     if (next !== "open") {
+      clearInterval(this.voiceTimer);
+      this.notice.remove();
       this.voice?.destroy();
       this.voice = undefined;
     }
@@ -119,8 +123,24 @@ export class TownConnection {
       if (event.data === PONG) this.heartbeat.pong();
       else {
         const message = JSON.parse(String(event.data));
-        if (message.t === "voice") (this.voice ??= new Voice(this, socket)).receive(message);
-        else this.receive(message);
+        if (message.t === "voice") {
+          if (message.stopped) {
+            // 月替わりを待つ間、町が眠れるように画面から問い合わせる。
+            clearInterval(this.voiceTimer);
+            this.voiceTimer = setInterval(() => {
+              if (this.serverNow() >= message.resetAt && socket.readyState === WebSocket.OPEN)
+                socket.send(JSON.stringify({ t: "voice", action: "status", seq: 0 }));
+            }, 1000);
+            this.voice?.destroy();
+            this.voice = undefined;
+            this.notice.textContent = "今月はボイスチャットを使えません";
+            document.querySelector("#talk")!.prepend(this.notice);
+          } else if (message.speakers) {
+            clearInterval(this.voiceTimer);
+            this.notice.remove();
+            (this.voice ??= new Voice(this, socket)).receive(message);
+          } else this.voice?.receive(message);
+        } else this.receive(message);
       }
     });
     socket.addEventListener("close", (event) => this.lost(socket, event.code === CLOSE_REPLACED ? "replaced" : "closed"));

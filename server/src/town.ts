@@ -71,7 +71,7 @@ type Attachment = {
 };
 
 export class Town extends DurableObject<Env> {
-  private voice = new Voice(this.env, () => new Map(this.openSockets().map(ws => [ws, (ws.deserializeAttachment() as Attachment).presence])), () => this.layout);
+  private voice = new Voice(this.env, () => new Map(this.openSockets().map(ws => [ws, (ws.deserializeAttachment() as Attachment).presence])), () => this.layout, this.ctx.storage.kv);
   private readonly visits: VisitLog;
 
   constructor(ctx: DurableObjectState, env: Env) {
