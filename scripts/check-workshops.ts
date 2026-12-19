@@ -7,35 +7,47 @@ import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSessio
 import { addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { fakeEvent, postWebhook } from "./webhook.ts";
+import { workshopId } from "../shared/src/town-map.ts";
 import { OUTDOOR } from "./town.ts";
 const WORKER_URL = process.env.GROW_WORKER_URL ?? "http://127.0.0.1:8787";
 const WS_URL = WORKER_URL.replace(/^http/, "ws");
 const PAGE_URL = process.env.GROW_URL ?? "http://localhost:5173";
 const town = freshTown();
 const m = { id: freshMemberId(), login: "octocat", name: "旅人" };
+const visitor = { id: freshMemberId(), login: "example", name: "見学" };
 const shots = process.env.WORKSHOP_SHOTS;
 
-async function screen(port: number, x: number, y: number) {
-  const peer = await Peer.connect(WS_URL, m.name, m.id, { town });
-  const from = (await peer.next("snapshot")).members.find((presence) => presence.memberId === m.id)?.motion.path[0];
+async function screen(port: number, x: number, y: number, member = m) {
+  const peer = await Peer.connect(WS_URL, member.name, member.id, { town });
+  const from = (await peer.next("snapshot")).members.find((presence) => presence.memberId === member.id)?.motion.path[0];
   const path = from && findPath(OUTDOOR, from, {x,y});
   check(path != null, "撮影地点まで歩ける", { from });
   peer.send({ t: "move", map: OUTDOOR.id, path });
-  await peer.next("moved", (message) => message.memberId === m.id);
+  await peer.next("moved", (message) => message.memberId === member.id);
   await peer.close();
   const page = await Page.open(port);
-  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
-  const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
+  const session = signedSession({ memberId: member.id, login: member.login, name: member.name });
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
   }
-  await page.loading(() => page.send("Page.reload"));
+  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
   assert(await page.waitFor("!!window.whereAmI?.()"));
   await sleep(600);
   return page;
 }
 
-async function run(port: number) {
+async function go(page: Page, x: number, y: number, map: string, tx = x, ty = y) {
+  await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen({x:${x},y:${y}})`));
+  check(await page.waitFor(`window.whereAmI()?.map === "${map}" && window.whereAmI().tile.x === ${tx} && window.whereAmI().tile.y === ${ty}`, 6000),
+    `${map} の ${tx},${ty} に着く`, await page.evaluate("window.whereAmI()"));
+  await sleep(500);
+}
+
+async function shot(page: Page, name: string) {
+  if (shots) await page.screenshot(`${shots}/${name}.png`);
+}
+
+async function run(port: number, second: number) {
   const observer = await Peer.connect(WS_URL, "確認", freshMemberId(), { town });
   await observer.next("snapshot");
   let page = await screen(port, 20, 20);
@@ -46,6 +58,30 @@ async function run(port: number) {
     await page.screenshot(`${shots}/tower-${stage}.png`);
   };
   await capture(0);
+  const inside = await screen(second, 47, 33, visitor);
+  await inside.click("#minimap");
+  await shot(inside, "guide");
+  await inside.click("#map-close");
+  const shop = workshopId(4);
+  await go(inside, 47, 32, shop, 2, 9);
+  await shot(inside, "inside-1");
+  await inside.click("#minimap");
+  await shot(inside, "guide-inside");
+  await inside.click("#map-close");
+  check(await page.waitFor(`!window.avatarsOnScreen().some(a => a.memberId === "${visitor.id}") &&
+    [...document.querySelectorAll("#chart button")].some(d => d.ariaLabel === "見学" && d.style.left === "95%" && d.style.top === "65%") &&
+    document.querySelector("#map-list").textContent.includes("青葉の工房の中")`), "外からは丸が消え、地図の点が扉に出る");
+  await go(inside, 2, 10, OUTDOOR.id, 47, 33);
+  await go(inside, 47, 32, shop, 2, 9);
+  const probe = await Peer.connect(WS_URL, visitor.name, visitor.id, { town });
+  const state = await probe.next("snapshot");
+  assert.equal(state.members.find(p => p.memberId === visitor.id)?.map, shop);
+  probe.send({ t: "move", map: shop, path: [{x:2,y:9},{x:3,y:9},{x:4,y:9},{x:5,y:9},{x:6,y:9}] });
+  await assert.rejects(probe.next("moved", msg => msg.memberId === visitor.id, 500), /届かない/);
+  check(await probe.ping(), "1 段目では作業場への道を断る");
+  await probe.close();
+  await inside.loading(() => inside.send("Page.reload"));
+  assert(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4"'));
   const pj = "octocat/Hello-World";
   const b = "octocat/Spoon-Knife";
   const repos = ["octocat/example","octocat/other",pj,pj,pj,pj,b,b,b,b];
@@ -73,6 +109,19 @@ async function run(port: number) {
       assert.equal(step.workshops[0]?.stage, stage);
       check(step.headline && await page.waitFor(`!document.querySelector("#toast").hidden && document.querySelector("#toast").textContent.includes("青葉の工房が ${stage} 段")`), `工房の ${stage} 段目の速報が出る`);
       await capture(stage);
+      if (stage === 2) await go(inside, 8, 9, shop);
+      else await go(inside, 8, 3, shop);
+      await shot(inside, "inside-" + stage);
+      if (stage === 3) {
+        await inside.loading(() => inside.send("Page.reload"));
+        check(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4" && window.whereAmI().tile.y === 3'), "開き直しても展示室にいる");
+        await sleep(500);
+        await go(inside, 2, 10, OUTDOOR.id, 47, 33);
+        await go(inside, 44, 37, OUTDOOR.id);
+        await go(inside, 47, 39, workshopId(8), 2, 9);
+        check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は店先だけ");
+        await shot(inside, "tm");
+      }
     }
     if (i === 7) {
       page = await screen(port, 45, 37);
@@ -92,10 +141,10 @@ assert(!localD1("SELECT plot FROM guilds LIMIT 1")[0]?.length, "ギルドが空�
 const path = (file: string) => fileURLToPath(new URL(file, import.meta.url));
 execFileSync(process.execPath, [path("./guilds.ts"), path("../guilds.example.json")]);
 try {
-  addMembers([m]);
-  localD1(`UPDATE members SET settings_confirmed=1, activity_opt_in=1, opted_in_at=1 WHERE github_id=${Number(m.id)}`);
-  await withChrome("workshops", run);
+  addMembers([m, visitor]);
+  localD1(`UPDATE members SET settings_confirmed=1, activity_opt_in=1, opted_in_at=1 WHERE github_id IN (${Number(m.id)},${Number(visitor.id)})`);
+  await withChrome("workshops", port => withChrome("inside", second => run(port, second)));
 } finally {
   localD1("DELETE FROM guild_repositories; DELETE FROM guilds");
-  removeMembers([m]);
+  removeMembers([m, visitor]);
 }
