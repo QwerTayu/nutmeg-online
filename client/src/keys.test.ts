@@ -40,12 +40,14 @@ test("後から押した上と右を交互に進み、逆向きなら後のキ�
   expect(path).toHaveLength(MAX_PATH_TILES);
 });
 
-test("壁で片方が塞がるとその先も直進し、扉か壁で止まる", () => {
-  const map = { ...floor, walkable: ({ x, y }: Tile) => x < 4 && !(x === 1 && y === -2) };
+test("壁に沿って進み、壁が途切れたら交互に進み、両方が壁か扉に着いたら止まる", () => {
+  const map = { ...floor, walkable: ({ x, y }: Tile) => x <= 4 && y >= -3 && !(x < 3 && y === -2) };
   const tile = { x: 2, y: -1 };
   const door = { tile, to: { map: OUTDOOR.id, tile: start } };
   const path = [start, up, { x: 1, y: -1 }, tile];
-  expect(keyPath(map, start, up, right)).toEqual([...path, { x: 3, y: -1 }]);
+  expect(keyPath(map, start, up, right)).toEqual([
+    ...path, { x: 3, y: -1 }, { x: 3, y: -2 }, { x: 4, y: -2 }, { x: 4, y: -3 },
+  ]);
   expect(keyPath({ ...map, doors: [door] }, start, up, right)).toEqual(path);
 });
 

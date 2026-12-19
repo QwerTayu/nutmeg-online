@@ -38,15 +38,15 @@ export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Tile, s
   let tile = start;
   while (path.length < MAX_PATH_TILES) {
     if (map.doors.some(d => d.tile.x === tile.x && d.tile.y === tile.y)) break;
-    const next = { x: tile.x + step.x, y: tile.y + step.y };
-    if (!map.walkable(next)) {
+    let next = { x: tile.x + step.x, y: tile.y + step.y };
+    if (map.walkable(next)) {
+      if (other) [step, other] = [other, step];
+    } else {
       if (!other) break;
-      step = other;
-      other = undefined;
-      continue;
+      next = { x: tile.x + other.x, y: tile.y + other.y };
+      if (!map.walkable(next)) break;
     }
     tile = next;
-    if (other) [step, other] = [other, step];
     path.push(tile);
   }
   return path;

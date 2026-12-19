@@ -86,6 +86,8 @@ async function walk(page: Page, other: Page) {
   check(first !== undefined && path[i + 1]?.x === first.x + 1 && path[i + 1]?.y === first.y &&
     path[i + 2]?.x === first.x + 1 && path[i + 2]?.y === first.y - 1 && page.movesSent === beforeTurn + 2,
     "右と上で階段を進み、押すたびに 1 通送る");
+  check(path.map(p => `${p.x},${p.y}`).join(" ").includes("23,32 23,31 23,30 23,29 24,29 24,28 25,28"),
+    "壁に沿って上へ進み、壁が途切れたら右と上の階段に戻る");
   await sleep(950);
   await key("keyUp", "ArrowRight");
   const straight = await page.next("moved");
