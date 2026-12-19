@@ -1,5 +1,5 @@
 import furniture from "./furniture.json";
-import { OUTDOOR, type Workshop } from "@nutmeg/shared";
+import { isWestWorkshop, OUTDOOR, type Workshop } from "@nutmeg/shared";
 import type Phaser from "phaser";
 import art from "./buildings.json";
 import { canvasPxPerTownPx } from "./scale";
@@ -22,8 +22,9 @@ export function drawPixels(g: Phaser.GameObjects.Graphics, stage: number, shop?:
     guild, roof, shade: mix(guild, 0, 0.3), joint: mix(roof, 0, 0.25), upper: mix(roof, 0xffffff, 0.18),
   };
   g.clear();
+  const mirror = shop && isWestWorkshop(workshopLot(shop.plot));
   for (const [x,y,w,h,ink] of pixels as [number,number,number,number,string][]) {
-    g.fillStyle(colors[ink] ?? parseInt(ink.slice(1), 16)).fillRect(x,y,w,h);
+    g.fillStyle(colors[ink] ?? parseInt(ink.slice(1), 16)).fillRect(mirror ? 64 - x - w : x,y,w,h);
   }
 }
 
