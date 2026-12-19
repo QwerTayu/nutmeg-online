@@ -321,9 +321,9 @@ export class Page {
 }
 
 // 使い捨てのプロフィールで Chrome を立ち上げ、run が終わったら（落ちても）止めて、プロフィールを消す。
-export async function withChrome(name: string, run: (port: number) => Promise<void>): Promise<void> {
+export async function withChrome(name: string, run: (port: number) => Promise<void>, flags: string[] = []): Promise<void> {
   const profile = mkdtempSync(join(tmpdir(), `${name}-`));
-  const chrome = spawn(findChrome(), ["--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], {
+  const chrome = spawn(findChrome(), [...flags, "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], {
     stdio: "ignore",
   });
   const exited = new Promise((resolve) => chrome.once("exit", resolve));
