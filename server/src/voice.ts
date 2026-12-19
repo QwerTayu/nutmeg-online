@@ -28,12 +28,12 @@ export class Voice {
   get enabled() {
     return this.env.VOICE_ENABLED !== "false" && !!(this.env.REALTIME_APP_ID && this.env.REALTIME_APP_TOKEN);
   }
-  private async call(path: string, body: unknown, method = "POST") {
+  private async call(path: string, body?: unknown, method = "POST") {
     const base = (process.env.NODE_ENV === "development" && this.env.REALTIME_API_BASE) || "https://rtc.live.cloudflare.com/v1";
     const res = await fetch(base + "/apps/" + this.env.REALTIME_APP_ID + "/sessions/" + path, {
       method,
       headers: { Authorization: "Bearer " + this.env.REALTIME_APP_TOKEN, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!res.ok) throw Error();
     const result = await res.json<Result>();
@@ -113,7 +113,7 @@ export class Voice {
     this.links.add(link);
     this.timer ??= setInterval(() => this.sync(), 200);
     try {
-      const { sessionId } = await this.call("new", {});
+      const { sessionId } = await this.call("new");
       if (!sessionId || !this.links.has(link) || !this.valid(link)) throw Error();
       link.id = sessionId;
       const result = await this.call(

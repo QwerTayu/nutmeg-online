@@ -59,6 +59,29 @@ it("遠い人、別の地図、他人のセッションは SFU を呼ぶ前に�
   }
 });
 
+it("本物の SFU と同じく、セッションは本文なしで作る", async () => {
+  const a = { send: vi.fn() } as unknown as WebSocket;
+  const voice = new Voice(
+    { REALTIME_APP_ID: "example", REALTIME_APP_TOKEN: "dummy" } as Env,
+    () => new Map([[a, person(0)]]),
+    () => TOWN,
+    memory(),
+  );
+  const api = vi.fn(async (_url: string, init: RequestInit) =>
+    init.body === undefined ? Response.json({ sessionId: "s", tracks: [{ mid: "0" }] }) : new Response(null, { status: 400 }),
+  );
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) =>
+    url.endsWith("/sessions/new") ? api(url, init) : Response.json({ tracks: [{ mid: "0" }] }),
+  ));
+  try {
+    await voice.request(a, { action: "publish", sdp: "offer" });
+    expect(api).toHaveBeenCalledTimes(1);
+  } finally {
+    voice.sync();
+    vi.unstubAllGlobals();
+  }
+});
+
 function setup(options: Partial<Env> = {}) {
   const sockets = Array.from({ length: 8 }, () => ({ send: vi.fn() }) as unknown as WebSocket);
   const people = new Map(sockets.map(ws => [ws, person(0)]));
