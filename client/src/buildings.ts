@@ -1,3 +1,4 @@
+import furniture from "./furniture.json";
 import { OUTDOOR, type Workshop } from "@nutmeg/shared";
 import type Phaser from "phaser";
 import art from "./buildings.json";
@@ -44,4 +45,50 @@ export function drawWorkshop(scene: Phaser.Scene, box: Box, shop: Workshop) {
     house.fillStyle(0x7fd17f).fillRect(18,-3,28 * (shop.stage - 1 + shop.progress / 10) / 2,2);
   }
   return { house, label, stage: shop.stage };
+}
+
+export function drawRooms(scene: Phaser.Scene, x: number, y: number, shop: Workshop) {
+  const g = scene.add.graphics().setPosition(x, y).setScale(2);
+  const guild = parseInt(shop.color.slice(1), 16);
+  function rect(x: number, y: number, w: number, h: number, color: number) {
+    g.fillStyle(color).fillRect(x, y, w, h);
+  }
+  function floor(x: number, y: number, w: number, h: number) {
+    rect(x, y, w, h, 0x9a7048);
+    for (let i = 0; i < h; i += 4) {
+      rect(x, y + i + 3, w, 1, 0x7a5636);
+      for (let j = (i / 4 * 5) % 12; j < w; j += 12) rect(x + j, y + i, 1, 3, 0x7a5636);
+    }
+  }
+  function room(x: number, y: number, w: number, items: typeof furniture.shop) {
+    rect(x, y, w, 16, 0x5a6078);
+    rect(x, y, w, 3, 0x7a80a0);
+    for (const dy of [8, 13]) rect(x, y + dy, w, 1, 0x474c62);
+    for (let i = 6; i < w; i += 10) rect(x + i, y + 3, 1, 5, 0x474c62);
+    floor(x, y + 16, w, 64);
+    for (const [dx, dy, width, height, ink] of items as [number,number,number,number,string][]) {
+      rect(x + dx, y + dy, width, height, ink === "guild" ? guild : parseInt(ink.slice(1), 16));
+    }
+  }
+  room(0, 96, 80, furniture.shop);
+  rect(22, 146, 36, 14, guild);
+  rect(32, 172, 16, 8, 0x51301d);
+  rect(34, 166, 12, 6, 0x7a2e2e);
+  if (shop.stage >= 2) {
+    rect(80, 96, 16, 80, 0x474c62);
+    rect(80, 96, 16, 3, 0x7a80a0);
+    floor(80, 144, 16, 16);
+    room(96, 96, 80, furniture.bench);
+  }
+  if (shop.stage >= 3) {
+    room(0, 0, 176, furniture.gallery);
+    rect(0, 80, 176, 16, 0x474c62);
+    rect(0, 80, 176, 3, 0x7a80a0);
+    for (const dx of [32, 128]) floor(dx, 80, 16, 32);
+  }
+  const sign = scene.add.text(x + 80, y + 370, shop.name + "の工房", {
+    fontFamily: "sans-serif", fontSize: "12px", color: "#ffe8ba", resolution: canvasPxPerTownPx(),
+  }).setOrigin(0.5, 0);
+  sign.setScale(Math.min(1, 156 / sign.width));
+  return [g, sign];
 }

@@ -43,13 +43,15 @@ export class Minimap {
   private markers = new Map<MemberId, ReturnType<typeof marker>>();
   private selected: MemberId | null = null;
 
+  private town = TOWN;
+
   constructor(walk: (tile: Tile) => boolean) {
     this.chart.onclick = event => {
       if (!this.dialog.open || !(event.target instanceof HTMLCanvasElement)) return;
       const rect = event.target.getBoundingClientRect();
       const x = Math.floor((event.clientX - rect.left) * OUTDOOR.width / rect.width);
       const y = Math.floor((event.clientY - rect.top) * OUTDOOR.height / rect.height);
-      if (walk(mapTarget({ x, y }))) this.dialog.close();
+      if (walk(mapTarget({ x, y }, this.town))) this.dialog.close();
     };
     this.chart.append(drawMap());
     const labels = new Map<string, [number, number]>([
@@ -80,7 +82,8 @@ export class Minimap {
     };
   }
 
-  workshops(shops: Workshop[]) {
+  workshops(shops: Workshop[], town: typeof TOWN) {
+    this.town = town;
     const map = drawMap();
     const ctx = map.getContext("2d")!;
     for (const shop of shops) {
@@ -92,6 +95,7 @@ export class Minimap {
   }
 
   show(members: ReadonlyMap<MemberId, Presence>, you: MemberId | null, now: number) {
+    let inside = false;
     let changed = false;
     for (const [id, item] of this.markers) {
       if (members.has(id)) continue;
@@ -115,7 +119,8 @@ export class Minimap {
         name.textContent = dot.ariaLabel = title;
         changed = true;
       }
-      const point = mapPoint(person, now);
+      const point = mapPoint(person, now, this.town);
+      if (id === you) inside = point.inside;
       dot.style.left = (point.x + 0.5) * 100 / OUTDOOR.width + "%";
       dot.style.top = (point.y + 0.5) * 100 / OUTDOOR.height + "%";
       if (area.textContent !== point.area) area.textContent = point.area;
@@ -128,7 +133,8 @@ export class Minimap {
       this.count.textContent = "町にいる人 " + rows.filter(p => !p.bot).length;
     }
     const picked = this.selected && this.markers.get(this.selected);
-    const line = picked ? picked.name.textContent + " ・ " + picked.area.textContent : "点か名前を押すと、今いる場所が分かります";
+    const line = picked ? picked.name.textContent + " ・ " + picked.area.textContent :
+      inside ? "点か名前で場所を確認。建物の中からは歩けません" : "点か名前で場所を確認。地面を押すと歩きます";
     if (this.picked.textContent !== line) this.picked.textContent = line;
   }
 }

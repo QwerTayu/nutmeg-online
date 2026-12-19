@@ -19,12 +19,12 @@ export function mapColors(map: TownMap, json: typeof TOWN_JSON.town, structures:
   return pixels;
 }
 
-export function mapPoint(person: Presence, now: number) {
-  const { map, motion } = settle(TOWN, person, now);
+export function mapPoint(person: Presence, now: number, town = TOWN) {
+  const { map, motion } = settle(town, person, now);
   const point = positionAt(motion, now);
-  const area = regionAt(mapOf(TOWN, map), { x: Math.round(point.x), y: Math.round(point.y) }).name;
+  const area = regionAt(mapOf(town, map), { x: Math.round(point.x), y: Math.round(point.y) }).name;
   if (map === OUTDOOR.id) return { map, ...point, area, inside: false };
-  const door = OUTDOOR.doors.find(d => d.to.map === map);
+  const door = mapOf(town, OUTDOOR.id).doors.find(d => d.to.map === map);
   if (!door) throw new Error("建物の扉がない");
   return { map, ...door.tile, area: area + "の中", inside: true };
 }
@@ -32,10 +32,10 @@ export function mapPoint(person: Presence, now: number) {
 const destinations = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height })
   .filter(p => OUTDOOR.walkable(p) && !OUTDOOR.doors.some(d => d.tile.x === p.x && d.tile.y === p.y));
 
-export function mapTarget(tap: Tile): Tile {
+export function mapTarget(tap: Tile, town = TOWN): Tile {
   const lot = OUTDOOR.lots.find(l => holds(l, tap));
-  const door = OUTDOOR.doors.find(d => lot && holds(lot, d.tile));
-  const exit = door && mapOf(TOWN, door.to.map).doors.find(d => d.to.map === OUTDOOR.id);
+  const door = mapOf(town, OUTDOOR.id).doors.find(d => lot && holds(lot, d.tile));
+  const exit = door && mapOf(town, door.to.map).doors.find(d => d.to.map === OUTDOOR.id);
   if (exit) return exit.to.tile;
 
   // 上下左右のマス数で比べる。建物や海の上でも、押した場所に近い側に着く。

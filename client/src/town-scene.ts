@@ -7,7 +7,7 @@ import {
   type Placed,
   type Point,
   type Presence,
-  TOWN,
+  TOWN, workshopId,
   TOWN_JSON,
   type Tile,
   type TileRect,
@@ -24,7 +24,7 @@ import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
 import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
-import { drawWorkshop, workshopLot } from "./buildings";
+import { drawRooms, drawWorkshop, workshopLot } from "./buildings";
 import { Minimap } from "./minimap-view";
 import { findPath } from "./path";
 import { type Arrival, arrivalAt } from "./ship";
@@ -63,13 +63,14 @@ export class TownScene extends Phaser.Scene {
   });
   private readonly avatars = new Map<MemberId, Avatar>();
   // マップごとの、1 枚の絵の上の左上（町の px）。
-  private readonly origins = mapOrigins(TOWN);
+  private origins = mapOrigins(TOWN);
   // 自分がいるマップ。カメラは、このマップの中だけを映す。
   private here: TownMap = OUTDOOR;
   // 船で着くところを見せている間の、船の絵と、今の船と自分の丸。
   private ship: Phaser.GameObjects.Container | undefined;
   private shipStartedAt: number | null = null;
   private arrival: Arrival | null = null;
+  private rooms: Phaser.GameObjects.GameObject[] = [];
   private shops: ReturnType<typeof drawWorkshop>[] = [];
   private drawnShops?: typeof this.town.workshops;
   private tower: BellTower | undefined;
@@ -161,7 +162,7 @@ export class TownScene extends Phaser.Scene {
       const plazaOnScreen = () => {
         const tower = this.tower?.drawn();
         const monitor = this.monitor?.drawn();
-        if (this.here !== OUTDOOR || tower == null || monitor === undefined) return null;
+        if (this.here.id !== OUTDOOR.id || tower == null || monitor === undefined) return null;
         return {
           facility: { label: tower.label, bar: tower.bar, ...boxOnScreen(tower.box) },
           monitor: { text: monitor.text, scroll: monitor.scroll, ...boxOnScreen(monitor.box) },
@@ -207,7 +208,7 @@ export class TownScene extends Phaser.Scene {
         if (me === undefined) return null;
         const { x, y } = positionAt(me.motion, now);
         const tile = { x: Math.round(x), y: Math.round(y) };
-        const region = regionAt(mapOf(TOWN, me.map), tile);
+        const region = regionAt(mapOf(this.town.layout, me.map), tile);
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
       const workshopSigns = () => this.shops.map(s => [s.label.text, s.stage]);
@@ -223,7 +224,15 @@ export class TownScene extends Phaser.Scene {
         label.destroy();
       }
       this.shops = this.drawnShops.map(shop => drawWorkshop(this, this.boxOf(OUTDOOR, workshopLot(shop.plot)), shop));
-      this.minimap.workshops(this.drawnShops);
+      this.origins = mapOrigins(this.town.layout);
+      for (const item of this.rooms) item.destroy();
+      this.rooms = this.drawnShops.flatMap(shop => {
+        const { x, y } = this.originOf(workshopId(shop.plot));
+        return drawRooms(this, x, y, shop);
+      });
+      this.minimap.workshops(this.drawnShops, this.town.layout);
+      this.here = this.town.layout.maps.get(this.here.id) ?? OUTDOOR;
+      this.frame();
     }
     this.tower?.show(this.town.facility);
     this.monitor?.show(this.town.news);
@@ -238,7 +247,7 @@ export class TownScene extends Phaser.Scene {
     }
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(TOWN, me.map));
+    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(this.town.layout, me.map));
     this.sail(me, now);
     this.minimap.show(this.town.members, this.town.you, now);
     const origin = this.originOf(this.here.id);
@@ -250,7 +259,7 @@ export class TownScene extends Phaser.Scene {
     for (const presence of this.town.members.values()) {
       const { memberId } = presence;
       const avatar = this.avatars.get(memberId) ?? this.addAvatar(presence);
-      const placed = settle(TOWN, presence, now);
+      const placed = settle(this.town.layout, presence, now);
       const shown = placed.map === this.here.id;
       avatar.body.setVisible(shown);
       avatar.icon?.setVisible(shown);
@@ -301,7 +310,7 @@ export class TownScene extends Phaser.Scene {
   // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
   private me(now: number): Placed | undefined {
     const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
-    return you && settle(TOWN, you, now);
+    return you && settle(this.town.layout, you, now);
   }
 
   // 船で着いたときは、船が海から入り江に入って泊まり、自分の丸が船着場に降りるまでを見せる。丸は船の上に描き、カメラも船を追う。
@@ -462,17 +471,21 @@ export class TownScene extends Phaser.Scene {
   // 自分の丸は、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く。
   private frame(): void {
     const canvas = this.game.canvas.getBoundingClientRect();
+    const shop = this.town.workshops.find(s => workshopId(s.plot) === this.here.id);
+    const width = shop?.stage === 1 ? 5 : this.here.width;
+    const top = shop && shop.stage < 3 ? 6 : 0;
+    const fit = shop ? Math.min(1, canvas.width / ((width + 1) * TILE_CSS_PX)) : 1;
     const { followOffsetY, bounds } = framing(
       this.coveredByBars(),
-      { width: this.here.width * TILE_PX, height: this.here.height * TILE_PX },
-      TILE_CSS_PX / TILE_PX,
+      { width: width * TILE_PX, height: (this.here.height - top) * TILE_PX },
+      fit * TILE_CSS_PX / TILE_PX,
       { width: canvas.width, height: canvas.height },
     );
     const origin = this.originOf(this.here.id);
     this.followOffsetY = followOffsetY;
     this.cameras.main
-      .setZoom(canvasPxPerTownPx())
-      .setBounds(origin.x + bounds.x, origin.y + bounds.y, bounds.width, bounds.height)
+      .setZoom(fit * canvasPxPerTownPx())
+      .setBounds(origin.x + bounds.x, origin.y + top * TILE_PX + bounds.y, bounds.width, bounds.height)
       .setFollowOffset(0, followOffsetY);
   }
 
@@ -514,7 +527,7 @@ export class TownScene extends Phaser.Scene {
     const now = this.town.serverNow();
     const me = this.me(now);
     if (me === undefined || (this.arrival !== null && !this.arrival.landed)) return;
-    const map = mapOf(TOWN, me.map);
+    const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = findPath(map, tileAhead(me.motion, now), tapTarget(map, tapped));
     if (path !== null) this.town.send({ t: "move", map: me.map, path });
