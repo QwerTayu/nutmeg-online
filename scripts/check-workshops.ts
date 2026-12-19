@@ -109,6 +109,8 @@ async function run(port: number, second: number) {
       assert.equal(step.workshops[0]?.stage, stage);
       check(step.headline && await page.waitFor(`!document.querySelector("#toast").hidden && document.querySelector("#toast").textContent.includes("青葉の工房が ${stage} 段")`), `工房の ${stage} 段目の速報が出る`);
       await capture(stage);
+      check(await inside.waitFor(`window.workshopSigns().some(([name, level]) => name === "青葉" && level === ${stage})`),
+        `室内の画面にも工房の ${stage} 段目が反映される`);
       if (stage === 2) await go(inside, 8, 9, shop);
       else await go(inside, 8, 3, shop);
       await shot(inside, "inside-" + stage);
