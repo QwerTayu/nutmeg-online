@@ -1,4 +1,4 @@
-import { volume, type Speaker, type MemberId } from "@nutmeg/shared";
+import { MAX_LISTEN, volume, type Speaker, type MemberId } from "@nutmeg/shared";
 import type { TownConnection } from "./connection";
 import { keysBlocked } from "./keys";
 
@@ -6,6 +6,9 @@ type Reply = { seq: number; error?: boolean; id: string; description: RTCSession
 type Call = { pc: RTCPeerConnection; id?: string; gain?: GainNode };
 export function space(on: boolean, hold: boolean, down: boolean, blocked: boolean) {
   return blocked ? on : hold ? down : down ? !on : on;
+}
+export function nearest(levels: Map<string, number>) {
+  return [...levels].sort((a, b) => b[1] - a[1]).slice(0, MAX_LISTEN);
 }
 async function local(pc: RTCPeerConnection) {
   await pc.setLocalDescription();
@@ -193,18 +196,22 @@ export class Voice {
   }
   private update() {
     const me = this.town.you && this.town.members.get(this.town.you);
-    const wanted = new Set(["mic"]);
+    const levels = new Map<string, number>();
+    const now = this.town.serverNow();
     for (const { memberId, sessionId } of this.speakers) {
       const other = this.town.members.get(memberId as MemberId);
       if (!me || !other || me === other) continue;
-      const level = volume(this.town.layout, me, other, this.town.serverNow());
-      if (!level) continue;
-      wanted.add(sessionId);
+      const level = volume(this.town.layout, me, other, now);
+      if (level) levels.set(sessionId, level);
+    }
+    const selected = nearest(levels);
+    const wanted = new Set(["mic", ...selected.map(([id]) => id)]);
+    for (const key of this.retry.keys()) if (!wanted.has(key)) this.retry.delete(key);
+    for (const key of this.calls.keys()) if (!wanted.has(key)) this.stop(key);
+    for (const [sessionId, level] of selected) {
       if (!this.calls.has(sessionId) && Date.now() >= (this.retry.get(sessionId) ?? 0)) void this.start(sessionId);
       const gain = this.calls.get(sessionId)?.gain;
       gain?.gain.setTargetAtTime(level, this.audio.currentTime, 0.03);
     }
-    for (const key of this.retry.keys()) if (!wanted.has(key)) this.retry.delete(key);
-    for (const key of this.calls.keys()) if (!wanted.has(key)) this.stop(key);
   }
 }

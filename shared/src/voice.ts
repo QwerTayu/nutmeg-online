@@ -1,5 +1,6 @@
 import { settle, positionAt, type Placed } from "./motion";
 import type { Town } from "./town-map";
+export const MAX_LISTEN = 6;
 export const RANGE = 3,
   EDGE_GAIN = 0.3;
 export function volume(layout: Town, a: Placed, b: Placed, now: number) {

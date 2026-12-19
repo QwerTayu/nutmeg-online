@@ -1,4 +1,4 @@
-import { volume, settle, type Presence, type Town, type Speaker } from "@nutmeg/shared";
+import { MAX_LISTEN, volume, settle, type Presence, type Town, type Speaker } from "@nutmeg/shared";
 import type { Env } from "./env";
 
 type Link = { owner: WebSocket; source?: Link; mid?: string; id: string; ready: boolean };
@@ -89,6 +89,7 @@ export class Voice {
     if (publish ? typeof m.sdp !== "string" : m.action !== "listen" || !source) throw Error();
     const link: Link = { owner: ws, id: "", ready: false, ...(!publish && source ? { source } : {}) };
     if (!this.valid(link) || [...this.links].some((l) => l.owner === ws && l.source === link.source)) throw Error();
+    if (link.source && [...this.links].filter((l) => l.owner === ws && l.source).length >= MAX_LISTEN) throw Error();
     this.links.add(link);
     this.timer ??= setInterval(() => this.sync(), 200);
     try {
