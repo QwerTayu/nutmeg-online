@@ -68,6 +68,8 @@
         display: none;
       }
       #menu {
+        max-height: 80dvh;
+        overflow: auto;
         position: fixed;
         top: calc(32px + env(safe-area-inset-top));
         right: calc(4px + env(safe-area-inset-right));
@@ -80,7 +82,7 @@
         font-size: 13px;
         line-height: 1.5;
       }
-      :is(#menu, #welcome) label {
+      :is(#menu, #welcome) label:not([hidden]) {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -115,7 +117,25 @@
         border-radius: 16px;
         font: 14px/1.6 system-ui;
       }
-      #welcome h2 { margin: 0 0 16px; }
+      #welcome h2, #push-sheet h2 { margin: 0 0 16px; }
+      #push-sheet {
+        margin: auto auto 0;
+        width: min(360px, 84vw);
+        max-height: 80dvh;
+        background: #243044;
+        color: white;
+        border: 1px solid #586982;
+        border-radius: 16px 16px 0 0;
+        padding: 20px 20px calc(20px + env(safe-area-inset-bottom));
+        font: 14px/1.6 system-ui;
+      }
+      #push-sheet::backdrop { background: #0008; }
+      #push-sheet label { display: block; padding: 4px; }
+      #push-sheet select { padding: 6px; font-size: 16px; }
+      #push-sheet h3 { font-size: 14px; margin-bottom: 4px; }
+      #push-members { max-height: 24dvh; overflow: auto; background: #172438; }
+      #push-sheet button, #push-open { width: 100%; margin-top: 10px; padding: 10px; border: none; border-radius: 8px; background: #a9ead9; color: #172438; }
+      #push-open:disabled { opacity: .45; }
       #enter { margin-top: 20px; width: 100%; padding: 12px; background: #a9ead9; color: #172438; border: none; border-radius: 8px; font: bold 16px system-ui; }
       #logout {
         margin-top: 12px;
@@ -370,9 +390,24 @@
         町に入った・出た時刻を記録し、上の「町にいる人」の一覧で、直近 24 時間の時刻と、来た日数・いた時間をメンバーに見せます。オフにすると、これまでの記録を消し、それからは記録しません。
       </p>
       <p id="visits-error" hidden></p>
+      <label id="push-label"><input id="push-on" type="checkbox" />誰かが町に来たら通知する</label>
+      <p id="push-note"></p>
+      <button id="push-open" hidden disabled>通知の設定（誰が・時間帯）</button>
       </div>
       <button id="logout" type="button">ログアウト</button>
     </div>
+    <dialog id="push-sheet" aria-labelledby="push-title">
+      <h2 id="push-title">通知の設定</h2>
+      <h3>誰が来たら知らせるか</h3>
+      <label><input type="radio" name="who" id="push-all" />全員</label>
+      <label><input type="radio" name="who" id="push-some" />選んだ人だけ</label>
+      <div id="push-members"></div>
+      <h3>受け取る時間帯（日本時間）</h3>
+      <select id="push-start" aria-label="開始"></select> 〜 <select id="push-end" aria-label="終了"></select>
+      <p>時間帯の外に来た人は知らせません。あとからまとめても送りません。同じ人は 30 分に 1 回まで。</p>
+      <p id="push-error" role="alert"></p>
+      <button id="push-close">閉じる</button>
+    </dialog>
     <button id="online" type="button" aria-expanded="false" aria-controls="online-list" hidden>
       <span id="online-count"></span><span id="online-names"></span><span id="online-more" hidden></span>
     </button>

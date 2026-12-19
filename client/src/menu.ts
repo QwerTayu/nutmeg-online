@@ -1,5 +1,6 @@
 import { isRecord } from "@nutmeg/shared";
 import { element } from "./element";
+import { preparePush, welcomePush, loadPush } from "./push";
 
 const ERRORS = {
   401: "ログインが切れました。読み直してください",
@@ -28,12 +29,17 @@ export async function welcome(): Promise<void> {
     input.disabled = false;
   }
   error.before(settings);
+  preparePush();
   dialog.oncancel = (event) => event.preventDefault();
   dialog.showModal();
   await new Promise<void>((resolve) => {
     button.onclick = async () => {
       button.disabled = activity.disabled = visits.disabled = true;
       error.hidden = true;
+      if (!await welcomePush()) {
+        button.disabled = activity.disabled = visits.disabled = false;
+        return;
+      }
       const saved = await fetch("/auth/me/activity", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -94,6 +100,7 @@ export class Menu {
     this.panel.hidden = !open;
     this.button.setAttribute("aria-expanded", String(open));
     if (open) for (const setting of this.switches) setting.load();
+    if (open) void loadPush();
   }
 }
 
