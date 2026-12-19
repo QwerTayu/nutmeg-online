@@ -33,7 +33,7 @@ describe("parseClientMessage", () => {
       t: "move",
       map: "town",
       path: [
-        { x: 1, y: 2 },
+        { x: 1.0625, y: 2 },
         { x: 2, y: 2 },
       ],
     });
@@ -41,7 +41,7 @@ describe("parseClientMessage", () => {
       t: "move",
       map: "town",
       path: [
-        { x: 1, y: 2 },
+        { x: 1.0625, y: 2 },
         { x: 2, y: 2 },
       ],
     });
@@ -79,7 +79,7 @@ describe("parseClientMessage", () => {
     ["a move without a map", JSON.stringify({ t: "move", path: [{ x: 1, y: 1 }] })],
     ["a move whose map is not a string", JSON.stringify({ t: "move", map: 1, path: [{ x: 1, y: 1 }] })],
     ["a move with an empty path", JSON.stringify({ t: "move", map: "town", path: [] })],
-    ["a move with a fractional tile", JSON.stringify({ t: "move", map: "town", path: [{ x: 1.5, y: 1 }] })],
+    ["a move off the grid", JSON.stringify({ t: "move", map: "town", path: [{ x: 1.51, y: 1 }] })],
     ["a move with a string coordinate", JSON.stringify({ t: "move", map: "town", path: [{ x: "1", y: 1 }] })],
     ["a move with a null tile", JSON.stringify({ t: "move", map: "town", path: [null] })],
     ["an empty say", JSON.stringify({ t: "say", text: "" })],

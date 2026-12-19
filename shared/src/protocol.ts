@@ -1,6 +1,7 @@
+import { onGrid, MAX_PATH_TILES } from "./motion";
 import type { Workshop, Facility, NewsItem } from "./growth";
 import { isRecord, parseJson } from "./json";
-import type { Motion, Path, Placed, Tile } from "./motion";
+import type { Motion, Path, Placed, Point } from "./motion";
 import { type StampId, isStampId, normalizeSay } from "./talk";
 import type { Visitor } from "./visits";
 
@@ -87,14 +88,14 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
 }
 
 function parsePath(value: unknown): Path | null {
-  if (!Array.isArray(value)) return null;
-  const tiles: Tile[] = [];
+  if (!Array.isArray(value) || value.length > MAX_PATH_TILES) return null;
+  const points: Point[] = [];
   for (const item of value) {
     if (!isRecord(item)) return null;
     const { x, y } = item;
-    if (typeof x !== "number" || typeof y !== "number" || !Number.isInteger(x) || !Number.isInteger(y)) return null;
-    tiles.push({ x, y });
+    if (typeof x !== "number" || typeof y !== "number" || !onGrid({ x, y })) return null;
+    points.push({ x, y });
   }
-  const [first, ...rest] = tiles;
+  const [first, ...rest] = points;
   return first ? [first, ...rest] : null;
 }
