@@ -1,4 +1,4 @@
-import { type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
+import { type Presence, type Lot, holds, positionAt, standingAt, tilesIn, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
 
 const NEAR_SPAWN = 2;
 
@@ -8,12 +8,36 @@ export type StoredSpot = { readonly layout: number; readonly map: string; readon
 // つないだ人を立たせるところ。byShip なら、船で着く。
 export type Arrival = { readonly spot: Spot; readonly byShip: boolean };
 
+function nearestGround(town: Town, point: Tile): Tile {
+  const map = mapOf(town, town.spawn.map);
+  const distance = (p: Tile) => Math.abs(point.x - p.x) + Math.abs(point.y - p.y);
+  return tilesIn({ x: 0, y: 0, width: map.width, height: map.height })
+    .filter(p => map.walkable(p) && !map.doors.some(d => d.tile.x === p.x && d.tile.y === p.y))
+    .reduce((best, p) => distance(p) < distance(best) ? p : best);
+}
+
+export function outsideWorkshop(town: Town, tile: Tile): Tile {
+  const lots = mapOf(town, town.spawn.map).lots;
+  return lots.some(l => l.built && l.name.startsWith("工房 ") && holds(l, tile)) ? nearestGround(town, tile) : tile;
+}
+
+export function clearRoute(town: Town, built: readonly Lot[], person: Presence, now: number): Presence {
+  if (person.map !== town.spawn.map) return person;
+  const { motion } = person;
+  const first = Math.min(motion.path.length - 1, Math.floor(Math.max(0, now - motion.startedAt) * motion.speed / 1000));
+  if (!motion.path.slice(first).some(p => built.some(l => holds(l, p)))) return person;
+  const tile = nearestGround(town, positionAt(motion, now));
+  return { ...person, motion: standingAt(tile, now) };
+}
+
 // 保存したところが今の地図の配置の版のもので、そのマスが歩けるなら、そこに立たせる。
 // 初めて来た人と、配置が替わった（版が上がった）か、地図を直してそのマスが歩けなくなった人は、船で着き、出発点のまわりの歩けるマスに降りる。
 export function arrivalOf(town: Town, stored: StoredSpot | null, random: () => number = Math.random): Arrival {
   const map = stored !== null && stored.layout === town.layout ? mapIdIn(town, stored.map) : null;
-  if (stored !== null && map !== null && mapOf(town, map).walkable(stored)) {
-    return { spot: { map, tile: { x: stored.x, y: stored.y } }, byShip: false };
+  if (stored !== null && map !== null) {
+    const saved = { x: stored.x, y: stored.y };
+    const tile = map === town.spawn.map ? outsideWorkshop(town, saved) : saved;
+    if (mapOf(town, map).walkable(tile)) return { spot: { map, tile }, byShip: false };
   }
   return { spot: { map: town.spawn.map, tile: landingTile(town, random) }, byShip: true };
 }

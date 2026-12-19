@@ -1,7 +1,9 @@
 import {
   type Presence, type ServerMessage, type Tile, STAMP_IDS, TOWN, botMemberId,
-  OUTDOOR, tilesIn, positionAt, mapOf, standingAt, tileAhead, walk, walkEndsAt,
+  type Town, tilesIn, positionAt, mapOf, standingAt, tileAhead, walk, walkEndsAt,
 } from "@nutmeg/shared";
+
+import { outsideWorkshop } from "./arrival";
 
 export const BOT_TICK_MS = 15_000;
 
@@ -26,15 +28,17 @@ export function botTiles(bots: Bot[], now: number): Tile[] {
   });
 }
 
-export function arrive(count: number, now: number, random: Random, saved: Tile[] = []): Bot[] {
-  const valid = (p: Tile) => OUTDOOR.walkable(p) && !OUTDOOR.doors.some(d => same(d.tile, p));
-  const choices = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height })
+export function arrive(count: number, now: number, random: Random, saved: Tile[] = [], town: Town = TOWN): Bot[] {
+  const map = mapOf(town, town.spawn.map);
+  saved = saved.map(p => outsideWorkshop(town, p));
+  const valid = (p: Tile) => map.walkable(p) && !map.doors.some(d => same(d.tile, p));
+  const choices = tilesIn({ x: 0, y: 0, width: map.width, height: map.height })
     .filter(p => valid(p) && !saved.some(t => same(t, p)));
   return NAMES.slice(0, count).map((name, i) => {
     const old = saved[i];
     const tile = old && valid(old) ? old : choices.splice(Math.floor(random() * choices.length), 1)[0]!;
     return {
-      presence: { bot: true, name, memberId: botMemberId(name), map: OUTDOOR.id, motion: standingAt(tile, now) },
+      presence: { bot: true, name, memberId: botMemberId(name), map: map.id, motion: standingAt(tile, now) },
       moveAt: now + (i + 1) * BOT_TICK_MS,
       talkAt: nextTalk(now, random),
     };
@@ -42,8 +46,8 @@ export function arrive(count: number, now: number, random: Random, saved: Tile[]
 }
 
 // 扉を避け、直前のマスに戻らずに歩けるところまで進む。行き止まりでは次の散歩まで休む。
-function trail(from: Tile, random: Random): [Tile, ...Tile[]] {
-  const map = mapOf(TOWN, TOWN.spawn.map);
+function trail(from: Tile, random: Random, town: Town): [Tile, ...Tile[]] {
+  const map = mapOf(town, town.spawn.map);
   const path: [Tile, ...Tile[]] = [from];
   const steps = 6 + Math.floor(random() * 18);
   let here = from;
@@ -63,13 +67,13 @@ function same(a: Tile, b: Tile): boolean {
   return a.x === b.x && a.y === b.y;
 }
 
-export function advance(bot: Bot, now: number, random: Random): { bot: Bot; messages: ServerMessage[] } {
+export function advance(bot: Bot, now: number, random: Random, town: Town = TOWN): { bot: Bot; messages: ServerMessage[] } {
   let { presence, moveAt, talkAt } = bot;
   const { memberId, map } = presence;
   const messages: ServerMessage[] = [];
   if (now >= moveAt) {
-    const path = trail(tileAhead(presence.motion, now), random);
-    const result = walk(TOWN, presence, map, path, now);
+    const path = trail(tileAhead(presence.motion, now), random, town);
+    const result = walk(town, presence, map, path, now);
     let end = now;
     if (result.ok && path.length > 1) {
       const { motion } = result.placed;

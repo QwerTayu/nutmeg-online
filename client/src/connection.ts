@@ -178,6 +178,10 @@ export class TownConnection {
         this.layout = withWorkshops(TOWN, this.workshops);
         this.news = message.news;
         return;
+      case "workshops":
+        this.workshops = message.workshops;
+        this.layout = withWorkshops(TOWN, this.workshops);
+        return;
       case "grew":
         this.facility = message.facility;
         this.workshops = message.workshops;

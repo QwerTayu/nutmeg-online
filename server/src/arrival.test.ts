@@ -1,6 +1,17 @@
-import { type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
+import { workshopAt, withWorkshops, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
-import { type StoredSpot, arrivalOf } from "./arrival";
+import { type StoredSpot, arrivalOf, clearRoute } from "./arrival";
+
+test("工房が建つと、区画内の人と保存位置、区画を通る道を歩けるマスに戻す", () => {
+  const town = withWorkshops(TOWN, [workshopAt({ plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
+  const site = mapOf(town, OUTDOOR.id).lots.find(l => l.name === "工房 4")!;
+  const tile = { x: 45, y: 30 };
+  const outside = { x: 45, y: 29 };
+  const person = { memberId: "1" as MemberId, name: "例", map: OUTDOOR.id, motion: standingAt(tile, 0) };
+  expect(clearRoute(town, [site], person, 100).motion.path).toEqual([outside]);
+  expect(arrivalOf(town, stored(OUTDOOR.id, tile))).toEqual({ spot: { map: OUTDOOR.id, tile: outside }, byShip: false });
+  expect(clearRoute(town, [site], { ...person, motion: { ...person.motion, path: [outside, tile] } }, 50).motion.path).toEqual([outside]);
+});
 
 const SPAWN = TOWN.spawn.tile;
 const OFFICE = mapOf(TOWN, "harbor-office" as MapId);

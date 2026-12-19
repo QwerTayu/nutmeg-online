@@ -22,10 +22,10 @@ import {
   type Guild,
   growTown,
   parseClientMessage,
-  standingAt,
+  mapOf, standingAt,
   walk,
 } from "@nutmeg/shared";
-import { type StoredSpot, arrivalOf } from "./arrival";
+import { type StoredSpot, arrivalOf, clearRoute } from "./arrival";
 import { BOT_TICK_MS, type Bot, advance, arrive, botTiles, botCount } from "./bots";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
@@ -234,16 +234,40 @@ export class Town extends DurableObject<Env> {
       return grew;
     });
     const last = grew.at(-1);
-    if (last) this.setWorkshops(last.workshops);
+    this.setWorkshops(last?.workshops ?? this.workshops(guilds));
     for (const step of grew) this.broadcast({ t: "grew", ...step });
   }
 
   // 町が眠ったあとも、最初の移動を同期的に確かめられるようにする。
   private layout = withWorkshops(TOWN, this.ctx.storage.kv.get<Workshop[]>("workshops") ?? []);
 
-  private setWorkshops(shops: readonly Workshop[]) {
+  private setWorkshops(shops: Workshop[]) {
+    const previous = this.ctx.storage.kv.get<Workshop[]>("workshops") ?? [];
+    if (JSON.stringify(previous) === JSON.stringify(shops)) return;
     this.ctx.storage.kv.put("workshops", shops);
     this.layout = withWorkshops(TOWN, shops);
+    this.broadcast({ t: "workshops", workshops: shops });
+    const built = mapOf(this.layout, TOWN.spawn.map).lots.filter(l =>
+      l.built && l.name.startsWith("工房 ") && !previous.some(s => l.name === `工房 ${s.plot}`));
+    if (!built.length) return;
+    const now = Date.now();
+    const move = (person: Presence) => {
+      const next = clearRoute(this.layout, built, person, now);
+      if (next !== person) {
+        const { memberId, map, motion } = next;
+        this.broadcast({ t: "moved", memberId, map, motion });
+      }
+      return next;
+    };
+    for (const ws of this.openSockets()) {
+      const attachment = ws.deserializeAttachment() as Attachment;
+      const presence = move(attachment.presence);
+      if (presence === attachment.presence) continue;
+      ws.serializeAttachment({ ...attachment, presence });
+      this.storeSpot(presence.memberId, { map: presence.map, tile: presence.motion.path[0] });
+    }
+    const bots = this.bots();
+    if (bots.length) this.ctx.storage.kv.put("bots", bots.map(bot => ({ ...bot, presence: move(bot.presence) })));
   }
 
   private async guilds() {
@@ -310,12 +334,12 @@ export class Town extends DurableObject<Env> {
       for (const { presence } of previous) this.broadcast({ t: "left", memberId: presence.memberId }, joining);
       const kv = this.ctx.storage.kv;
       if (previous.length) kv.put("botTiles", botTiles(previous, now));
-      bots = count ? arrive(count, now, Math.random, kv.get<Tile[]>("botTiles")) : [];
+      bots = count ? arrive(count, now, Math.random, kv.get<Tile[]>("botTiles"), this.layout) : [];
       for (const { presence } of bots) this.broadcast({ t: "joined", presence }, joining);
     } else {
       if (joining) return previous;
       bots = previous.map(bot => {
-        const result = advance(bot, now, Math.random);
+        const result = advance(bot, now, Math.random, this.layout);
         for (const message of result.messages) this.broadcast(message, joining);
         return result.bot;
       });
