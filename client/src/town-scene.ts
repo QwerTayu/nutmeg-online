@@ -24,6 +24,7 @@ import type { TownConnection } from "./connection";
 import { type Covered, framing } from "./framing";
 import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
+import { drawWorkshop, workshopLot } from "./buildings";
 import { Minimap } from "./minimap-view";
 import { findPath } from "./path";
 import { type Arrival, arrivalAt } from "./ship";
@@ -65,6 +66,8 @@ export class TownScene extends Phaser.Scene {
   private ship: Phaser.GameObjects.Container | undefined;
   private shipStartedAt: number | null = null;
   private arrival: Arrival | null = null;
+  private shops: ReturnType<typeof drawWorkshop>[] = [];
+  private drawnShops?: typeof this.town.workshops;
   private tower: BellTower | undefined;
   private monitor: NewsMonitor | undefined;
   // モニターの文を指でなぞって送っている間の、その指と、前に動いたときの y（canvas の px）。
@@ -203,11 +206,21 @@ export class TownScene extends Phaser.Scene {
         const region = regionAt(mapOf(TOWN, me.map), tile);
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
-      Object.assign(window, { tileOnScreen, avatarsOnScreen, plazaOnScreen, whereAmI, arrivalOnScreen });
+      const workshopSigns = () => this.shops.map(s => [s.label.text, s.stage]);
+      Object.assign(window, { workshopSigns, tileOnScreen, avatarsOnScreen, plazaOnScreen, whereAmI, arrivalOnScreen });
     }
   }
 
   override update(): void {
+    if (this.drawnShops !== this.town.workshops) {
+      this.drawnShops = this.town.workshops;
+      for (const { house, label } of this.shops) {
+        house.destroy();
+        label.destroy();
+      }
+      this.shops = this.drawnShops.map(shop => drawWorkshop(this, this.boxOf(OUTDOOR, workshopLot(shop.plot)), shop));
+      this.minimap.workshops(this.drawnShops);
+    }
     this.tower?.show(this.town.facility);
     this.monitor?.show(this.town.news);
     for (const [memberId, avatar] of this.avatars) {
@@ -370,7 +383,7 @@ export class TownScene extends Phaser.Scene {
     }
     for (const lot of map.lots) {
       if (lot.built) this.drawBuildingName(this.boxOf(map, lot), lot);
-      else this.drawSite(this.boxOf(map, lot), lot);
+      else if (!lot.name.startsWith("工房 ")) this.drawSite(this.boxOf(map, lot), lot);
     }
   }
 

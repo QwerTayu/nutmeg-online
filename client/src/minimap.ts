@@ -2,7 +2,7 @@ import { OUTDOOR, TOWN, TOWN_JSON, type Presence, type TownMap, mapOf, positionA
 
 const colors: Record<string, string> = {
   sea: "#468ccb", sand: "#decc96", pier: "#684226", plaza: "#cdbfa4", road: "#b2a286",
-  grass: "#5d8f4e", hill: "#7ea45c", lot: "#b59a76", roof: "#aa4e3a", facade: "#684226",
+  grass: "#5d8f4e", hill: "#7ea45c", workshop: "#b59a76", lot: "#b59a76", roof: "#aa4e3a", facade: "#684226",
   door: "#51301d", tree: "#386c3a", rock: "#807e7a",
 };
 

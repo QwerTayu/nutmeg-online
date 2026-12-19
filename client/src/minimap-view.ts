@@ -1,4 +1,5 @@
-import { type MemberId, OUTDOOR, TOWN, TOWN_JSON, type Presence } from "@nutmeg/shared";
+import { workshopLot } from "./buildings";
+import { type Workshop, type MemberId, OUTDOOR, TOWN, TOWN_JSON, type Presence } from "@nutmeg/shared";
 import { element } from "./element";
 import { mapColors, mapPoint } from "./minimap";
 import { avatarHue } from "./online";
@@ -70,6 +71,17 @@ export class Minimap {
       this.chart.inert = true;
       this.small.after(this.chart);
     };
+  }
+
+  workshops(shops: Workshop[]) {
+    const map = drawMap();
+    const ctx = map.getContext("2d")!;
+    for (const shop of shops) {
+      const lot = workshopLot(shop.plot);
+      ctx.fillStyle = shop.color;
+      ctx.fillRect(lot.x, lot.y, lot.width, lot.height);
+    }
+    this.chart.querySelector("canvas")?.replaceWith(map);
   }
 
   show(members: ReadonlyMap<MemberId, Presence>, you: MemberId | null, now: number) {

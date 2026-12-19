@@ -1,4 +1,5 @@
 import { FACILITY, type Facility, type NewsItem, type Point } from "@nutmeg/shared";
+import { drawPixels } from "./buildings";
 import Phaser from "phaser";
 import { canvasPxPerTownPx } from "./scale";
 import { clampScroll, maxScroll, moreBelow, scrollAfterAddedAbove, scrollThumb } from "./scroll";
@@ -10,22 +11,13 @@ import { measurer, wrapText } from "./wrap";
 // 町の上の四角。check:grow が、画面に収まっているかを見る。
 export type Box = { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number };
 
-// 鐘楼の積み木。下の段ほど幅が広い。
-const BLOCK_H = 14;
 const BASE_W = 56;
-const NARROWING = 4;
 const BAR_H = 5;
 const LABEL_PX = 12;
-const CLOCK_R = 9;
-// 置き場所の下の端と棒の間、札と積み木の間。
+// 置き場所の下の端と棒の間、札と塔の間。
 const FOOT_PAD = 3;
 const LABEL_GAP = 3;
-const STONE = 0xd8b47a;
-const MORTAR = 0x5a4632;
 
-// 広場の鐘楼（仮の絵）。地図の structures の tower の四角（footprint）に、敷石を敷いて描く。丸は敷石の上を歩けない。
-// 建った段は積み木を重ね、まだの段は薄い枠だけを描く。できあがると、てっぺんに時計を描く。
-// 積み木の下に「鐘楼 2/5」の札と、次の段までの進み具合の棒を出す。段が上がったときは、新しい段を白く光らせる。
 export class BellTower {
   private readonly scene: Phaser.Scene;
   private readonly x: number;
@@ -35,7 +27,7 @@ export class BellTower {
   private readonly bar: Phaser.GameObjects.Graphics;
   private drawnFor: Facility | undefined;
 
-  // footprint は町の px の四角。棒を下の端に寄せ、その上に札と積み木を積む。
+  // footprint は町の px の四角。棒を下の端に寄せ、その上に札と塔を積む。
   constructor(scene: Phaser.Scene, footprint: Box) {
     this.scene = scene;
     this.x = (footprint.left + footprint.right) / 2;
@@ -57,6 +49,7 @@ export class BellTower {
     const labelTop = footprint.bottom - FOOT_PAD - BAR_H - 1 - this.label.height;
     this.label.setY(labelTop);
     this.baseY = labelTop - LABEL_GAP;
+    this.blocks.setPosition(this.x - 30, this.baseY - 100).setScale(1.25);
     this.bar = scene.add.graphics();
   }
 
@@ -64,25 +57,7 @@ export class BellTower {
     if (facility === this.drawnFor) return;
     const grewTo = this.drawnFor !== undefined && facility.stage > this.drawnFor.stage ? facility.stage : null;
     this.drawnFor = facility;
-    this.blocks.clear();
-    for (let i = 0; i < FACILITY.stages; i++) {
-      const { left, top, width } = this.block(i);
-      if (i < facility.stage) {
-        this.blocks.fillStyle(STONE).fillRect(left, top, width, BLOCK_H - 1).lineStyle(1, MORTAR).strokeRect(left, top, width, BLOCK_H - 1);
-      } else {
-        this.blocks.fillStyle(0xffffff, 0.08).fillRect(left, top, width, BLOCK_H - 1).lineStyle(1, 0xffffff, 0.35).strokeRect(left, top, width, BLOCK_H - 1);
-      }
-    }
-    if (facility.stage === FACILITY.stages) {
-      const cy = this.baseY - FACILITY.stages * BLOCK_H - CLOCK_R;
-      this.blocks
-        .fillStyle(0xf5f0e6)
-        .fillCircle(this.x, cy, CLOCK_R)
-        .lineStyle(2, MORTAR)
-        .strokeCircle(this.x, cy, CLOCK_R)
-        .lineBetween(this.x, cy, this.x, cy - CLOCK_R + 3)
-        .lineBetween(this.x, cy, this.x + CLOCK_R - 4, cy);
-    }
+    drawPixels(this.blocks, true, facility.stage);
     this.label.setText(`${FACILITY.name} ${facility.stage}/${FACILITY.stages}`);
     const barY = this.label.y + this.label.height + 1;
     this.bar
@@ -94,15 +69,15 @@ export class BellTower {
     if (grewTo !== null) this.flash(grewTo - 1);
   }
 
-  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（いちばん上の段の枠から棒まで）の四角。
+  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（屋根から棒まで）の四角。
   drawn(): { label: string; bar: number; box: Box } | null {
     const facility = this.drawnFor;
     if (facility === undefined) return null;
-    const top = this.block(FACILITY.stages - 1).top - (facility.stage === FACILITY.stages ? CLOCK_R * 2 : 0);
+    const top = this.baseY - 100;
     return {
       label: this.label.text,
       bar: this.barFraction(facility),
-      box: { left: this.x - BASE_W / 2, top, right: this.x + BASE_W / 2, bottom: this.label.y + this.label.height + 1 + BAR_H },
+      box: { left: this.x - 30, top, right: this.x + 30, bottom: this.label.y + this.label.height + 1 + BAR_H },
     };
   }
 
@@ -110,15 +85,8 @@ export class BellTower {
     return stage === FACILITY.stages ? 1 : progress / FACILITY.cost;
   }
 
-  // 下から i 段目（0 から）の積み木。
-  private block(i: number): { left: number; top: number; width: number } {
-    const width = BASE_W - NARROWING * i;
-    return { left: this.x - width / 2, top: this.baseY - (i + 1) * BLOCK_H, width };
-  }
-
   private flash(i: number): void {
-    const { left, top, width } = this.block(i);
-    const glow = this.scene.add.rectangle(left, top, width, BLOCK_H - 1, 0xffffff).setOrigin(0, 0);
+    const glow = this.scene.add.rectangle(this.x, this.baseY - 10 - 20 * i, 40, 18, 0xffffff);
     this.scene.tweens.add({ targets: glow, alpha: 0, duration: 800, onComplete: () => glow.destroy() });
   }
 }
