@@ -49,6 +49,7 @@ const RING_PX = 1.5;
 type Avatar = {
   readonly body: Phaser.GameObjects.Arc;
   icon?: Phaser.GameObjects.Image;
+  readonly mic: Phaser.GameObjects.Arc;
   readonly label: Phaser.GameObjects.Text;
   readonly bubble: SpeechBubble;
   readonly stamp: StampMark;
@@ -180,13 +181,14 @@ export class TownScene extends Phaser.Scene {
       const avatarsOnScreen = () => {
         return [...this.avatars]
           .filter(([, { body }]) => body.visible)
-          .map(([memberId, { body, icon, label, bubble, stamp }]) => {
+          .map(([memberId, { body, icon, label, mic, bubble, stamp }]) => {
             const center = worldOnScreen(body);
             const bubbleDrawn = bubble.drawn();
             const stampDrawn = stamp.drawn();
             return {
               memberId,
               name: label.text,
+              mic: mic.visible ? mic.fillColor : null,
               body: center,
               hasIcon: !!icon?.visible,
               radius: center.y - worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
@@ -252,6 +254,7 @@ export class TownScene extends Phaser.Scene {
       avatar.body.destroy();
       avatar.icon?.destroy();
       avatar.label.destroy();
+      avatar.mic.destroy();
       avatar.bubble.destroy();
       avatar.stamp.destroy();
       this.avatars.delete(memberId);
@@ -275,6 +278,7 @@ export class TownScene extends Phaser.Scene {
       avatar.body.setVisible(shown);
       avatar.icon?.setVisible(shown);
       avatar.label.setVisible(shown);
+      avatar.mic.setVisible(shown && !!this.town.voice && !presence.bot);
       if (!shown) {
         avatar.bubble.prepare(undefined, 0, now, view);
         avatar.stamp.prepare(undefined, 0, now);
@@ -286,6 +290,8 @@ export class TownScene extends Phaser.Scene {
       avatar.icon?.setPosition(avatar.body.x, avatar.body.y);
       // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
       avatar.label.setText(presence.name).setPosition(centerX, origin.y + y * TILE_PX - 2);
+      const on = this.town.voice?.speakers.some(s => s.memberId === memberId);
+      avatar.mic.setPosition(avatar.label.getLeftCenter().x - 6, avatar.label.getCenter().y).setFillStyle(on ? 0x22cc66 : 0xee4444);
       const bubble = avatar.bubble.prepare(this.town.said.get(memberId), centerX, now, view);
       const stamp = avatar.stamp.prepare(this.town.stamped.get(memberId), centerX, now);
       const extents = [bubble, stamp].filter((extent): extent is Extent => extent !== null);
@@ -522,7 +528,8 @@ export class TownScene extends Phaser.Scene {
       .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: canvasPxPerTownPx() })
       .setOrigin(0.5, 1)
       .setDepth(1);
-    const avatar: Avatar = { body, label, bubble: new SpeechBubble(this), stamp: new StampMark(this) };
+    const mic = this.add.circle(0, 0, 4).setDepth(3);
+    const avatar: Avatar = { body, mic, label, bubble: new SpeechBubble(this), stamp: new StampMark(this) };
     this.avatars.set(presence.memberId, avatar);
     void avatarIcon(presence.memberId).then(canvas => {
       if (!canvas || !body.active) return;

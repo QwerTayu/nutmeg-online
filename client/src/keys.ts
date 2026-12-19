@@ -52,6 +52,10 @@ export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Tile, s
   return path;
 }
 
+export const keysBlocked = () => document.querySelector(
+  "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
+);
+
 export function listenForWalk(turn: (step?: Tile, other?: Tile) => void): () => void {
   let keys: readonly string[] = [];
   const release = () => {
@@ -59,9 +63,7 @@ export function listenForWalk(turn: (step?: Tile, other?: Tile) => void): () => 
     keys = [];
     turn();
   };
-  const blocked = () => document.querySelector(
-    "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
-  );
+  const blocked = keysBlocked;
   const handle = (event: KeyboardEvent) => {
     const pressed = event.type === "keydown";
     if (blocked()) return release();

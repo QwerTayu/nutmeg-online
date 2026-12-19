@@ -1,3 +1,4 @@
+import { Voice } from "./voice";
 import {
   TOWN, withWorkshops, CLOSE_REPLACED,
   type ClientMessage,
@@ -24,6 +25,7 @@ const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
 
 export class TownConnection {
+  voice: Voice | undefined;
   readonly members = new Map<MemberId, Presence>();
   // メンバーごとに、いちばん新しい吹き出しとスタンプ。いつまで出すかは、描くときに at から決める。
   readonly said = new Map<MemberId, Said>();
@@ -92,6 +94,10 @@ export class TownConnection {
   }
 
   private setStatus(next: ConnectionStatus): void {
+    if (next !== "open") {
+      this.voice?.destroy();
+      this.voice = undefined;
+    }
     this.status = next;
     this.onStatus(next);
   }
@@ -111,7 +117,11 @@ export class TownConnection {
       if (socket !== this.socket) return;
       // pong は JSON の外の、ただの文字列。
       if (event.data === PONG) this.heartbeat.pong();
-      else this.receive(JSON.parse(String(event.data)));
+      else {
+        const message = JSON.parse(String(event.data));
+        if (message.t === "voice") (this.voice ??= new Voice(this, socket)).receive(message);
+        else this.receive(message);
+      }
     });
     socket.addEventListener("close", (event) => this.lost(socket, event.code === CLOSE_REPLACED ? "replaced" : "closed"));
   }
