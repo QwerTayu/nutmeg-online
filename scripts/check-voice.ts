@@ -113,6 +113,18 @@ async function verify(a: number, b: number) {
     "話す人は緑",
   );
   await hear();
+  if (process.env.VOICE_LIMIT_CHECK === "1") {
+    check(calls.includes("remote"), "偽の SFU で上限を確かめる");
+    for (const { page } of [listener, speaker]) {
+      check(await page.waitFor(
+        '!document.querySelector("#mic") && document.body.innerText.includes("今月はボイスチャットを使えません")',
+        15000,
+      ), "上限に達するとマイクが今月の停止表示に替わる");
+    }
+    await quiet();
+    check(await speaker.page.waitFor("pcs.every(pc=>pc.signalingState==='closed')"), "配信も止まる");
+    return;
+  }
   await speaker.page.click("#mic");
   check(await color(0xee4444), "切ると赤");
   await quiet();
