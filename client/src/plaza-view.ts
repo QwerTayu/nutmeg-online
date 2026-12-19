@@ -57,7 +57,7 @@ export class BellTower {
     if (facility === this.drawnFor) return;
     const grewTo = this.drawnFor !== undefined && facility.stage > this.drawnFor.stage ? facility.stage : null;
     this.drawnFor = facility;
-    drawPixels(this.blocks, true, facility.stage);
+    drawPixels(this.blocks, facility.stage);
     this.label.setText(`${FACILITY.name} ${facility.stage}/${FACILITY.stages}`);
     const barY = this.label.y + this.label.height + 1;
     this.bar
