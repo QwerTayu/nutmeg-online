@@ -3,6 +3,7 @@ import { isRecord, parseJson } from "./json";
 export type ActivityKind = "push" | "pull_request_merged" | "pull_request_review";
 
 export type ActivityEvent = {
+  readonly repository?: string;
   readonly source: "github";
   readonly deliveryId: string;
   readonly githubUserId: number;
@@ -30,7 +31,8 @@ export function parseGithubWebhook({
     const at = parseTime(time);
     if (user === null || at === null) return null;
     if (user.isBot) return [];
-    return [{ source: "github", deliveryId, githubUserId: user.id, githubLogin: user.login, kind, at }];
+    const repo = isRecord(payload.repository) ? payload.repository.full_name : null;
+    return [{ ...(typeof repo === "string" ? { repository: repo } : {}), source: "github", deliveryId, githubUserId: user.id, githubLogin: user.login, kind, at }];
   };
 
   switch (event) {

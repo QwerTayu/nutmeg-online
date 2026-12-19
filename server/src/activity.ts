@@ -64,10 +64,10 @@ async function record(db: D1Database, event: ActivityEvent, ordinal: number, now
   if (!counts(parseConsent(await db.prepare(MEMBER).bind(event.githubUserId).first()), event.at)) return;
   await db
     .prepare(
-      `INSERT INTO activities (delivery_id, ordinal, member_id, kind, amount, occurred_at, received_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+      `INSERT INTO activities (delivery_id, ordinal, member_id, kind, amount, occurred_at, received_at, repository) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
        ON CONFLICT (delivery_id, ordinal) DO NOTHING`,
     )
-    .bind(event.deliveryId, ordinal, event.githubUserId, event.kind, RESOURCES[event.kind], event.at, now)
+    .bind(event.deliveryId, ordinal, event.githubUserId, event.kind, RESOURCES[event.kind], event.at, now, event.repository ?? null)
     .run();
 }
 
@@ -76,7 +76,8 @@ async function record(db: D1Database, event: ActivityEvent, ordinal: number, now
 async function countedIn(db: D1Database, deliveryId: string): Promise<CountedActivity[]> {
   const { results } = await db
     .prepare(
-      `SELECT a.delivery_id, a.ordinal, a.kind, a.amount, m.name FROM activities a JOIN members m ON m.github_id = a.member_id
+      `SELECT a.delivery_id, a.ordinal, a.kind, a.amount, g.plot, m.name FROM activities a JOIN members m ON m.github_id = a.member_id
+       LEFT JOIN guild_repositories g ON g.repository = a.repository
        WHERE a.delivery_id = ? ORDER BY a.ordinal`,
     )
     .bind(deliveryId)
@@ -86,7 +87,7 @@ async function countedIn(db: D1Database, deliveryId: string): Promise<CountedAct
     const known = typeof kind === "string" && Object.hasOwn(RESOURCES, kind);
     if (typeof delivery_id !== "string" || typeof ordinal !== "number") return [];
     if (!known || typeof amount !== "number" || typeof name !== "string") return [];
-    return [{ key: `${delivery_id}#${ordinal}`, name, kind: kind as ActivityKind, amount }];
+    return [{ ...(typeof row.plot === "number" ? { plot: row.plot } : {}), key: `${delivery_id}#${ordinal}`, name, kind: kind as ActivityKind, amount }];
   });
 }
 

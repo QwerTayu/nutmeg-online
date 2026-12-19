@@ -116,7 +116,7 @@ async function main(): Promise<void> {
   const keys = { snapshot: Object.keys(dSnapshot).sort(), members: [...new Set(dSnapshot.members.flatMap((m) => Object.keys(m)))].sort() };
   const json = JSON.stringify(dSnapshot);
   check(
-    JSON.stringify(keys) === JSON.stringify({ snapshot: ["byShip", "facility", "members", "news", "serverNow", "t", "you"], members: ["map", "memberId", "motion", "name"] }) &&
+    JSON.stringify(keys) === JSON.stringify({ snapshot: ["byShip", "facility", "members", "news", "serverNow", "t", "workshops", "you"], members: ["map", "memberId", "motion", "name"] }) &&
       !spoken.some((text) => json.includes(text)),
     "あとから入った D の snapshot に、吹き出しもスタンプも入っていない",
     keys,

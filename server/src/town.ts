@@ -17,6 +17,8 @@ import {
   type TalkLog,
   admitTalk,
   facilityAt,
+  workshopAt,
+  type Guild,
   growTown,
   parseClientMessage,
   standingAt,
@@ -77,7 +79,7 @@ export class Town extends DurableObject<Env> {
     );
     // 段階 6 までの、40×30 の町のマス。港町には合わないので捨て、全員が船で着き直す。
     ctx.storage.sql.exec("DROP TABLE IF EXISTS last_tile");
-    // 広場の設備に積んだ資源の合計（place は 'plaza' の 1 行）。段と進み具合は、ここから facilityAt で出す。
+    // 広場は plaza、工房は区画ごとに資源を積む。
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS facility (place TEXT PRIMARY KEY, built INTEGER NOT NULL)");
     // 段階 4 の初めは、D1 の行の番号で活動を覚えていた。番号は振り直されうるので、その表は捨てる（本番には出していない）。
     ctx.storage.sql.exec("DROP TABLE IF EXISTS news");
@@ -102,7 +104,7 @@ export class Town extends DurableObject<Env> {
     const session = await sessionOf(request, this.env.SESSION_SECRET, now);
     if (session === null) return new Response("login required", { status: 401 });
     const { memberId, name } = session;
-    const record = await recordsVisits(this.env.DB, memberId);
+    const [guilds, record] = await Promise.all([this.guilds(), recordsVisits(this.env.DB, memberId)]);
 
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
@@ -125,6 +127,7 @@ export class Town extends DurableObject<Env> {
       // now は D1 を読む前の時刻。読むのが遅い（起きたばかりの町など）と古くなり、画面の時計が遅れるので、送る時刻を渡す。
       serverNow: Date.now(),
       facility: facilityAt(this.built()),
+      workshops: this.workshops(guilds),
       news: this.recentNews(),
       byShip,
     };
@@ -189,8 +192,9 @@ export class Town extends DurableObject<Env> {
   }
 
   // Worker が D1 に書いた活動を、広場の設備に積み、育つたびに全員に grew を流す（Worker から RPC で呼ぶ）。
-  // 前に積んだ活動（counted_activity にあるもの）は積まないので、GitHub が同じ配達を送り直しても、町は 1 回だけ育つ。
-  grow(activities: readonly CountedActivity[]): void {
+  // 前に積んだ活動（counted_delivery にあるもの）は積まないので、GitHub が同じ配達を送り直しても、町は 1 回だけ育つ。
+  async grow(activities: readonly CountedActivity[]): Promise<void> {
+    const guilds = await this.guilds();
     const { sql } = this.ctx.storage;
     const grew = this.ctx.storage.transactionSync(() => {
       const keys = activities.map((activity) => activity.key);
@@ -201,11 +205,20 @@ export class Town extends DurableObject<Env> {
       const grew: Grew[] = [];
       for (const { key, facility, news, headline } of result.grew) {
         sql.exec("INSERT INTO counted_delivery (key) VALUES (?)", key);
+        const activity = activities.find(a => a.key === key)!;
+        const shop = this.workshops(guilds).find(g => g.plot === activity.plot && g.kind === "PJ");
+        let extra = "";
+        if (shop) {
+          const next = workshopAt(shop, shop.built + activity.amount);
+          sql.exec("INSERT OR REPLACE INTO facility (place, built) VALUES (?, ?)", "shop:" + shop.plot, next.built);
+          if (next.stage > shop.stage) extra = `。${shop.name}の工房が ${next.stage} 段になった`;
+        }
+        const text = news.text + extra;
         const [row] = sql
-          .exec<{ id: number }>("INSERT INTO town_news (at, text) VALUES (?, ?) RETURNING id", news.at, news.text)
+          .exec<{ id: number }>("INSERT INTO town_news (at, text) VALUES (?, ?) RETURNING id", news.at, text)
           .toArray();
         if (row === undefined) throw new Error("town_news に書けない");
-        grew.push({ facility, news: { id: row.id, ...news }, headline });
+        grew.push({ facility, workshops: this.workshops(guilds), news: { id: row.id, ...news, text }, headline: headline || !!extra });
       }
       sql.exec(
         "INSERT INTO facility (place, built) VALUES ('plaza', ?) ON CONFLICT (place) DO UPDATE SET built = excluded.built",
@@ -217,7 +230,18 @@ export class Town extends DurableObject<Env> {
       );
       return grew;
     });
-    for (const { facility, news, headline } of grew) this.broadcast({ t: "grew", facility, news, headline });
+    for (const step of grew) this.broadcast({ t: "grew", ...step });
+  }
+
+  private async guilds() {
+    return (await this.env.DB.prepare("SELECT plot, name, kind, color FROM guilds ORDER BY plot").all<Guild>()).results;
+  }
+
+  private workshops(guilds: Guild[]) {
+    const totals = new Map(this.ctx.storage.sql.exec<{place: string; built: number}>(
+      "SELECT place, built FROM facility"
+    ).toArray().map(row => [row.place, row.built]));
+    return guilds.map(g => workshopAt(g, totals.get("shop:" + g.plot) ?? 0));
   }
 
   override webSocketClose(ws: WebSocket, code: number, reason: string): void {

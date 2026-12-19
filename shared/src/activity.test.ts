@@ -13,6 +13,7 @@ describe("parseGithubWebhook", () => {
     expect(parse("push", push)).toEqual([
       {
         source: "github",
+        repository: "example-org/town",
         deliveryId,
         githubUserId: 583231,
         githubLogin: "octocat",
@@ -26,6 +27,7 @@ describe("parseGithubWebhook", () => {
     expect(parse("pull_request", pullRequestClosed)).toEqual([
       {
         source: "github",
+        repository: "example-org/town",
         deliveryId,
         githubUserId: 583231,
         githubLogin: "octocat",
@@ -51,6 +53,7 @@ describe("parseGithubWebhook", () => {
     expect(parse("pull_request_review", pullRequestReview)).toEqual([
       {
         source: "github",
+        repository: "example-org/town",
         deliveryId,
         githubUserId: 2,
         githubLogin: "monalisa",

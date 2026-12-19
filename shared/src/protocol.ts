@@ -1,4 +1,4 @@
-import type { Facility, NewsItem } from "./growth";
+import type { Workshop, Facility, NewsItem } from "./growth";
 import { isRecord, parseJson } from "./json";
 import type { Motion, Path, Placed, Tile } from "./motion";
 import { type StampId, isStampId, normalizeSay } from "./talk";
@@ -30,13 +30,14 @@ export type ServerMessage =
       readonly members: readonly Presence[];
       readonly serverNow: number;
       // 広場の設備の進み具合と、最近の速報（古い順、NEWS_KEPT 件まで）。
+      readonly workshops: Workshop[];
       readonly facility: Facility;
       readonly news: readonly NewsItem[];
       // 船で着いた（初めて来たか、地図の配置が替わって保存した位置を捨てた）。画面は、船が入り江に入ってくるところから見せる。
       readonly byShip: boolean;
     }
   // 活動 1 件で、設備が育ち、速報が出た。headline なら、画面の上にも速報を出す（PR のマージと、段が建ったとき）。
-  | { readonly t: "grew"; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
+  | { readonly t: "grew"; readonly workshops: Workshop[]; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
   | { readonly t: "joined"; readonly presence: Presence }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }

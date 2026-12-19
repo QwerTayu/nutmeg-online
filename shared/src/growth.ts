@@ -22,7 +22,16 @@ export type Facility = { readonly stage: number; readonly progress: number };
 // 速報。id は町の Durable Object が振る番号。at は町に届いた時刻。
 export type NewsItem = { readonly id: number; readonly at: number; readonly text: string };
 
-// 数えると決まった活動。Worker が D1 の activities に書き、町の Durable Object に渡す。
+export type Guild = { plot: number; name: string; kind: "PJ" | "TM"; color: string };
+export type GuildConfig = Guild & { repositories: string[] };
+export type Workshop = Guild & Facility & { built: number };
+
+export function workshopAt(guild: Guild, resources: number): Workshop {
+  const built = guild.kind === "PJ" ? Math.min(resources, 20) : 0;
+  return { ...guild, built, stage: 1 + Math.floor(built / 10), progress: built % 10 };
+}
+
+// Worker が D1 の activities に書き、町に渡す活動。
 export type CountedActivity = {
   // 配達の ID と、その配達の何件目か（`${delivery_id}#${ordinal}`）。D1 の行の番号は、行を消すと振り直されるので鍵にしない。
   readonly key: string;
@@ -30,11 +39,12 @@ export type CountedActivity = {
   readonly name: string;
   readonly kind: ActivityKind;
   readonly amount: number;
+  readonly plot?: number;
 };
 
 // 活動 1 件で町が育ったこと。町にいる全員に流す。
 // headline は、画面の上にも出す速報か（PR のマージと、段が建ったとき）。モニターには、headline でない速報も出す。
-export type Grew = { readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean };
+export type Grew = { readonly workshops: Workshop[]; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean };
 
 // growTown が返す、活動 1 件ぶんの育ち方。速報の番号は、町が保存するときに振る。
 export type GrowthStep = {

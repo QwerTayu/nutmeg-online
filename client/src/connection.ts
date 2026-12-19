@@ -1,7 +1,7 @@
 import {
   CLOSE_REPLACED,
   type ClientMessage,
-  type Facility,
+  type Facility, type Workshop,
   type MemberId,
   NEWS_KEPT,
   type NewsItem,
@@ -29,6 +29,7 @@ export class TownConnection {
   readonly said = new Map<MemberId, Said>();
   readonly stamped = new Map<MemberId, Stamped>();
   // 広場の設備と、最近の速報（古い順）。変わるたびに、新しい値に置き換える。
+  workshops: Workshop[] = [];
   facility: Facility = facilityAt(0);
   news: readonly NewsItem[] = [];
   you: MemberId | null = null;
@@ -172,10 +173,12 @@ export class TownConnection {
         this.stamped.clear();
         for (const presence of message.members) this.members.set(presence.memberId, presence);
         this.facility = message.facility;
+        this.workshops = message.workshops;
         this.news = message.news;
         return;
       case "grew":
         this.facility = message.facility;
+        this.workshops = message.workshops;
         this.news = [...this.news, message.news].slice(-NEWS_KEPT);
         if (message.headline) this.onHeadline(message.news);
         return;
