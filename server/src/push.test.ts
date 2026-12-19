@@ -45,7 +45,14 @@ it.each([404, 410, 429, 201])("宛先の失効判定 %i", async status => {
   const run = vi.fn();
   const DB = { prepare: vi.fn(() => ({ bind: () => ({ run }) })) };
   const secret = await crypto.subtle.exportKey("pkcs8", pair.privateKey) as ArrayBuffer;
-  vi.stubGlobal("fetch", async () => new Response(null, { status }));
+  vi.stubGlobal("fetch", async (_url: string, options: RequestInit) => {
+    const authorization = new Headers(options.headers).get("Authorization")!;
+    const [header, claims, signature] = authorization.slice(8).split(",")[0]!.split(".");
+    expect(JSON.parse(new TextDecoder().decode(decode(claims!))).aud).toBe("https://example.com");
+    expect(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pair.publicKey,
+      decode(signature!), new TextEncoder().encode(header + "." + claims))).toBe(true);
+    return new Response(null, { status });
+  });
   try {
     await deliver({ DB, VAPID_PRIVATE_KEY: encode(new Uint8Array(secret)) } as unknown as Env, device, "test");
     expect(run).toHaveBeenCalledTimes(status === 404 || status === 410 ? 1 : 0);
