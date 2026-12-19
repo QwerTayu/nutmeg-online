@@ -84,6 +84,7 @@ export class Page {
   private nextId = 1;
   // 生存確認で、画面が送った ping と、受けた pong の数。
   pingsSent = 0;
+  movesSent = 0;
   pongsReceived = 0;
   // ページが開こうとした /ws と、送った /auth/me の数。つなぎ直しをくり返していないかを見る。
   readonly calls = { ws: 0, me: 0 };
@@ -94,8 +95,10 @@ export class Page {
       const message: CdpMessage = JSON.parse(String(event.data));
       if (message.id !== undefined) this.waiting.get(message.id)?.(message);
       if (message.method === "Network.webSocketFrameReceived") this.receive(message.params as Frame);
-      if (message.method === "Network.webSocketFrameSent" && (message.params as Frame).response.payloadData === PING) {
-        this.pingsSent += 1;
+      if (message.method === "Network.webSocketFrameSent") {
+        const data = (message.params as Frame).response.payloadData;
+        if (data === PING) this.pingsSent += 1;
+        else if (data.startsWith("{") && JSON.parse(data).t === "move") this.movesSent += 1;
       }
       // Fetch.enable で止めた要求（/auth/me）は、通信の失敗にする。サーバーに届かないときと同じ。
       if (message.method === "Fetch.requestPaused") {
