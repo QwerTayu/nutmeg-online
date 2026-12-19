@@ -18,7 +18,7 @@ import {
   type TalkLog,
   admitTalk,
   facilityAt,
-  workshopAt,
+  workshopAt, withWorkshops, type Workshop,
   type Guild,
   growTown,
   parseClientMessage,
@@ -111,7 +111,9 @@ export class Town extends DurableObject<Env> {
     for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
 
     // 保存したところに立てなければ、船で船着場に着かせ、そのマスで書き直す。
-    const { spot, byShip } = arrivalOf(TOWN, this.storedSpot(memberId));
+    const workshops = this.workshops(guilds);
+    this.setWorkshops(workshops);
+    const { spot, byShip } = arrivalOf(this.layout, this.storedSpot(memberId));
     this.storeSpot(memberId, spot);
     const presence: Presence = { memberId, name, map: spot.map, motion: standingAt(spot.tile, now) };
     const pair = new WebSocketPair();
@@ -128,7 +130,7 @@ export class Town extends DurableObject<Env> {
       // now は D1 を読む前の時刻。読むのが遅い（起きたばかりの町など）と古くなり、画面の時計が遅れるので、送る時刻を渡す。
       serverNow: Date.now(),
       facility: facilityAt(this.built()),
-      workshops: this.workshops(guilds),
+      workshops,
       news: this.recentNews(),
       byShip,
     };
@@ -154,7 +156,7 @@ export class Town extends DurableObject<Env> {
         return;
       }
       case "move": {
-        const walked = walk(TOWN, me.presence, message.map, message.path, now);
+        const walked = walk(this.layout, me.presence, message.map, message.path, now);
         if (!walked.ok) return;
         const { map, motion } = walked.placed;
         ws.serializeAttachment({ ...me, presence: { ...me.presence, map, motion } } satisfies Attachment);
@@ -231,7 +233,17 @@ export class Town extends DurableObject<Env> {
       );
       return grew;
     });
+    const last = grew.at(-1);
+    if (last) this.setWorkshops(last.workshops);
     for (const step of grew) this.broadcast({ t: "grew", ...step });
+  }
+
+  // 町が眠ったあとも、最初の移動を同期的に確かめられるようにする。
+  private layout = withWorkshops(TOWN, this.ctx.storage.kv.get<Workshop[]>("workshops") ?? []);
+
+  private setWorkshops(shops: readonly Workshop[]) {
+    this.ctx.storage.kv.put("workshops", shops);
+    this.layout = withWorkshops(TOWN, shops);
   }
 
   private async guilds() {

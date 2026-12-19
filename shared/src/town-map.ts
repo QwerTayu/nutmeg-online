@@ -1,8 +1,9 @@
+import type { Workshop } from "./growth";
 import type { Tile } from "./motion";
 
 // このファイルは値を import しない。確かめるスクリプト（scripts/）が、node でそのまま読むため。
 
-// マップの ID。屋外の港町は town、建物の中はその建物のもの（harbor-office など）。assets/maps/<ID>.json がそのマップ。
+// マップの ID。工房は区画の番号から作る。屋外の港町は town、建物の中はその建物のもの（harbor-office など）。assets/maps/<ID>.json がそのマップ。
 export type MapId = string & { readonly __brand: "MapId" };
 
 // マスで持つ四角。x, y が左上のマスで、width, height がマスの数。
@@ -302,4 +303,44 @@ export function parseTown(raws: Readonly<Record<string, unknown>>): Town {
     maps.set(map.id, { ...map, doors });
   }
   return { layout, maps, spawn: { map: spawn.id, tile: spawn.value }, berth, structures };
+}
+
+export function workshopId(plot: number): MapId {
+  return `workshop-${plot}` as MapId;
+}
+
+// 増築しても店先は左下のまま。展示室への戸口は、仕切りと下の部屋の北壁の両方を通す。
+export function workshopFloor(stage: number, { x, y }: Tile): boolean {
+  if (x < 0 || x > 10 || y < 1 || y > 10) return false;
+  if (y <= 4) return stage >= 3 && !(x === 5 && y === 3) && !(y % 2 === 1 && (x < 2 || x > 8));
+  if (y <= 6) return stage >= 3 && (x === 2 || x === 8);
+  if (x < 5) return y !== 7 || x >= 2;
+  if (stage < 2) return false;
+  if (x === 5) return y === 9;
+  if (y === 7) return x === 8 || x === 9;
+  return !(y === 10 && (x < 8 || x === 10));
+}
+
+export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
+  const outside = mapOf(base, base.spawn.map);
+  const maps = new Map(base.maps);
+  const doors = [...outside.doors];
+  const lots = outside.lots.map(lot => {
+    const shop = shops.find(s => lot.name === `工房 ${s.plot}`);
+    if (!shop) return lot;
+    const id = workshopId(shop.plot);
+    const tile = { x: lot.x + 2, y: lot.y + lot.height - 1 };
+    doors.push({ tile, to: { map: id, tile: { x: 2, y: 9 } } });
+    maps.set(id, {
+      id, width: 11, height: 11, lots: [],
+      regions: [{ x: 0, y: 0, width: 11, height: 11, name: shop.name + "の工房", bgm: "workshop" }],
+      doors: [{ tile: { x: 2, y: 10 }, to: { map: outside.id, tile: { x: tile.x, y: tile.y + 1 } } }],
+      walkable: p => workshopFloor(shop.stage, p),
+    });
+    return { ...lot, built: true };
+  });
+  maps.set(outside.id, { ...outside, lots, doors,
+    walkable: p => outside.walkable(p) || doors.some(d => d.tile.x === p.x && d.tile.y === p.y),
+  });
+  return { ...base, maps };
 }
