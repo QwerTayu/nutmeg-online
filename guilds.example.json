@@ -1,0 +1,5 @@
+[
+  {"plot":4,"name":"青葉","kind":"PJ","color":"#2f8f83","repositories":["octocat/Hello-World"]},
+  {"plot":8,"name":"小麦","kind":"TM","color":"#c65e45","repositories":["octocat/example"]},
+  {"plot":6,"name":"空","kind":"PJ","color":"#5479be","repositories":["octocat/Spoon-Knife"]}
+]

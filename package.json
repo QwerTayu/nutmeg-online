@@ -4,9 +4,11 @@
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
+    "guilds:set": "node scripts/guilds.ts",
     "dev:server": "pnpm --filter @nutmeg/server dev",
     "dev:client": "pnpm --filter @nutmeg/client dev",
     "db:migrate": "pnpm --filter @nutmeg/server db:migrate",
+    "check:workshops": "node scripts/check-workshops.ts",
     "check:sync": "pnpm --filter @nutmeg/scripts check:sync",
     "check:bots": "pnpm --filter @nutmeg/scripts check:bots",
     "check:webhook": "pnpm --filter @nutmeg/scripts check:webhook",
