@@ -1,4 +1,4 @@
-import { MAX_PATH_TILES, type Path, type Tile, type TownMap } from "@nutmeg/shared";
+import { MAX_PATH_TILES, type Motion, type Path, type Tile, type TownMap } from "@nutmeg/shared";
 
 const up = { x: 0, y: -1 };
 const down = { x: 0, y: 1 };
@@ -18,19 +18,41 @@ export function direction(keys: readonly string[]): Tile | undefined {
   return directions.get(keys.at(-1) ?? "");
 }
 
-export function straightPath(map: Pick<TownMap, "walkable" | "doors">, start: Tile, step: Tile): Path {
+export function steps(keys: readonly string[]): [Tile?, Tile?] {
+  const first = direction(keys);
+  if (!first) return [];
+  for (const key of [...keys].reverse()) {
+    const other = directions.get(key);
+    if (other && other.x * first.x + other.y * first.y === 0) return [first, other];
+  }
+  return [first];
+}
+
+export function stopTile(motion: Motion, now: number): Tile | undefined {
+  const travelled = Math.max(0, now - motion.startedAt) * motion.speed / 1000;
+  return motion.path[Math.floor(travelled) + 1];
+}
+
+export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Tile, step: Tile, other?: Tile): Path {
   const path: [Tile, ...Tile[]] = [start];
   let tile = start;
   while (path.length < MAX_PATH_TILES) {
     if (map.doors.some(d => d.tile.x === tile.x && d.tile.y === tile.y)) break;
-    tile = { x: tile.x + step.x, y: tile.y + step.y };
-    if (!map.walkable(tile)) break;
+    const next = { x: tile.x + step.x, y: tile.y + step.y };
+    if (!map.walkable(next)) {
+      if (!other) break;
+      step = other;
+      other = undefined;
+      continue;
+    }
+    tile = next;
+    if (other) [step, other] = [other, step];
     path.push(tile);
   }
   return path;
 }
 
-export function listenForWalk(turn: (step?: Tile) => void): () => void {
+export function listenForWalk(turn: (step?: Tile, other?: Tile) => void): () => void {
   let keys: readonly string[] = [];
   const release = () => {
     if (!keys.length) return;
@@ -47,10 +69,10 @@ export function listenForWalk(turn: (step?: Tile) => void): () => void {
     if (!directions.has(event.code)) return;
     event.preventDefault();
     if (event.repeat) return;
-    const before = direction(keys);
+    const before = steps(keys);
     keys = changeKeys(keys, event.code, pressed);
-    const after = direction(keys);
-    if (before !== after) turn(after);
+    const after = steps(keys);
+    if (before[0] !== after[0] || before[1] !== after[1]) turn(...after);
   };
   const guard = () => { if (keys.length && blocked()) release(); };
   const observer = new MutationObserver(guard);

@@ -1,10 +1,11 @@
 import { avatarIcon } from "./avatar";
-import { listenForWalk, straightPath } from "./keys";
+import { listenForWalk, keyPath, stopTile } from "./keys";
 import {
   type Lot,
   type MapId,
   type MemberId,
   OUTDOOR,
+  type Path,
   type Placed,
   type Point,
   type Presence,
@@ -18,6 +19,7 @@ import {
   regionAt,
   settle,
   tileAhead,
+  walk,
 } from "@nutmeg/shared";
 import Phaser from "phaser";
 import tilesUrl from "../../assets/tiles/placeholder.png";
@@ -93,7 +95,7 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
-    const removeKeys = listenForWalk(step => this.walkByKey(step));
+    const removeKeys = listenForWalk((step, other) => this.walkByKey(step, other));
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, removeKeys);
     this.events.once(Phaser.Scenes.Events.DESTROY, removeKeys);
     // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
@@ -534,24 +536,31 @@ export class TownScene extends Phaser.Scene {
   }
 
   // moved が返る前にキーを離しても、送った道を短くできるようにする。
-  private keyGoal: { map: MapId; tile: Tile } | undefined;
+  private predicted: Placed | undefined;
 
-  private walkByKey(step?: Tile): void {
+  private walkByKey(step?: Tile, other?: Tile): void {
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || (this.arrival && !this.arrival.landed)) return;
-    const start = tileAhead(me.motion, now);
-    if (step) {
-      const path = straightPath(mapOf(this.town.layout, me.map), start, step);
-      if (path.length === 1) return;
-      this.keyGoal = { map: me.map, tile: path.at(-1)! };
-      this.town.send({ t: "move", map: me.map, path });
-      return;
+    const predicted = this.predicted?.map === me.map ? this.predicted : undefined;
+    if (!step) this.predicted = undefined;
+    const current = predicted ?? me;
+    const start = tileAhead(current.motion, now);
+    let path: Path = step ? keyPath(mapOf(this.town.layout, me.map), start, step, other) : [start];
+    if (path.length === 1) {
+      const stop = stopTile(current.motion, now);
+      if (!predicted || !stop) return;
+      path = [stop];
     }
-    const goal = this.keyGoal;
-    this.keyGoal = undefined;
-    if (goal?.map !== me.map || (goal.tile.x === start.x && goal.tile.y === start.y)) return;
-    this.town.send({ t: "move", map: me.map, path: [start] });
+    // マスの途中で曲がると、walk が道の先頭に 1 マス足す。
+    let result = walk(this.town.layout, current, me.map, path, now);
+    if (!result.ok && result.reason === "too-long") {
+      path = [start, ...path.slice(1, -1)];
+      result = walk(this.town.layout, current, me.map, path, now);
+    }
+    if (!result.ok) return;
+    if (step) this.predicted = result.placed;
+    this.town.send({ t: "move", map: me.map, path });
   }
 
   private walkTo(tapped: Tile): void {
@@ -562,7 +571,7 @@ export class TownScene extends Phaser.Scene {
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = findPath(map, tileAhead(me.motion, now), tapTarget(map, tapped));
     if (path !== null) {
-      this.keyGoal = undefined;
+      this.predicted = undefined;
       this.town.send({ t: "move", map: me.map, path });
     }
   }
