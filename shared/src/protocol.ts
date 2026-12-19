@@ -14,6 +14,7 @@ export type Presence = Placed & {
 };
 
 export type ClientMessage =
+  | { readonly t: "voice"; readonly seq: number; readonly request: Record<string, unknown> }
   | { readonly t: "clock"; readonly sentAt: number }
   // map は、画面が道を作ったマップ。今いるマップと違えば、サーバーは受けない。
   | { readonly t: "move"; readonly map: string; readonly path: Path }
@@ -64,6 +65,8 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
   const data = parseJson(raw);
   if (!isRecord(data)) return null;
   switch (data.t) {
+    case "voice":
+      return typeof data.seq === "number" ? { t: "voice", seq: data.seq, request: data } : null;
     case "clock":
       return typeof data.sentAt === "number" && Number.isSafeInteger(data.sentAt) ? { t: "clock", sentAt: data.sentAt } : null;
     case "move": {

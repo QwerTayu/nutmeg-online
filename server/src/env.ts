@@ -1,6 +1,9 @@
 import type { Town } from "./town";
 
 export interface Env {
+  REALTIME_APP_ID?: string;
+  REALTIME_APP_TOKEN?: string;
+  REALTIME_API_BASE?: string;
   VAPID_PUBLIC_KEY?: string;
   VAPID_PRIVATE_KEY?: string;
   VAPID_SUBJECT?: string;

@@ -1,3 +1,4 @@
+import { Voice } from "./voice";
 import { notify } from "./push";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -70,6 +71,7 @@ type Attachment = {
 };
 
 export class Town extends DurableObject<Env> {
+  private voice = new Voice(this.env, () => new Map(this.openSockets().map(ws => [ws, (ws.deserializeAttachment() as Attachment).presence])), () => this.layout);
   private readonly visits: VisitLog;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -137,6 +139,7 @@ export class Town extends DurableObject<Env> {
       byShip,
     };
     socket.send(JSON.stringify(snapshot));
+    this.voice.sync();
     this.broadcast({ t: "joined", presence }, socket);
     if (!previous.length) {
       const here = new Set<string>(this.presences().map(p => p.memberId));
@@ -153,6 +156,13 @@ export class Town extends DurableObject<Env> {
     const { memberId } = me.presence;
     const now = Date.now();
     switch (message.t) {
+      case "voice": {
+        const reply = (data: object) => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ t: "voice", seq: message.seq, ...data }));
+        };
+        this.ctx.waitUntil(this.voice.request(ws, message.request).then(reply, () => reply({ error: true })));
+        return;
+      }
       case "clock": {
         // 町につないだときの 5 回だけ答える。吹き出しの回数には含めない。
         const count = me.clockCount ?? 0;

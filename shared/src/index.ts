@@ -9,3 +9,4 @@ export * from "./town";
 export * from "./town-map";
 export * from "./visits";
 export * from "./walk";
+export * from "./voice";
