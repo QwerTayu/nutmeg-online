@@ -93,14 +93,15 @@ describe("the town (assets/maps)", () => {
     expect(gap).toBeLessThanOrEqual(3);
   });
 
-  test("has the harbour office built, and the rest as building sites you can walk onto", () => {
+  test("has the harbour office built, and reserves workshop sites", () => {
     expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(["港の案内所"]);
     expect(OUTDOOR.lots.filter((lot) => !lot.built).map((lot) => lot.name)).toEqual(
       expect.arrayContaining(["市場・商館", "灯台", "酒場", "学舎", "図書館", "住宅街", "円形闘技場（廃墟）", "評議会の館・石碑", "総督府", "星見の塔"]),
     );
-    expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(5);
-    expect(OUTDOOR.lots.filter((lot) => lot.name === "空き区画")).toHaveLength(1);
-    for (const lot of OUTDOOR.lots.filter((l) => !l.built)) expect(tilesIn(lot).every(OUTDOOR.walkable), lot.name).toBe(true);
+    expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(9);
+    for (const lot of OUTDOOR.lots.filter(l => !l.built)) {
+      for (const tile of tilesIn(lot)) expect(OUTDOOR.walkable(tile), lot.name).toBe(!lot.name.startsWith("工房 "));
+    }
   });
 
   test("leads through the harbour office door inside, and back out to the tile in front of the door", () => {

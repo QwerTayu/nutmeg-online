@@ -105,15 +105,15 @@
  "tileheight": 32,
  "tilesets": [
   {
-   "columns": 16,
+   "columns": 17,
    "firstgid": 1,
    "image": "../tiles/placeholder.png",
    "imageheight": 34,
-   "imagewidth": 544,
+   "imagewidth": 578,
    "margin": 1,
    "name": "placeholder",
    "spacing": 2,
-   "tilecount": 16,
+   "tilecount": 17,
    "tileheight": 32,
    "tiles": [
     {
@@ -283,6 +283,17 @@
     },
     {
      "id": 15,
+     "properties": [
+      {
+       "name": "walkable",
+       "type": "bool",
+       "value": false
+      }
+     ],
+     "type": "workshop"
+    },
+    {
+     "id": 16,
      "properties": [
       {
        "name": "walkable",

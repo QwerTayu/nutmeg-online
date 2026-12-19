@@ -18,7 +18,7 @@ export type Region = TileRect & { readonly name: string; readonly bgm: string };
 // 扉。tile まで歩いて止まった人は、to に立つ。to は向こうの扉の前のマスで、扉ではない。
 export type Door = { readonly tile: Tile; readonly to: Spot };
 
-// 建物の区画。建っていれば、四角のマスは扉のほか歩けず、扉から中のマップに入る。まだなら建設予定地の空き地で、中を歩ける。
+// 建物の区画。建っていれば、四角のマスは扉のほか歩けず、扉から中のマップに入る。建設予定地は工房の区画を除いて中を歩ける。
 export type Lot = TileRect & { readonly name: string; readonly built: boolean };
 
 // 広場に建てたもの。画面はこの四角の中に、鐘楼とモニターを描く。

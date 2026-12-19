@@ -8,7 +8,7 @@ import { type Rgb, png } from "./png.ts";
 const TILE = 32;
 // 配置の版。上げると、町の Durable Object が保存した位置を捨て、全員が船で船着場に着き直す。
 // 段階 6 までの 40×30 の仮の町を 1 とし、段階 7 の港町を 2 にした。
-const LAYOUT = 2;
+const LAYOUT = 3;
 
 type Tile = { readonly x: number; readonly y: number };
 type Rect = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
@@ -30,6 +30,7 @@ const KINDS = {
   floor: { color: [154, 117, 82], walkable: true },
   counter: { color: [112, 78, 48], walkable: false },
   tree: { color: [46, 91, 51], walkable: false },
+  workshop: { color: [156, 124, 88], walkable: false },
   rock: { color: [128, 126, 122], walkable: false },
 } as const satisfies Record<string, { color: Rgb; walkable: boolean }>;
 type Kind = keyof typeof KINDS;
@@ -123,10 +124,10 @@ const PIER: Rect = { x: 11, y: 36, width: 10, height: 2 };
 const SPAWN: Tile = { x: 12, y: 36 };
 const BERTH: Rect = { x: 8, y: 34, width: 2, height: 5 };
 
-// 工房通りの東の側に、ギルドの工房の区画を 5 つと、空き区画を 1 つ並べる。
-const WORKSHOPS: readonly Lot[] = [15, 19, 23, 29, 33].map((y, i) => ({
+const plots = [[45,15],[45,19],[45,23],[45,30],[39,29],[45,34],[39,33],[45,38],[39,38]] as const;
+const WORKSHOPS: readonly Lot[] = plots.map(([x, y], i) => ({
   name: `工房 ${i + 1}`,
-  rect: { x: 45, y, width: 4, height: 3 },
+  rect: { x, y, width: 4, height: 3 },
   built: false,
 }));
 const LOTS: readonly Lot[] = [
@@ -142,7 +143,6 @@ const LOTS: readonly Lot[] = [
   { name: "総督府", rect: { x: 38, y: 3, width: 6, height: 8 }, built: false },
   { name: "星見の塔", rect: { x: 46, y: 2, width: 3, height: 4 }, built: false },
   ...WORKSHOPS,
-  { name: "空き区画", rect: { x: 45, y: 37, width: 4, height: 3 }, built: false },
 ];
 // 港の案内所の扉。正面の壁の真ん中で、市場通りに向く。
 const OFFICE_DOOR: Tile = { x: 26, y: 35 };
@@ -205,7 +205,7 @@ function paintTown(): Ground {
   for (const road of ROADS) ground.fill(road, "road");
   for (const lot of LOTS) {
     if (!lot.built) {
-      ground.fill(lot.rect, "lot");
+      ground.fill(lot.rect, WORKSHOPS.includes(lot) ? "workshop" : "lot");
       continue;
     }
     // 建っている建物は、屋根と、いちばん下の行の正面の壁。扉はそこに開ける。
@@ -278,6 +278,7 @@ function pixel(kind: Kind, px: number, py: number): Rgb {
       return shade(base, edge ? 0.94 : (px * 7 + py * 13) % 29 === 0 ? 0.8 : 1);
     case "hill":
       return shade(base, (px * 7 + py * 13) % 29 === 0 ? 0.82 : (px * 11 + py * 3) % 37 === 0 ? 1.12 : 1);
+    case "workshop":
     case "lot":
       return shade(base, (px * 5 + py * 9) % 19 === 0 ? 0.8 : (px * 13 + py * 7) % 29 === 0 ? 1.1 : 1);
     // 瓦を横に並べる。
