@@ -1,0 +1,88 @@
+/* 自動生成: scripts/make-design-tokens.ts が docs/design/options/a-16-db32/palette.json から作る。手で直さない。 */
+
+:root {
+  /* パレット */
+  --nm-color-ink-deep: #1e1c2a;
+  --nm-color-ink-dark: #2e2c3f;
+  --nm-color-ink-mid: #4a4861;
+  --nm-color-ink-light: #7c7b94;
+  --nm-color-cream-mid: #dfd6c3;
+  --nm-color-cream-light: #f6f0e2;
+  --nm-color-grass-hi: #a8c95e;
+  --nm-color-grass-base: #6fa34e;
+  --nm-color-grass-shade: #427545;
+  --nm-color-foliage-deep: #284d3a;
+  --nm-color-sand-hi: #ead6ad;
+  --nm-color-sand-base: #cca978;
+  --nm-color-earth-shade: #946b48;
+  --nm-color-wood-deep: #5c3e31;
+  --nm-color-wood-hi: #d9965b;
+  --nm-color-wood-base: #ad673e;
+  --nm-color-roof-base: #c25547;
+  --nm-color-roof-shade: #7d3038;
+  --nm-color-sky-hi: #8fd3e8;
+  --nm-color-water-base: #4d94b8;
+  --nm-color-slate-base: #52607d;
+  --nm-color-slate-shade: #353d54;
+  --nm-color-crt-bg: #152922;
+  --nm-color-crt-text: #a6edb4;
+  --nm-color-accent-gold: #f2c14e;
+  --nm-color-alert-red: #e05a5a;
+  --nm-color-reserved-1: #e06666;
+  --nm-color-reserved-2: #e89c4a;
+  --nm-color-reserved-3: #5cb88a;
+  --nm-color-reserved-4: #56a3d1;
+  --nm-color-reserved-5: #8d7bd4;
+  --nm-color-reserved-6: #d972a6;
+
+  /* 色の用途 */
+  --nm-role-surface-panel: var(--nm-color-ink-dark);
+  --nm-role-surface-panel-border: var(--nm-color-ink-deep);
+  --nm-role-bevel-hi-dark: var(--nm-color-ink-light);
+  --nm-role-bevel-lo-dark: var(--nm-color-ink-mid);
+  --nm-role-button-bevel-hi: var(--nm-color-cream-light);
+  --nm-role-button-bevel-lo: var(--nm-color-sand-base);
+  --nm-role-button-bevel-lo-deep: var(--nm-color-earth-shade);
+  --nm-role-disabled-bg: var(--nm-color-ink-mid);
+  --nm-role-disabled-text: var(--nm-color-ink-light);
+  --nm-role-input-bg: var(--nm-color-cream-light);
+  --nm-role-input-text: var(--nm-color-ink-deep);
+  --nm-role-text-on-dark: var(--nm-color-cream-light);
+  --nm-role-text-on-light: var(--nm-color-ink-deep);
+  --nm-role-text-muted: var(--nm-color-ink-light);
+  --nm-role-bubble-bg: var(--nm-color-cream-light);
+  --nm-role-bubble-border: var(--nm-color-ink-deep);
+  --nm-role-bubble-shadow: var(--nm-color-cream-mid);
+  --nm-role-nameplate-bg: var(--nm-color-ink-deep);
+  --nm-role-nameplate-text: var(--nm-color-cream-light);
+  --nm-role-nameplate-self-border: var(--nm-color-accent-gold);
+  --nm-role-monitor-bg: var(--nm-color-crt-bg);
+  --nm-role-monitor-text: var(--nm-color-crt-text);
+  --nm-role-ground-shadow: var(--nm-color-ink-deep);
+  --nm-role-accent: var(--nm-color-accent-gold);
+  --nm-role-danger: var(--nm-color-alert-red);
+
+  /* 大きさ */
+  --nm-tile: 16px;
+  --nm-world-scale: 3;
+  --nm-tile-css: calc(var(--nm-tile) * var(--nm-world-scale));
+  --nm-nine-slice: 24px;
+
+  /* 透明度と影 */
+  --nm-panel-alpha: 0.95;
+  --nm-nameplate-alpha: 0.85;
+  --nm-hard-shadow: 0 4px 0 rgba(30, 28, 42, 0.45);
+
+  /* 文字 */
+  --nm-font: "DotGothic16", "Hiragino Kaku Gothic ProN", "BIZ UDGothic", sans-serif;
+  --nm-font-control: 16px;
+  --nm-font-body: 14px;
+  --nm-font-small: 12px;
+}
+
+/* 極小の画面では、ワールドの拡大率を下げる（整数のまま）。 */
+@media (max-width: 359px) {
+  :root {
+    --nm-world-scale: 2;
+  }
+}

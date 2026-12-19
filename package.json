@@ -17,6 +17,8 @@
     "check:grow": "pnpm --filter @nutmeg/scripts check:grow",
     "check:visits": "pnpm --filter @nutmeg/scripts check:visits",
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
+    "design:tokens": "pnpm --filter @nutmeg/scripts design:tokens",
+    "design:tokens:check": "pnpm --filter @nutmeg/scripts design:tokens:check",
     "pwa:icons": "pnpm --filter @nutmeg/scripts pwa:icons",
     "note:snapshot": "pnpm --filter @nutmeg/scripts note:snapshot",
     "dev:bots": "pnpm --filter @nutmeg/scripts dev:bots",
