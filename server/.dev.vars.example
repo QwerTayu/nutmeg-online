@@ -14,3 +14,9 @@ TOWN_BOTS=0
 # VAPID_PUBLIC_KEY=（P-256 非圧縮、base64url）
 # VAPID_PRIVATE_KEY=（PKCS#8、base64url）
 # VAPID_SUBJECT=mailto:octocat@example.com
+
+# Cloudflare の Realtime で Serverless SFU を選び、アプリを作る。App ID と App Secret を順に入れる。
+REALTIME_APP_ID=
+REALTIME_APP_TOKEN=
+# 手元の偽物を使うときだけ両方を dummy にし、次の行を有効にする。
+# REALTIME_API_BASE=http://127.0.0.1:8799

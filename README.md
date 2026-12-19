@@ -72,6 +72,18 @@ GitHub App（nutmeg-online、nutfes の Organization のもの）でログイン
 2. `pnpm push:keys` で `server/.dev.vars` に VAPID の公開鍵・秘密鍵と連絡先の見本を追記する。既に鍵があれば上書きしない。実際の配信では `VAPID_SUBJECT` に管理者の連絡先を mailto 形式で設定する。本番は別の鍵を用意し、`VAPID_PUBLIC_KEY`・`VAPID_PRIVATE_KEY`・`VAPID_SUBJECT` を Worker の secret に入れる。
 3. `pnpm dev:server --ip 127.0.0.1 --port 8797` で起動し、別の端末で `pnpm check:push` を実行する。手元の 8798 番で受け取り、署名と本文、送り先と間隔を確かめる。ブラウザでの購読には HTTPS か localhost が要る。
 
+## 近くの人と話す
+
+同じ地図の半径 3 マス以内で声が聞こえる。離れるほど声が小さくなる。名前の左が赤ならマイクは切れていて、緑ならマイクが入っている。初めはオフ。下のマイクボタンかスペースキーで切り替える。メニューで「押している間だけ話す」を選ぶと、ボタンやキーを離したときに切れる。文字の入力中やメニューを開いている間はスペースで話し始めない。マイクを使うには HTTPS か localhost で開き、ブラウザで許可する。音が聞こえないときは画面を一度押す。
+
+[Cloudflare の手順](https://developers.cloudflare.com/realtime/sfu/get-started/) に沿って、ダッシュボードの Realtime で Serverless SFU を選び、アプリを作る。App ID を `REALTIME_APP_ID`、App Secret を `REALTIME_APP_TOKEN` として Worker に設定する。手元では `server/.dev.vars` に書く。本番では Worker のシークレットに登録する。どちらかが空ならマイクの表示は出ない。
+
+手元で確かめるには、専用の作業コピーでログイン用の設定と `pnpm db:migrate` を済ませ、次の順に進める。
+
+1. 偽の SFU を使うときは上の 2 項目を両方とも `dummy` にし、`REALTIME_API_BASE=http://127.0.0.1:8799` を加える。本物で試すときはこの行を消し、2 項目を本物に替える。
+2. `pnpm dev:server --ip 127.0.0.1 --port 8797` と `VOICE_CHECK=1 pnpm dev:client --host localhost --port 5183 --strictPort` を別々の端末で起動する。
+3. `pnpm check:voice` で、偽のマイクを使う Chrome を 2 つ開き、名前の丸と、マイクを切ったとき、離れたとき、扉をくぐったときに受信が止まることを確かめる。偽の SFU は別のテスト音を送り、接続と API 呼び出しを調べる。本物では受信した音声のエネルギーも調べる。
+
 ## 町にいる人
 
 本番では、町に人がいる間だけボットが 3 人、屋外を歩いてときどき話す。「町に N 人」は人だけを数える。一覧では名前に「（ボット）」が付く。町に来た時刻も位置も人の記録には残さず、活動や鐘楼の育ちには数えない。最後の人が出ると町がボットの位置を覚え、次に人が来るとそこから出てくる。初めてのときや、前の場所が壁や扉になったときは、屋外の歩ける場所を選ぶ。
