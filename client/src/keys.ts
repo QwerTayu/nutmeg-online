@@ -1,0 +1,68 @@
+import { MAX_PATH_TILES, type Path, type Tile, type TownMap } from "@nutmeg/shared";
+
+const up = { x: 0, y: -1 };
+const down = { x: 0, y: 1 };
+const left = { x: -1, y: 0 };
+const right = { x: 1, y: 0 };
+const directions = new Map([
+  ["ArrowUp", up], ["KeyW", up], ["ArrowDown", down], ["KeyS", down],
+  ["ArrowLeft", left], ["KeyA", left], ["ArrowRight", right], ["KeyD", right],
+]);
+
+export function changeKeys(keys: readonly string[], code: string, pressed: boolean): readonly string[] {
+  if (!directions.has(code) || keys.includes(code) === pressed) return keys;
+  return pressed ? [...keys, code] : keys.filter(key => key !== code);
+}
+
+export function direction(keys: readonly string[]): Tile | undefined {
+  return directions.get(keys.at(-1) ?? "");
+}
+
+export function straightPath(map: Pick<TownMap, "walkable" | "doors">, start: Tile, step: Tile): Path {
+  const path: [Tile, ...Tile[]] = [start];
+  let tile = start;
+  while (path.length < MAX_PATH_TILES) {
+    if (map.doors.some(d => d.tile.x === tile.x && d.tile.y === tile.y)) break;
+    tile = { x: tile.x + step.x, y: tile.y + step.y };
+    if (!map.walkable(tile)) break;
+    path.push(tile);
+  }
+  return path;
+}
+
+export function listenForWalk(turn: (step?: Tile) => void): () => void {
+  let keys: readonly string[] = [];
+  const release = () => {
+    if (!keys.length) return;
+    keys = [];
+    turn();
+  };
+  const blocked = () => document.querySelector(
+    "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
+  );
+  const handle = (event: KeyboardEvent) => {
+    const pressed = event.type === "keydown";
+    if (blocked()) return release();
+    if (pressed && (event.ctrlKey || event.metaKey || event.altKey || event.isComposing)) return;
+    if (!directions.has(event.code)) return;
+    event.preventDefault();
+    if (event.repeat) return;
+    const before = direction(keys);
+    keys = changeKeys(keys, event.code, pressed);
+    const after = direction(keys);
+    if (before !== after) turn(after);
+  };
+  const guard = () => { if (keys.length && blocked()) release(); };
+  const observer = new MutationObserver(guard);
+  observer.observe(document.body, { subtree: true, attributeFilter: ["hidden", "open"] });
+  const controller = new AbortController();
+  const options = { signal: controller.signal };
+  window.addEventListener("keydown", handle, options);
+  window.addEventListener("keyup", handle, options);
+  window.addEventListener("blur", release, options);
+  document.addEventListener("focusin", guard, options);
+  return () => {
+    controller.abort();
+    observer.disconnect();
+  };
+}

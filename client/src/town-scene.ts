@@ -1,4 +1,5 @@
 import { avatarIcon } from "./avatar";
+import { listenForWalk, straightPath } from "./keys";
 import {
   type Lot,
   type MapId,
@@ -92,6 +93,9 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
+    const removeKeys = listenForWalk(step => this.walkByKey(step));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, removeKeys);
+    this.events.once(Phaser.Scenes.Events.DESTROY, removeKeys);
     // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
     this.textures.get("tiles").setFilter(Phaser.Textures.FilterMode.NEAREST);
     for (const map of TOWN.maps.values()) this.drawMap(map);
@@ -529,6 +533,27 @@ export class TownScene extends Phaser.Scene {
     return avatar;
   }
 
+  // moved が返る前にキーを離しても、送った道を短くできるようにする。
+  private keyGoal: { map: MapId; tile: Tile } | undefined;
+
+  private walkByKey(step?: Tile): void {
+    const now = this.town.serverNow();
+    const me = this.me(now);
+    if (!me || (this.arrival && !this.arrival.landed)) return;
+    const start = tileAhead(me.motion, now);
+    if (step) {
+      const path = straightPath(mapOf(this.town.layout, me.map), start, step);
+      if (path.length === 1) return;
+      this.keyGoal = { map: me.map, tile: path.at(-1)! };
+      this.town.send({ t: "move", map: me.map, path });
+      return;
+    }
+    const goal = this.keyGoal;
+    this.keyGoal = undefined;
+    if (goal?.map !== me.map || (goal.tile.x === start.x && goal.tile.y === start.y)) return;
+    this.town.send({ t: "move", map: me.map, path: [start] });
+  }
+
   private walkTo(tapped: Tile): void {
     const now = this.town.serverNow();
     const me = this.me(now);
@@ -536,7 +561,10 @@ export class TownScene extends Phaser.Scene {
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = findPath(map, tileAhead(me.motion, now), tapTarget(map, tapped));
-    if (path !== null) this.town.send({ t: "move", map: me.map, path });
+    if (path !== null) {
+      this.keyGoal = undefined;
+      this.town.send({ t: "move", map: me.map, path });
+    }
   }
 
   private originOf(map: MapId): Point {
