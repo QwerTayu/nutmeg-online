@@ -25,8 +25,9 @@ async function fake(page: Page) {
     try {
       let raw = "";
       for await (const part of req) raw += part;
-      const body = JSON.parse(raw),
-        path = req.url!.split("/sessions/")[1]!;
+      const path = req.url!.split("/sessions/")[1]!;
+      if (path === "new" && raw) throw Error();
+      const body = raw ? JSON.parse(raw) : {};
       const [id] = path.split("/");
       const op = body.tracks?.[0]?.location ?? path.split("/").at(-1);
       calls.push(op);
@@ -69,7 +70,7 @@ async function enter(port: number) {
 window.WebSocket=class extends WebSocket{constructor(...args){super(...args);if(this.url.endsWith("/ws"))window.townSocket=this}};
 window.pcs=[];
 window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...args){super(...args);pcs.push(this)}};
-window.receiving=async()=>{for(const pc of pcs)if(pc.connectionState==="connected")for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp"&&s.totalAudioEnergy>0)return true;return false};
+window.receiving=async()=>{for(const pc of pcs)if(pc.connectionState==="connected")for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp"&&s.packetsReceived>50)return true;return false};
 `,
   });
   await page.loading(() => page.send("Page.navigate", { url }));
