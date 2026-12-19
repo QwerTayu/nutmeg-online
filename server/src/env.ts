@@ -1,6 +1,9 @@
 import type { Town } from "./town";
 
 export interface Env {
+  VAPID_PUBLIC_KEY?: string;
+  VAPID_PRIVATE_KEY?: string;
+  VAPID_SUBJECT?: string;
   TOWN: DurableObjectNamespace<Town>;
   DB: D1Database;
   GITHUB_ORG: string;

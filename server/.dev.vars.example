@@ -9,3 +9,8 @@ GITHUB_WEBHOOK_SECRET=replace-with-a-random-value
 
 # 町に住むボット。手元でも出すときは 3 にする。
 TOWN_BOTS=0
+
+# pnpm push:keys で server/.dev.vars に追記（下のコメントはそのまま）
+# VAPID_PUBLIC_KEY=（P-256 非圧縮、base64url）
+# VAPID_PRIVATE_KEY=（PKCS#8、base64url）
+# VAPID_SUBJECT=mailto:octocat@example.com

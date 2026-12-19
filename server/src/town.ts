@@ -1,3 +1,4 @@
+import { notify } from "./push";
 import { DurableObject } from "cloudflare:workers";
 import {
   CLOSE_REPLACED,
@@ -108,7 +109,8 @@ export class Town extends DurableObject<Env> {
     const [guilds, record] = await Promise.all([this.guilds(), recordsVisits(this.env.DB, memberId)]);
 
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
-    for (const old of this.openSockets(memberId)) old.close(CLOSE_REPLACED, "replaced");
+    const previous = this.openSockets(memberId);
+    for (const old of previous) old.close(CLOSE_REPLACED, "replaced");
 
     // 保存したところに立てなければ、船で船着場に着かせ、そのマスで書き直す。
     const workshops = this.workshops(guilds);
@@ -136,6 +138,10 @@ export class Town extends DurableObject<Env> {
     };
     socket.send(JSON.stringify(snapshot));
     this.broadcast({ t: "joined", presence }, socket);
+    if (!previous.length) {
+      const here = new Set<string>(this.presences().map(p => p.memberId));
+      this.ctx.waitUntil(notify(this.env, this.ctx.storage.kv, memberId, name, here, now));
+    }
     if (await this.ctx.storage.getAlarm() === null) await this.schedule(bots, Date.now());
     return new Response(null, { status: 101, webSocket: pair[0] });
   }

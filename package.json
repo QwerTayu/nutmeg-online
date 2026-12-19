@@ -4,6 +4,8 @@
   "type": "module",
   "packageManager": "pnpm@12.21.0",
   "scripts": {
+    "push:keys": "node scripts/push-keys.ts",
+    "check:push": "node scripts/check-push.ts",
     "guilds:set": "node scripts/guilds.ts",
     "dev:server": "pnpm --filter @nutmeg/server dev",
     "dev:client": "pnpm --filter @nutmeg/client dev",

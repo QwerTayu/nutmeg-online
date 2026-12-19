@@ -1,3 +1,4 @@
+import { pushApi } from "./push";
 import { readOptIn, receiveGithubWebhook, writeOptIn } from "./activity";
 import { callback, login, logout, me } from "./auth";
 import type { Env } from "./env";
@@ -11,6 +12,10 @@ export { Town } from "./town";
 type Route = (request: Request, env: Env) => Promise<Response> | Response;
 
 const ROUTES: Record<string, Route> = {
+  "GET /auth/me/push": pushApi,
+  "PUT /auth/me/push": pushApi,
+  "POST /auth/me/push": pushApi,
+  "DELETE /auth/me/push": pushApi,
   "GET /ws": enterTown,
   "POST /webhooks/github": (request, env) => receiveGithubWebhook(request, env, townOf(request, env)),
   "GET /auth/login": login,
