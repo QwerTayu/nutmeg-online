@@ -1,6 +1,6 @@
 import { TOWN, mapOf, walkEndsAt } from "@nutmeg/shared";
 import { expect, test } from "vitest";
-import { advance, arrive, botCount } from "./bots";
+import { advance, arrive, botTiles, botCount } from "./bots";
 
 test("設定がなければ出さず、出すのは 3 人まで", () => {
   expect([undefined, "0", "-1", "1.2", "1", "3", "4"].map(botCount)).toEqual([0, 0, 0, 0, 1, 3, 3]);
@@ -71,4 +71,25 @@ test("何度歩いても屋外にいて、壁も扉も通らない", () => {
       }
     }
   }
+});
+
+test("消えたマスに戻り、壁と扉なら別々の地面に出る", () => {
+  const map = mapOf(TOWN, TOWN.spawn.map);
+  const saved = [TOWN.spawn.tile, { x: 0, y: 0 }, map.doors[0]!.tile];
+  expect(map.walkable(saved[1]!)).toBe(false);
+  const tiles = botTiles(arrive(3, 0, () => 0, saved), 0);
+  expect(tiles[0]).toEqual(saved[0]);
+  expect(new Set(tiles.map(t => JSON.stringify(t))).size).toBe(3);
+  for (const tile of tiles) {
+    expect(map.walkable(tile)).toBe(true);
+    expect(map.doors.map(d => d.tile)).not.toContainEqual(tile);
+  }
+});
+
+test("歩いている途中なら、その時刻にいるマスを残す", () => {
+  const bot = arrive(1, 0, () => 0)[0]!;
+  const walking = advance(bot, bot.moveAt, () => 0).bot;
+  const { startedAt, speed, path } = walking.presence.motion;
+  expect(path.length).toBeGreaterThan(2);
+  expect(botTiles([walking], startedAt + 1200 / speed)).toEqual([path[1]]);
 });

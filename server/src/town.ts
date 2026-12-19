@@ -13,6 +13,7 @@ import {
   STALE_SWEEP_MS,
   type ServerMessage,
   type Spot,
+  type Tile,
   TOWN,
   type TalkLog,
   admitTalk,
@@ -25,7 +26,7 @@ import {
   walk,
 } from "@nutmeg/shared";
 import { type StoredSpot, arrivalOf } from "./arrival";
-import { BOT_TICK_MS, type Bot, advance, arrive, botCount } from "./bots";
+import { BOT_TICK_MS, type Bot, advance, arrive, botTiles, botCount } from "./bots";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
 import { isStale } from "./stale";
@@ -295,7 +296,9 @@ export class Town extends DurableObject<Env> {
     if (previous.length !== count) {
       probe?.reset(this.ctx.storage);
       for (const { presence } of previous) this.broadcast({ t: "left", memberId: presence.memberId }, joining);
-      bots = arrive(count, now, Math.random);
+      const kv = this.ctx.storage.kv;
+      if (previous.length) kv.put("botTiles", botTiles(previous, now));
+      bots = count ? arrive(count, now, Math.random, kv.get<Tile[]>("botTiles")) : [];
       for (const { presence } of bots) this.broadcast({ t: "joined", presence }, joining);
     } else {
       if (joining) return previous;

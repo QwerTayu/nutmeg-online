@@ -1,8 +1,7 @@
 import {
   type Presence, type ServerMessage, type Tile, STAMP_IDS, TOWN, botMemberId,
-  mapOf, standingAt, tileAhead, walk, walkEndsAt,
+  OUTDOOR, tilesIn, positionAt, mapOf, standingAt, tileAhead, walk, walkEndsAt,
 } from "@nutmeg/shared";
-import { arrivalOf } from "./arrival";
 
 export const BOT_TICK_MS = 15_000;
 
@@ -20,11 +19,22 @@ function nextTalk(now: number, random: Random): number {
   return now + (2 + Math.floor(random() * 5)) * BOT_TICK_MS;
 }
 
-export function arrive(count: number, now: number, random: Random): Bot[] {
+export function botTiles(bots: Bot[], now: number): Tile[] {
+  return bots.map(({ presence }) => {
+    const { x, y } = positionAt(presence.motion, now);
+    return { x: Math.round(x), y: Math.round(y) };
+  });
+}
+
+export function arrive(count: number, now: number, random: Random, saved: Tile[] = []): Bot[] {
+  const valid = (p: Tile) => OUTDOOR.walkable(p) && !OUTDOOR.doors.some(d => same(d.tile, p));
+  const choices = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height })
+    .filter(p => valid(p) && !saved.some(t => same(t, p)));
   return NAMES.slice(0, count).map((name, i) => {
-    const { map, tile } = arrivalOf(TOWN, null, random).spot;
+    const old = saved[i];
+    const tile = old && valid(old) ? old : choices.splice(Math.floor(random() * choices.length), 1)[0]!;
     return {
-      presence: { bot: true, name, memberId: botMemberId(name), map, motion: standingAt(tile, now) },
+      presence: { bot: true, name, memberId: botMemberId(name), map: OUTDOOR.id, motion: standingAt(tile, now) },
       moveAt: now + (i + 1) * BOT_TICK_MS,
       talkAt: nextTalk(now, random),
     };
