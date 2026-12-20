@@ -17,6 +17,7 @@
     "check:avatars": "pnpm --filter @nutmeg/scripts check:avatars",
     "check:harbor": "pnpm --filter @nutmeg/scripts check:harbor",
     "check:voice": "node scripts/check-voice.ts",
+    "check:stick": "node scripts/check-stick.ts",
     "check:keys": "node scripts/check-keys.ts",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
     "check:stale": "pnpm --filter @nutmeg/scripts check:stale",
