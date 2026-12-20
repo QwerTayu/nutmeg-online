@@ -25,7 +25,7 @@ import {
   growTown,
   parseClientMessage,
   mapOf, standingAt,
-  walk,
+  receivedWalk,
 } from "@nutmeg/shared";
 import { type StoredSpot, arrivalOf, clearRoute } from "./arrival";
 import { BOT_TICK_MS, type Bot, advance, arrive, botTiles, botCount } from "./bots";
@@ -62,6 +62,7 @@ const CLOSE_ABNORMAL = 1006;
 
 // socket ごとに持つもの。Durable Object が眠っても消えないよう、socket の attachment に入れる。
 type Attachment = {
+  readonly lastMoveAt?: number;
   readonly presence: Presence;
   // つないだ時刻。まだ ping を受けていない socket が黙って死んだかを、ここから数える。
   readonly acceptedAt: number;
@@ -172,12 +173,19 @@ export class Town extends DurableObject<Env> {
         return;
       }
       case "move": {
-        const walked = walk(this.layout, me.presence, message.map, message.path, now);
-        if (!walked.ok) return;
+        const reply = message.decidedAt === undefined ? {} : { decidedAt: message.decidedAt };
+        const { at, walked } = receivedWalk(this.layout, me.presence, message, now, me.lastMoveAt);
+        if (!walked.ok) {
+          if (message.decidedAt !== undefined) {
+            const { map, motion } = me.presence;
+            ws.send(JSON.stringify({ t: "moved", memberId, map, motion, ...reply } satisfies ServerMessage));
+          }
+          return;
+        }
         const { map, motion } = walked.placed;
-        ws.serializeAttachment({ ...me, presence: { ...me.presence, map, motion } } satisfies Attachment);
+        ws.serializeAttachment({ ...me, lastMoveAt: at, presence: { ...me.presence, map, motion } } satisfies Attachment);
         this.storeSpot(memberId, walked.rest);
-        this.broadcast({ t: "moved", memberId, map, motion });
+        this.broadcast({ t: "moved", memberId, map, motion, ...reply });
         return;
       }
       // 吹き出しとスタンプは、話した人も含めた全員に流し、保存しない。連投の上限を超えた分は、黙って捨てる。

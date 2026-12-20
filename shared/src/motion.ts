@@ -108,14 +108,15 @@ export function positionAt(motion: Motion, now: number): Point {
 }
 
 // タップの最初の区間は傾きが任意。両軸を別々に丸めると道を外れるので、
-// 区間を格子点で等分して今の位置にいちばん近い点を選ぶ。
-export function routePoint(motion: Motion, now: number): Point {
+// 区間を格子点で等分して停止時は後戻りしないよう進む側の点を選ぶ。
+export function routePoint(motion: Motion, now: number, rounding: "nearest" | "ahead" = "nearest"): Point {
   const { point, next } = locate(motion, now);
   const a = motion.path[next - 1], b = motion.path[next];
   if (!a || !b) return point;
   let n = Math.abs(b.x - a.x) * GRID, m = Math.abs(b.y - a.y) * GRID;
   while (m) [n, m] = [m, n % m];
-  const f = Math.round(distance(a, point) * n / distance(a, b)) / n;
+  const round = rounding === "ahead" ? Math.ceil : Math.round;
+  const f = round(distance(a, point) * n / distance(a, b)) / n;
   return snap({ x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) });
 }
 

@@ -299,3 +299,8 @@ describe("rerouteMove", () => {
     expect(rerouteMove({ current: along, path: back, now, map: walled })).toEqual({ ok: false, reason: "blocked" });
   });
 });
+
+test("stops at the next grid point even when the previous one is nearer", () => {
+  const motion = { path: [{ x: 2, y: 1 }, { x: 0, y: 1 }], speed: 4, startedAt: 0 } as const;
+  expect(routePoint(motion, 5, "ahead")).toEqual({ x: 1.9375, y: 1 });
+});

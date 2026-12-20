@@ -8,7 +8,7 @@ import {
   type NewsItem,
   PING,
   PONG,
-  type Presence,
+  type Presence, type Placed, type Path,
   type ServerMessage,
   type Visitor,
   facilityAt,
@@ -89,6 +89,17 @@ export class TownConnection {
 
   serverNow(): number {
     return Date.now() + this.clockOffset;
+  }
+
+  private pendingMoves = 0;
+
+  move(placed: Placed, path: Path, decidedAt: number): void {
+    if (this.socket?.readyState !== WebSocket.OPEN || this.you === null) return;
+    const me = this.members.get(this.you);
+    if (!me) return;
+    this.send({ t: "move", map: placed.map, path, decidedAt });
+    this.pendingMoves++;
+    this.members.set(this.you, { ...me, ...placed });
   }
 
   send(message: ClientMessage): void {
@@ -199,6 +210,7 @@ export class TownConnection {
         this.clockOffset = message.serverNow - Date.now();
         this.you = message.you;
         if (message.byShip) this.byShip = true;
+        this.pendingMoves = 0;
         this.members.clear();
         this.said.clear();
         this.stamped.clear();
@@ -228,6 +240,11 @@ export class TownConnection {
         this.stamped.delete(message.memberId);
         return;
       case "moved": {
+        // 同じ接続では断られた道にも順に返事が来る。最後の返事まで自分の新しい道を残す。
+        if (message.memberId === this.you && this.pendingMoves > 0) {
+          if (message.decidedAt !== undefined) this.pendingMoves--;
+          if (this.pendingMoves > 0) return;
+        }
         const presence = this.members.get(message.memberId);
         if (presence) this.members.set(message.memberId, { ...presence, map: message.map, motion: message.motion });
         return;

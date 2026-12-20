@@ -3,7 +3,7 @@ import { Page, withChrome } from "./browser.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
-import { enter, verifyStop, you } from "./walk-screen.ts";
+import { delayedWalk, enter, verifyStop, you } from "./walk-screen.ts";
 
 async function walk(page: Page, other: Page) {
   await other.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -39,6 +39,11 @@ async function walk(page: Page, other: Page) {
   await sleep(150);
   check(page.movesSent === 0, "タップと長押しでは歩かない");
 
+  await delayedWalk(page, other, async () => {
+    await touch("touchStart");
+    await touch("touchMove", 45, 0);
+  }, () => touch("touchEnd"));
+
   async function destination(tx: number, ty: number) {
     await page.click("#minimap");
     const point = await page.evaluate<{ x: number; y: number }>(`(() => {
@@ -57,6 +62,8 @@ async function walk(page: Page, other: Page) {
     })()`, 10000), "行き先に着いた");
     await verifyStop(page, other, goal);
   }
+  // 遅れを入れて歩いた直後は、全体マップの自分の点が次の目的地に重なる。
+  await destination(30, 36);
   for (const center of [[195, 422], [48, 660]] as const) {
     if (center[0] === 195) {
       await destination(21, 36);

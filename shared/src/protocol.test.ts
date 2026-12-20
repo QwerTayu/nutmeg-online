@@ -109,3 +109,8 @@ test("ボットの ID はログインに使えず、画面からボットを名�
   expect(githubMemberId(botMemberId("1"))).toBeNull();
   expect(parseClientMessage(JSON.stringify({ t: "say", bot: true, text: "波" }))).toEqual({ t: "say", text: "波" });
 });
+
+test("keeps a move decision time including a fractional clock offset", () => {
+  const move = { t: "move", map: "town", path: [{ x: 1, y: 2 }], decidedAt: 123.5 };
+  expect(parseClientMessage(JSON.stringify(move))).toEqual(move);
+});

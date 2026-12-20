@@ -268,6 +268,7 @@ export class TownScene extends Phaser.Scene {
     const now = this.town.serverNow();
     const me = this.me(now);
     if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(this.town.layout, me.map));
+    if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.sail(me, now);
     this.minimap.show(this.town.members, this.town.you, now);
     const origin = this.originOf(this.here.id);
@@ -549,24 +550,20 @@ export class TownScene extends Phaser.Scene {
   }
 
   private continueAt?: { step: Tile; time: number } | undefined;
-  // 返事が届く前に離したときだけ、送信時の道で停止点を計算する。
-  private pending: { before: Placed; after: Placed } | undefined;
 
   private walkByKey(step?: Tile): void {
     this.continueAt = undefined;
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || (this.arrival && !this.arrival.landed)) return;
-    const current = this.pending?.before.motion === me.motion ? this.pending.after : me;
-    const start = routePoint(current.motion, now);
+    const start = routePoint(me.motion, now, step ? "nearest" : "ahead");
     const { path, more } = step ? keyPath(mapOf(this.town.layout, me.map), start, step)
       : { path: [start] as const, more: false };
-    if (path.length === 1 && now >= walkEndsAt(current.motion)) return;
-    const result = walk(this.town.layout, current, me.map, path, now);
+    if (path.length === 1 && now >= walkEndsAt(me.motion)) return;
+    const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;
-    this.pending = { before: me, after: result.placed };
     if (step && more) this.continueAt = { step, time: walkEndsAt(result.placed.motion) - 150 };
-    this.town.send({ t: "move", map: me.map, path });
+    this.town.move(result.placed, path, now);
   }
 
   private walkTo(tapped: Tile): void {
@@ -577,9 +574,10 @@ export class TownScene extends Phaser.Scene {
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = tapPath(map, routePoint(me.motion, now), tapTarget(map, tapped));
     if (path !== null) {
-      this.pending = undefined;
+      const result = walk(this.town.layout, me, me.map, path, now);
+      if (!result.ok) return;
       this.continueAt = undefined;
-      this.town.send({ t: "move", map: me.map, path });
+      this.town.move(result.placed, path, now);
     }
   }
 
