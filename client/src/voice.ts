@@ -26,7 +26,7 @@ async function local(pc: RTCPeerConnection) {
 }
 export class Voice {
   speakers: Speaker[] = [];
-  private audio = new AudioContext();
+  private get audio() { return this.town.speech.audio }
   private calls = new Map<string, Call>();
   private retry = new Map<string, number>();
   private seq = 0;
@@ -55,11 +55,6 @@ export class Voice {
     button.textContent = "マイク切";
     document.querySelector("#talk")!.prepend(button);
     const options = { signal: this.events.signal };
-    const resume = () => {
-      void this.audio.resume();
-    };
-    window.addEventListener("pointerdown", resume, options);
-    window.addEventListener("keydown", resume, options);
     const release = () => {
       if (hold.checked) this.stop("mic");
     };
@@ -101,7 +96,6 @@ export class Voice {
     clearInterval(this.interval);
     this.events.abort();
     for (const key of this.calls.keys()) this.stop(key);
-    void this.audio.close();
     this.button.remove();
     this.mode.remove();
   }
