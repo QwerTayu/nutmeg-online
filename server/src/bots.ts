@@ -7,7 +7,11 @@ import { outsideWorkshop } from "./arrival";
 
 export const BOT_TICK_MS = 15_000;
 
-const NAMES = ["うきわ丸", "しおかぜ号", "かもめ便"];
+// 苗字と名前を組み合わせる（長岡太郎・長岡花子・技大太郎・技大花子の順）。声は名前で決める。
+const FAMILY = ["長岡", "技大"];
+const GIVEN = [{ name: "太郎", voice: "yamato" }, { name: "花子", voice: "mio" }] as const;
+const PEOPLE = FAMILY.flatMap(family => GIVEN.map(given => ({ name: family + given.name, voice: given.voice })));
+const NAMES = PEOPLE.map(p => p.name);
 const LINES = ["船が見えたよ", "潮のにおいがする", "広場に行こう", "いい風だね", "灯台まで散歩しよう"];
 type Random = () => number;
 export type Bot = { presence: Presence; moveAt: number; talkAt: number };
@@ -88,7 +92,7 @@ export function advance(bot: Bot, now: number, random: Random, town: Town = TOWN
   if (now >= talkAt) {
     if (random() < 0.5) {
       const text = LINES[Math.floor(random() * LINES.length)] ?? "こんにちは";
-      messages.push({ t: "said", memberId, text, voice: presence.name === "しおかぜ号" ? "yamato" : "mio", at: now });
+      messages.push({ t: "said", memberId, text, voice: PEOPLE.find(p => p.name === presence.name)?.voice ?? "mio", at: now });
     } else {
       const stampId = STAMP_IDS[Math.floor(random() * STAMP_IDS.length)] ?? "wave";
       messages.push({ t: "stamped", memberId, stampId, at: now });

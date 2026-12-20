@@ -8,8 +8,8 @@ test("保存したマスに工房が建ったら、扉を避けて近くから�
   expect(botTiles(bots, 0)).toEqual([{ x: 46, y: 33 }]);
 });
 
-test("設定がなければ出さず、出すのは 3 人まで", () => {
-  expect([undefined, "0", "-1", "1.2", "1", "3", "4"].map(botCount)).toEqual([0, 0, 0, 0, 1, 3, 3]);
+test("設定がなければ出さず、出すのは名前の数（4 人）まで", () => {
+  expect([undefined, "0", "-1", "1.2", "1", "3", "4", "5"].map(botCount)).toEqual([0, 0, 0, 0, 1, 3, 4, 4]);
 });
 
 test("最初の散歩は 15 秒ごとに 1 人ずつ始める", () => {
@@ -100,8 +100,9 @@ test("歩いている途中なら、その時刻にいるマスを残す", () =>
   expect(botTiles([walking], startedAt + 1200 / speed)).toEqual([path[1]]);
 });
 
-test("ボットごとに声が決まる", () => {
-  const voices = arrive(3, 0, () => 0).map(bot =>
-    advance({ ...bot, talkAt: 0 }, 0, () => 0).messages[0]);
-  expect(voices).toMatchObject([{ voice: "mio" }, { voice: "yamato" }, { voice: "mio" }]);
+test("苗字と名前を組み合わせた名前で、太郎は yamato、花子は mio で話す", () => {
+  const bots = arrive(4, 0, () => 0);
+  expect(bots.map(bot => bot.presence.name)).toEqual(["長岡太郎", "長岡花子", "技大太郎", "技大花子"]);
+  const voices = bots.map(bot => advance({ ...bot, talkAt: 0 }, 0, () => 0).messages[0]);
+  expect(voices).toMatchObject([{ voice: "yamato" }, { voice: "mio" }, { voice: "yamato" }, { voice: "mio" }]);
 });
