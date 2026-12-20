@@ -148,7 +148,7 @@ function buildCharMap(option) {
 }
 
 /** 文字列配列のピクセルグリッドをキャンバスへ描画（サイズ検証付き） */
-function drawGrid(canvas, ox, oy, rows, colorMap, label = "grid") {
+function drawGrid(canvas, ox, oy, rows, colorMap, label = "grid", forbidChars = null) {
   const h = rows.length;
   const w = rows[0].length;
   for (let y = 0; y < h; y++) {
@@ -158,12 +158,17 @@ function drawGrid(canvas, ox, oy, rows, colorMap, label = "grid") {
     }
     for (let x = 0; x < w; x++) {
       const ch = row[x];
+      if (forbidChars && forbidChars.has(ch)) {
+        throw new Error(`[${label}] forbidden char '${ch}' at (${x},${y})`);
+      }
       const rgba = colorMap[ch];
       if (!rgba) throw new Error(`[${label}] unknown char '${ch}' at (${x},${y})`);
       if (rgba[3] > 0) setPx(canvas, ox + x, oy + y, rgba);
     }
   }
 }
+
+const RESERVED_CHARS = new Set(["1", "2", "3", "4", "5", "6"]);
 
 /** 可変文字グリッド（文字列配列の編集・合成用） */
 function blankGrid(w, h, fill = ".") {
@@ -434,6 +439,167 @@ const TILES_16 = {
   ],
 };
 
+// 看板（16×16。props.png 下段と tiles-extra.png 末尾で共有）
+// 元の 18 行版から柱 1 行・下影 1 行を削って 1 マス（16 ドット）に収めた版
+const SIGN_16 = [
+  "..kkkkkkkkkkkk..",
+  ".kOOOOOOOOOOObk.",
+  ".kOSSSSSSSSSSbk.",
+  ".kOSbbbbbbSssbk.",
+  ".kOSSSSSSSSssbk.",
+  ".kOSbbbbSSsssbk.",
+  ".kOSSSSSSssssbk.",
+  ".kOSbbbbbbbssbk.",
+  ".kOssssssssssbk.",
+  ".kbbbbbbbbbbbbk.",
+  "..kkkkkOobkkkk..",
+  "......kOobk.....",
+  "......kOobk.....",
+  ".....:kOobk:....",
+  "....::kbbbk::...",
+  "...:::kkkkk:::..",
+];
+
+// --- 3.1b 追加タイル 16×16（8 種: 砂浜・空き地・屋根・建物の正面・扉・岩・生け垣・看板）---
+// reserved-1〜6（1〜6）は一切使用しない。隣接タイルとシームレスに繋ぐ。
+const TILES_EXTRA_16 = [
+  // 0: 砂浜（beach）— 穏やかな風紋と貝殻粒。street(s) より明るく低コントラスト
+  [
+    "SSSSSSSSSSSSSSSS",
+    "SSwwSSSSSSSSSSSS",
+    "SSSSssSSSSSSSSSS",
+    "SSSSSSSSSSwwSSSS",
+    "SSSSSSSSSSSSssSS",
+    "SSSSSSwSSSSSSSSS",
+    "SSSSSSsSSSSSSSSS",
+    "SSSSSSSSSSSSSSSS",
+    "wSSSSSSSSSSSSSww",
+    "ssSSSSSSSSSSSSSS",
+    "SSSSSSSwwSSSSSSS",
+    "SSSSSSSSSssSSSSS",
+    "SSwSSSSSSSSSSSSS",
+    "SSsSSSSSSSSSSwSS",
+    "SSSSSSSSSSSSSsSS",
+    "SSSSSSSSSSSSSSSS",
+  ],
+  // 1: 空き地（lot）— 整地された穏やかな土（t 地に 1 段差の s/b のみ。広い面でも点描が目立たない）
+  [
+    "tttttttttttttttt",
+    "tttstttttttttttt",
+    "tttsbttttttttttt",
+    "ttttttttttsstttt",
+    "tttttttttttbtttt",
+    "tttttttttttttttt",
+    "tstttttttttttttt",
+    "tbttttttsttttttt",
+    "ttttttttbbtttttt",
+    "ttttttttttttttst",
+    "ttttssttttttttbt",
+    "tttttbtttttttttt",
+    "tttttttttttstttt",
+    "ttbtttttttttbttt",
+    "tttttttssstttttt",
+    "tttttttttbtttttt",
+  ],
+  // 2: 屋根（roof）— 4px 幅×4 枚 = 16px 均等周期のテラコッタ瓦（上下左右完全シームレス）
+  [
+    "ORRrRRRrORRrRRRr",
+    "RRRrRRRrRRRrRRRr",
+    "RRrrRRrrRRrrRRrr",
+    "rrrrrrrrrrrrrrrr",
+    "RrORRrRRRrORRrRR",
+    "RrRRRrRRRrRRRrRR",
+    "rrRRrrRRrrRRrrRR",
+    "rrrrrrrrrrrrrrrr",
+    "RRRrORRrRRRrORRr",
+    "RRRrRRRrRRRrRRRr",
+    "RRrrRRrrRRrrRRrr",
+    "rrrrrrrrrrrrrrrr",
+    "RrRRRrORRrRRRrOR",
+    "RrRRRrRRRrRRRrRR",
+    "rrRRrrRRrrRRrrRR",
+    "rrrrrrrrrrrrrrrr",
+  ],
+  // 3: 建物の正面（facade）— 軒下の落ち影＋漆喰壁＋腰壁の石積み（左右・扉と接続）
+  [
+    "tttttttttttttttt",
+    "ssssssssssssssss",
+    "wwwwwwwwwwwwwwww",
+    "SccccccsSccccccs",
+    "SccccccsSccccccs",
+    "SccccccsSccccccs",
+    "SccccccsSccccccs",
+    "SccccccsSccccccs",
+    "ssssssssssssssss",
+    "tSSSSSSstSSSSSSs",
+    "tSccccSstSccccSs",
+    "tSccccSstSccccSs",
+    "tSccccSstSccccSs",
+    "tSssssSstSssssSs",
+    "tttttttttttttttt",
+    "bbbbbbbbbbbbbbbb",
+  ],
+  // 4: 扉（door）— 建物の正面と左右端（左 S/t・右 s）を厳密に揃えた木製アーチ扉＋金ノブ＋石段
+  [
+    "tttttttttttttttt",
+    "ssskkkkkkkkkksss",
+    "wwkbbOOOOOObbkww",
+    "SkbOoooOooooobks",
+    "SkbOoooOooooobks",
+    "SkbOoooOooooobks",
+    "SkbOoooOooooobks",
+    "SkbOoooOoooYobks",
+    "ssbOoooOooooobks",
+    "tSbOoooOooooobks",
+    "tSbOoooOooooobks",
+    "tSbOoooOooooobks",
+    "tSbOoooOooooobks",
+    "tSbbbbbbbbbbbbks",
+    "ttkkkkkkkkkkkktt",
+    "bbSccccccccccSbb",
+  ],
+  // 5: 岩（rock）— 海岸の石積み・岩塊（左上光 l、本体 q、割れ目影 p/d、段ごとの目地ずらし）
+  [
+    "plllllpdpplllllp",
+    "plqqqqqpplqqqqqp",
+    "pqqqqqqqpqqqqqqp",
+    "pqqqqqpppqqqqqpp",
+    "pqpppppppqpppppp",
+    "ddddpddddddddpdd",
+    "lllpdppllllllpdl",
+    "qqqqpplqqqqqqpql",
+    "qqqqpplqqqqqqpqq",
+    "qqqqppqqqqqqppqq",
+    "ppppppqqqqppppqq",
+    "dddddpdddddddpdd",
+    "plllllllpdpplllp",
+    "plqqqqqqqpplqqqp",
+    "pqqqqqppppqqqqpp",
+    "dppppppppdpppppd",
+  ],
+  // 6: 生け垣（hedge）— 非対称な有機葉塊（4 方向接続で斜め縞・縦横継ぎ目が出ない設計）
+  [
+    "gegggggeggGGggge",
+    "eGGgggeegGGgggfe",
+    "gGGgggffgggggeee",
+    "gggggeeegggggegg",
+    "gggeegGGggeeggGG",
+    "eeegGGggggggGGgg",
+    "effgggggggeggggg",
+    "geegggggeefgggge",
+    "gggGGgggeeggggee",
+    "ggGGgggeegGGggge",
+    "egggggfegGGgggee",
+    "eeggggeegggggeef",
+    "gGGgggeeggggeeeg",
+    "GGggggggggGgggee",
+    "gggggeegGGgggeef",
+    "gggeefegggggeefg",
+  ],
+  // 7: 看板（sign）— 16×16
+  SIGN_16,
+];
+
 // --- 3.2 小物プロップ 16×32（木・花・街灯・看板）---
 const PROPS_16 = [
   // Col 0: 木（16×32）左上光・葉塊クラスター・幹・接地影
@@ -541,41 +707,8 @@ const PROPS_16 = [
     "................",
     "................",
   ],
-  // Col 3: 看板（16×32、下揃え）
-  [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "..kkkkkkkkkkkk..",
-    ".kOOOOOOOOOOObk.",
-    ".kOSSSSSSSSSSbk.",
-    ".kOSbbbbbbSssbk.",
-    ".kOSSSSSSSSssbk.",
-    ".kOSbbbbSSsssbk.",
-    ".kOSSSSSSssssbk.",
-    ".kOSbbbbbbbssbk.",
-    ".kOssssssssssbk.",
-    ".kbbbbbbbbbbbbk.",
-    "..kkkkkOobkkkk..",
-    "......kOobk.....",
-    "......kOobk.....",
-    "......kOobk.....",
-    ".....:kOobk:....",
-    "....::kbbbk::...",
-    "...:::kkkkk:::..",
-    "....:::::::::...",
-    "................",
-    "................",
-  ],
+  // Col 3: 看板（16×32 の下段 16×16 に収める。上段 16 行は透明）
+  [...Array.from({ length: 16 }, () => "................"), ...SIGN_16],
 ];
 
 // --- 3.4 時計塔 48×64 × 6 状態（0〜5 段）---
@@ -958,6 +1091,84 @@ const STAMPS_16 = [
   ],
 ];
 
+// --- 3.4 速報モニター筐体（80×64 = 5×4 マス）---
+// 画面部分は crt-bg(n)、脚・台座・接地影つき。右下ベゼルに点滅ランプ用の小さな点を 1 つ置く。
+function buildMonitor16() {
+  const g = blankGrid(80, 64, ".");
+
+  // 1. 接地影（脚の下から横いっぱいに薄く敷く）
+  for (let x = 6; x <= 73; x++) g[61][x] = ":";
+  for (let x = 4; x <= 75; x++) {
+    g[60][x] = ":";
+    g[62][x] = ":";
+  }
+  for (let x = 8; x <= 71; x++) g[63][x] = ":";
+
+  // 2. 2 本の脚＋石鉄台座（x=15..19, x=60..64, y=49..60）
+  for (const lx of [15, 60]) {
+    // 支柱
+    stampRect(g, lx, 49, 5, 11, "k");
+    stampRect(g, lx + 1, 50, 1, 9, "l");
+    stampRect(g, lx + 2, 50, 1, 9, "q");
+    stampRect(g, lx + 3, 50, 1, 9, "p");
+    // 筐体直下の落ち影
+    stampRect(g, lx + 1, 50, 3, 2, "d");
+    // 足元台座（少し広め）
+    stampRect(g, lx - 2, 58, 9, 4, "k");
+    stampRect(g, lx - 1, 59, 7, 1, "l");
+    stampRect(g, lx - 1, 60, 7, 1, "p");
+  }
+
+  // 3. 本体筐体（x=1..78, y=1..50、角 1px 欠け＋3 層ベベル）
+  const left = 1;
+  const right = 78;
+  const top = 1;
+  const bottom = 50;
+  for (let y = top; y <= bottom; y++) {
+    for (let x = left; x <= right; x++) {
+      const corner =
+        (x === left && y === top) ||
+        (x === right && y === top) ||
+        (x === left && y === bottom) ||
+        (x === right && y === bottom);
+      if (corner) continue;
+      const isOuter = x === left || x === right || y === top || y === bottom;
+      const isPin =
+        (x === left + 1 && y === top + 1) ||
+        (x === right - 1 && y === top + 1) ||
+        (x === left + 1 && y === bottom - 1) ||
+        (x === right - 1 && y === bottom - 1);
+      if (isOuter || isPin) g[y][x] = "k";
+      else if (y === top + 1 || x === left + 1) g[y][x] = "l";
+      else if (y === bottom - 1 || x === right - 1) g[y][x] = "p";
+      else if (y === bottom - 2) g[y][x] = "p";
+      else g[y][x] = "q";
+    }
+  }
+
+  // 筐体四隅の小さなリベット（留め具）
+  g[3][3] = "m";
+  g[3][76] = "m";
+  g[47][3] = "m";
+
+  // 4. 画面の凹みベゼル（x=5..74, y=5..44）
+  stampRect(g, 5, 5, 70, 40, "d");
+  // 凹みの内影（上・左は濃く、下・右はわずかに明るく）
+  stampRect(g, 5, 5, 70, 1, "k");
+  stampRect(g, 5, 5, 1, 40, "k");
+  stampRect(g, 6, 44, 69, 1, "m");
+  stampRect(g, 74, 6, 1, 39, "m");
+
+  // 5. 画面本体（crt-bg: n, x=6..73, y=6..43 = 68×38 px）
+  stampRect(g, 6, 6, 68, 38, "n");
+
+  // 6. 点滅ランプ用の小さな点 1 つ（右下ベゼル: x=71..72, y=46..47）
+  stampRect(g, 70, 45, 4, 4, "d");
+  stampRect(g, 71, 46, 2, 2, "v");
+
+  return finalizeGrid(g);
+}
+
 // ============================================================================
 // 4. 出力処理（案 A: a-16-db32）
 // ============================================================================
@@ -1023,10 +1234,17 @@ function buildOption(option) {
   });
   writePng(join(outDir, "tiles.png"), tilesCanvas);
 
+  // 2b. tiles-extra.png (8 cols × 1 row = 128×16: 砂浜・空き地・屋根・建物の正面・扉・岩・生け垣・看板)
+  const extraCanvas = makeCanvas(TILES_EXTRA_16.length * T, T);
+  TILES_EXTRA_16.forEach((grid, col) => {
+    drawGrid(extraCanvas, col * T, 0, grid, colorMap, `${option.id}:tile-extra:${col}`, RESERVED_CHARS);
+  });
+  writePng(join(outDir, "tiles-extra.png"), extraCanvas);
+
   // 3. props.png (4 cols × 1 row, each cell 16×32)
   const propsCanvas = makeCanvas(T * 4, T * 2);
   PROPS_16.forEach((grid, i) => {
-    drawGrid(propsCanvas, i * T, 0, grid, colorMap, `${option.id}:prop:${i}`);
+    drawGrid(propsCanvas, i * T, 0, grid, colorMap, `${option.id}:prop:${i}`, i === 3 ? RESERVED_CHARS : null);
   });
   writePng(join(outDir, "props.png"), propsCanvas);
 
@@ -1038,6 +1256,11 @@ function buildOption(option) {
     drawGrid(towerCanvas, stage * tw, 0, buildClocktower16(stage), colorMap, `${option.id}:tower:${stage}`);
   }
   writePng(join(outDir, "clocktower.png"), towerCanvas);
+
+  // 4b. monitor.png (80×64 = 5×4 tiles)
+  const monitorCanvas = makeCanvas(T * 5, T * 4);
+  drawGrid(monitorCanvas, 0, 0, buildMonitor16(), colorMap, `${option.id}:monitor`, RESERVED_CHARS);
+  writePng(join(outDir, "monitor.png"), monitorCanvas);
 
   // 5. ui.png (128×48)
   // Row 0 (y=0..23): 9-slice panel(0,0) / btn-normal(24,0) / btn-pressed(48,0) / bubble(72,0) / tail(96,0)

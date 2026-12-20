@@ -290,6 +290,22 @@
 
       <section class="section">
         <div class="section-head">
+          <h2>追加タイル・速報モニター見本（tiles-extra.png / monitor.png）</h2>
+          <span class="badge">外周生け垣・砂浜・空き地・建物（屋根/正面/扉）・岩・看板 16×16・モニター 80×64</span>
+        </div>
+        <div class="viewport-wrap">
+          <div class="viewport-meta">
+            <span id="extra-meta">読み込み中...</span>
+            <span>外周 1 マス生け垣／内側木立・建物・海岸の接続確認</span>
+          </div>
+          <div class="scene-stage">
+            <canvas class="scene" id="extra-canvas"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
           <h2>32 色マスターパレット</h2>
           <span class="badge">純黒・純白なし / 色相シフト / 予約枠 6 色</span>
         </div>
@@ -386,7 +402,9 @@
 
       const SHEETS = [
         { name: "tiles.png", scale: 3, desc: "草・道・石畳・床・壁・水（16×16 × 各 2 種）" },
-        { name: "props.png", scale: 3, desc: "木・花・街灯・看板（16×32 × 4 種）" },
+        { name: "tiles-extra.png", scale: 3, desc: "砂浜・空き地・屋根・建物の正面・扉・岩・生け垣・看板（16×16 × 8 種）" },
+        { name: "props.png", scale: 3, desc: "木・花・街灯・看板 16×16 収め（16×32 × 4 種）" },
+        { name: "monitor.png", scale: 3, desc: "速報モニター筐体（80×64 = 5×4 マス、crt-bg 画面・脚・接地影・点滅ランプ 1 点）" },
         { name: "ui.png", scale: 3, desc: "9-slice 枠・ボタン・吹き出し・しっぽ・スタンプ 4 種" },
         { name: "palette.png", scale: 2, desc: "32 色マスターパレット色見本" },
         { name: "clocktower.png", scale: 2, desc: "時計塔 0〜5 段の 6 状態（48×64 × 6）" },
@@ -424,7 +442,7 @@
       }
 
       async function loadAssets() {
-        const names = ["palette", "tiles", "props", "clocktower", "ui"];
+        const names = ["palette", "tiles", "tiles-extra", "props", "clocktower", "monitor", "ui"];
         const entries = await Promise.all(names.map(async (n) => [n, await loadImage(`./${OPTION.id}/${n}.png`)]));
         imgs = Object.fromEntries(entries);
       }
@@ -604,6 +622,88 @@
         };
         drawUiButton(viewW - 144, hudY + 8, 68, 32, "メニュー");
         drawUiButton(viewW - 72, hudY + 8, 64, 32, "送る");
+
+        renderExtraScene();
+      }
+
+      // 追加タイル 8 種と速報モニターの接続見本（12×11 マス）
+      function renderExtraScene() {
+        if (!imgs) return;
+        const canvas = document.getElementById("extra-canvas");
+        const meta = document.getElementById("extra-meta");
+        const T = OPTION.tile;
+        const S = state.scale;
+        const tileCss = T * S;
+        const MW = 12;
+        const MH = 11;
+        const fullW = MW * tileCss;
+        const fullH = MH * tileCss;
+        const viewW = state.mobile ? 386 : fullW;
+        const offsetX = state.mobile ? Math.round((viewW - fullW) / 2) : 0;
+
+        if (canvas.width !== viewW || canvas.height !== fullH) {
+          canvas.width = viewW;
+          canvas.height = fullH;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, viewW, fullH);
+
+        const visibleTiles = (viewW / tileCss).toFixed(1);
+        meta.textContent = `表示: ${S}× 整数倍（1 マス ${tileCss}px / 横 ${visibleTiles} マス表示）`;
+
+        const drawBase = (col, row, tx, ty) =>
+          ctx.drawImage(imgs.tiles, col * T, row * T, T, T, offsetX + tx * tileCss, ty * tileCss, tileCss, tileCss);
+        const drawExtra = (col, tx, ty) =>
+          ctx.drawImage(imgs["tiles-extra"], col * T, 0, T, T, offsetX + tx * tileCss, ty * tileCss, tileCss, tileCss);
+
+        // 草ベース
+        for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) drawBase(0, (x + y) % 3 === 0 ? 1 : 0, x, y);
+
+        // 外周: 上・左・右を 1 マスの生け垣で囲む
+        for (let x = 0; x < MW; x++) drawExtra(6, x, 0);
+        for (let y = 0; y < 8; y++) drawExtra(6, 0, y);
+        for (let y = 0; y < MH; y++) drawExtra(6, MW - 1, y);
+
+        // 広場（x=2..9, y=1..5）に時計塔（3×4）と速報モニター（5×4）を並べる
+        for (let y = 1; y <= 5; y++) for (let x = 2; x <= 9; x++) drawBase(2, (x + y) % 2, x, y);
+        ctx.drawImage(imgs.clocktower, state.stage * 48, 0, 48, 64, offsetX + 2 * tileCss, 1 * tileCss, 48 * S, 64 * S);
+        ctx.drawImage(imgs.monitor, 0, 0, 80, 64, offsetX + 5 * tileCss, 1 * tileCss, 80 * S, 64 * S);
+
+        // モニター画面内に見本テキストを描画
+        const mx = offsetX + 5 * tileCss + 8 * S;
+        const my = 1 * tileCss + 8 * S;
+        ctx.fillStyle = "#a6edb4";
+        ctx.font = `bold ${Math.max(10, 4 * S)}px ${getComputedStyle(document.body).fontFamily}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText("広場の速報", mx, my);
+        ctx.font = `${Math.max(9, Math.round(3.5 * S))}px ${getComputedStyle(document.body).fontFamily}`;
+        ctx.fillStyle = "#f6f0e2";
+        ctx.fillText("12:30 PRマージで1段建った", mx, my + Math.round(6 * S));
+        ctx.fillText("12:15 資源が届いた", mx, my + Math.round(12 * S));
+
+        // 通り（y=5 下の y=6）
+        for (let x = 1; x <= MW - 2; x++) drawBase(1, x % 2, x, 6);
+
+        // 建物（屋根 4×2 + 正面・扉 4×1）
+        for (let y = 7; y <= 8; y++) for (let x = 4; x <= 7; x++) drawExtra(2, x, y);
+        for (let x = 4; x <= 7; x++) drawExtra(x === 5 ? 4 : 3, x, 9);
+
+        // 空き地（3×3）
+        for (let y = 7; y <= 9; y++) for (let x = 8; x <= 10; x++) drawExtra(1, x, y);
+
+        // 海・砂浜・岩
+        for (let y = 8; y < MH; y++) for (let x = 0; x < 3; x++) drawBase(5, (x + y) % 2, x, y);
+        for (let x = 0; x < 4; x++) drawExtra(0, x, 7);
+        for (let y = 8; y < MH; y++) drawExtra(0, 3, y);
+        for (let x = 4; x < MW - 1; x++) drawExtra(0, x, 10);
+        drawExtra(5, 9, 10);
+        drawExtra(5, 10, 10);
+
+        // 内側の木（16×32）と看板（16×16）
+        ctx.drawImage(imgs.props, 0, 0, T, T * 2, offsetX + 1 * tileCss, 2 * tileCss, T * S, T * 2 * S);
+        drawExtra(7, 3, 6);
       }
 
       function buildPaletteSection() {
