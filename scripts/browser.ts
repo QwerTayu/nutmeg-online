@@ -85,6 +85,7 @@ export class Page {
   // 生存確認で、画面が送った ping と、受けた pong の数。
   pingsSent = 0;
   movesSent = 0;
+  lastMovePath?: readonly Tile[];
   pongsReceived = 0;
   // ページが開こうとした /ws と、送った /auth/me の数。つなぎ直しをくり返していないかを見る。
   readonly calls = { ws: 0, me: 0 };
@@ -98,7 +99,13 @@ export class Page {
       if (message.method === "Network.webSocketFrameSent") {
         const data = (message.params as Frame).response.payloadData;
         if (data === PING) this.pingsSent += 1;
-        else if (data.startsWith("{") && JSON.parse(data).t === "move") this.movesSent += 1;
+        else if (data.startsWith("{")) {
+          const message = JSON.parse(data);
+          if (message.t === "move") {
+            this.movesSent += 1;
+            this.lastMovePath = message.path;
+          }
+        }
       }
       // Fetch.enable で止めた要求（/auth/me）は、通信の失敗にする。サーバーに届かないときと同じ。
       if (message.method === "Fetch.requestPaused") {

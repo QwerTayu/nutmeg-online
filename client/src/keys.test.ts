@@ -1,4 +1,4 @@
-import { OUTDOOR, TOWN, type Tile } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, clear, settle, validatePath, type Tile } from "@nutmeg/shared";
 import { expect, test } from "vitest";
 import { changeKeys, direction, keyPath, tapPath } from "./keys";
 
@@ -36,7 +36,52 @@ test("扉のマスで止まり、上限で切れたときだけ続ける", () =>
   expect(keyPath({ walkable: () => true, doors: [] }, start, right).more).toBe(true);
 });
 
-test("タップでは今の位置から中心までを足す", () => {
+const square = {
+  ...OUTDOOR, width: 3, height: 3,
+  walkable: ({ x, y }: Tile) => x >= 0 && y >= 0 && x < 3 && y < 3,
+};
+const goal = { x: 2, y: 2 };
+
+test("開けた場所では小数の位置からも斜めに直進する", () => {
+  for (const from of [start, { x: 3 / 16, y: 1 / 16 }]) {
+    const path = tapPath(square, from, goal)!;
+    expect(path).toEqual([from, goal]);
+    expect(validatePath(square, path)).toBeUndefined();
+  }
+});
+
+test("L 字の通路では体が壁にかからないように一度曲がる", () => {
+  const map = { ...square, walkable: (p: Tile) => square.walkable(p) && (!p.y || p.x === 2) };
+  const from = { x: 0, y: 3 / 16 };
+  const corner = { x: 2, y: 0 };
+  const path = tapPath(map, from, goal)!;
+  expect(clear(map, from, goal)).toBe(false);
+  expect(path).toEqual([from, corner, goal]);
+  expect(clear(map, from, corner)).toBe(true);
+  expect(clear(map, corner, goal)).toBe(true);
+  expect(validatePath(map, path)).toBeUndefined();
+  expect(tapPath(map, start, { x: 1, y: 1 })).toBeNull();
+});
+
+test("ならした後の全長が128マスまでなら送れる", () => {
+  const map = { ...square, width: 130, walkable: ({ x, y }: Tile) => y === 0 && x >= 0 && x < 130 };
+  const end = { x: 128, y: 0 };
+  expect(tapPath(map, start, end)).toEqual([start, end]);
+  expect(tapPath(map, start, { x: 129, y: 0 })).toBeNull();
+});
+
+test("途中の扉を通り過ぎても屋外にいる", () => {
+  const door = { tile: { x: 1, y: 1 }, to: TOWN.spawn };
+  const map = { ...square, doors: [door] };
+  const town = { ...TOWN, maps: new Map([[map.id, map]]) };
+  const path = tapPath(map, start, goal)!;
+  expect(path).toEqual([start, goal]);
+  const placed = { map: map.id, motion: { path, startedAt: 0, speed: 4 } };
+  expect(settle(town, placed, 350)).toBe(placed);
+  expect(settle(town, placed, 1000)).toBe(placed);
+});
+
+test("今いるマスをタップすると中心まで歩く", () => {
   const p = TOWN.spawn.tile;
   const from = { ...p, x: p.x + 0.125 };
   expect(tapPath(OUTDOOR, from, p)).toEqual([from, p]);

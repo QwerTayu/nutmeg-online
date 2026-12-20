@@ -1,4 +1,4 @@
-import { pathLength } from "../shared/src/motion.ts";
+import { clear, distance, pathLength, validatePath } from "../shared/src/motion.ts";
 import { isDeepStrictEqual } from "node:util";
 import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
@@ -41,26 +41,11 @@ function you(snapshot: MessageOf<"snapshot"> | undefined): Presence | undefined 
   return snapshot?.members.find((member) => member.memberId === snapshot.you);
 }
 
-function manhattan(a: Tile, b: Tile): number {
-  return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
-}
-
-function line(from: Tile, to: Tile): Tile[] {
-  const n = manhattan(from, to);
-  return Array.from({ length: n + 1 }, (_, i) => ({
-    x: from.x + Math.sign(to.x - from.x) * i,
-    y: from.y + Math.sign(to.y - from.y) * i,
-  }));
-}
-
-// 画面に映っている歩けるマスのうち、まっすぐ行く 2 つの道（横に行ってから縦、縦に行ってから横）が、
-// どちらも歩けないマスにぶつかるもの。いちばん遠いマスを返す。
 function tileAroundWalls(from: Tile, view: View): Tile | undefined {
-  const blocked = (corner: Tile, to: Tile) => [...line(from, corner), ...line(corner, to)].some((tile) => !OUTDOOR.walkable(tile));
   const candidates = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height })
     .filter((to) => OUTDOOR.walkable(to) && tappable(view, to))
-    .filter((to) => blocked({ x: to.x, y: from.y }, to) && blocked({ x: from.x, y: to.y }, to));
-  return candidates.sort((a, b) => manhattan(from, b) - manhattan(from, a))[0];
+    .filter((to) => !clear(OUTDOOR, from, to));
+  return candidates.sort((a, b) => distance(from, b) - distance(from, a))[0];
 }
 
 function walkDuration(motion: Motion): number {
@@ -201,10 +186,9 @@ async function run(port: number): Promise<void> {
       path !== undefined &&
       isDeepStrictEqual(path[0], target) &&
       isDeepStrictEqual(path.at(-1), far) &&
-      path.every(OUTDOOR.walkable) &&
-      path.slice(1).every((tile, i) => manhattan(tile, path[i] ?? tile) === 1),
+      path.length > 2 && validatePath(OUTDOOR, path) === undefined,
     "遠くのそのマスをタップすると、歩けないマスを通らずに回り込んでそこまで歩く",
-    { from: target, far, straight: manhattan(target, far), steps: path && path.length - 1, path },
+    { from: target, far, path },
   );
   await sleep(walkDuration(around.motion) + 200);
 
