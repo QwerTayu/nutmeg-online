@@ -88,7 +88,7 @@ export function advance(bot: Bot, now: number, random: Random, town: Town = TOWN
   if (now >= talkAt) {
     if (random() < 0.5) {
       const text = LINES[Math.floor(random() * LINES.length)] ?? "こんにちは";
-      messages.push({ t: "said", memberId, text, at: now });
+      messages.push({ t: "said", memberId, text, voice: presence.name === "しおかぜ号" ? "yamato" : "mio", at: now });
     } else {
       const stampId = STAMP_IDS[Math.floor(random() * STAMP_IDS.length)] ?? "wave";
       messages.push({ t: "stamped", memberId, stampId, at: now });

@@ -52,7 +52,7 @@ export class TalkBar {
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();
       const text = normalizeSay(this.input.value);
-      if (text !== null && this.talk({ t: "say", text })) this.input.value = "";
+      if (text !== null && this.talk({ t: "say", text, voice: localStorage.speechVoice === "yamato" ? "yamato" : "mio" })) this.input.value = "";
     });
     this.stampButton.addEventListener("click", () => this.togglePalette(this.palette.hidden !== false));
     // 町をタップしたら、パレットを閉じる（丸はそのまま歩く）。

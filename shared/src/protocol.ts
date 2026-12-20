@@ -14,12 +14,13 @@ export type Presence = Placed & {
   readonly name: string;
 };
 
+export type SpeechVoice = "mio" | "yamato";
 export type ClientMessage =
   | { readonly t: "voice"; readonly seq: number; readonly request: Record<string, unknown> }
   | { readonly t: "clock"; readonly sentAt: number }
   // map は、画面が道を作ったマップ。今いるマップと違えば、サーバーは受けない。
   | { readonly t: "move"; readonly map: string; readonly path: Path; readonly decidedAt?: number }
-  | { readonly t: "say"; readonly text: string }
+  | { readonly t: "say"; readonly text: string; readonly voice?: SpeechVoice }
   | { readonly t: "stamp"; readonly id: StampId }
   // 町にいる人の一覧を開いたときに、今日来た人を頼む。返事の history は、頼んだ画面にだけ送る。
   | { readonly t: "history" };
@@ -44,7 +45,7 @@ export type ServerMessage =
   | { readonly t: "joined"; readonly presence: Presence }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly decidedAt?: number; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }
-  | { readonly t: "said"; readonly memberId: MemberId; readonly text: string; readonly at: number }
+  | { readonly t: "said"; readonly voice: SpeechVoice; readonly memberId: MemberId; readonly text: string; readonly at: number }
   | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: StampId; readonly at: number }
   // 直近 24 時間に来た人（記録を切った人は入らない）。
   | { readonly t: "history"; readonly visitors: readonly Visitor[] };
@@ -79,7 +80,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     }
     case "say": {
       const text = typeof data.text === "string" ? normalizeSay(data.text) : null;
-      return text === null ? null : { t: "say", text };
+      return text === null ? null : { t: "say", text, voice: data.voice === "yamato" ? "yamato" : "mio" };
     }
     case "stamp":
       return isStampId(data.id) ? { t: "stamp", id: data.id } : null;

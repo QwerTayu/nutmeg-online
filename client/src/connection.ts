@@ -1,3 +1,4 @@
+import { Speech } from "./speech";
 import { Voice } from "./voice";
 import {
   TOWN, withWorkshops, CLOSE_REPLACED,
@@ -30,6 +31,7 @@ export class TownConnection {
   voice: Voice | undefined;
   readonly members = new Map<MemberId, Presence>();
   // メンバーごとに、いちばん新しい吹き出しとスタンプ。いつまで出すかは、描くときに at から決める。
+  readonly speech = new Speech();
   readonly said = new Map<MemberId, Said>();
   readonly stamped = new Map<MemberId, Stamped>();
   // 広場の設備と、最近の速報（古い順）。変わるたびに、新しい値に置き換える。
@@ -213,6 +215,7 @@ export class TownConnection {
         this.pendingMoves = 0;
         this.members.clear();
         this.said.clear();
+        this.speech.clear();
         this.stamped.clear();
         for (const presence of message.members) this.members.set(presence.memberId, presence);
         this.facility = message.facility;
@@ -251,6 +254,7 @@ export class TownConnection {
       }
       case "said":
         this.said.set(message.memberId, message);
+        this.speech.receive(this, message);
         return;
       case "stamped":
         this.stamped.set(message.memberId, message);

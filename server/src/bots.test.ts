@@ -99,3 +99,9 @@ test("歩いている途中なら、その時刻にいるマスを残す", () =>
   expect(path.length).toBeGreaterThan(2);
   expect(botTiles([walking], startedAt + 1200 / speed)).toEqual([path[1]]);
 });
+
+test("ボットごとに声が決まる", () => {
+  const voices = arrive(3, 0, () => 0).map(bot =>
+    advance({ ...bot, talkAt: 0 }, 0, () => 0).messages[0]);
+  expect(voices).toMatchObject([{ voice: "mio" }, { voice: "yamato" }, { voice: "mio" }]);
+});
