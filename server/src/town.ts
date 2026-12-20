@@ -196,7 +196,7 @@ export class Town extends DurableObject<Env> {
         ws.serializeAttachment({ ...me, talk } satisfies Attachment);
         this.broadcast(
           message.t === "say"
-            ? { t: "said", memberId, text: message.text, at: now }
+            ? { t: "said", memberId, text: message.text, voice: message.voice ?? "mio", at: now }
             : { t: "stamped", memberId, stampId: message.id, at: now },
         );
         return;

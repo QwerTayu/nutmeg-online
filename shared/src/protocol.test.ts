@@ -53,13 +53,13 @@ describe("parseClientMessage", () => {
   });
 
   test("reads say and stamp", () => {
-    expect(parseClientMessage(JSON.stringify({ t: "say", text: "こんにちは" }))).toEqual({ t: "say", text: "こんにちは" });
+    expect(parseClientMessage(JSON.stringify({ t: "say", text: "こんにちは" }))).toEqual({ t: "say", voice: "mio", text: "こんにちは" });
     expect(parseClientMessage(JSON.stringify({ t: "stamp", id: "clap" }))).toEqual({ t: "stamp", id: "clap" });
   });
 
   test("reads a say as one line without the spaces around it", () => {
     const raw = JSON.stringify({ t: "say", text: "  おはよう\n\n  みなさん\t" });
-    expect(parseClientMessage(raw)).toEqual({ t: "say", text: "おはよう みなさん" });
+    expect(parseClientMessage(raw)).toEqual({ t: "say", voice: "mio", text: "おはよう みなさん" });
   });
 
   test("reads a request for the visit history, keeping nothing else", () => {
@@ -107,10 +107,15 @@ describe("parseClientMessage", () => {
 
 test("ボットの ID はログインに使えず、画面からボットを名乗れない", () => {
   expect(githubMemberId(botMemberId("1"))).toBeNull();
-  expect(parseClientMessage(JSON.stringify({ t: "say", bot: true, text: "波" }))).toEqual({ t: "say", text: "波" });
+  expect(parseClientMessage(JSON.stringify({ t: "say", bot: true, text: "波" }))).toEqual({ t: "say", voice: "mio", text: "波" });
 });
 
 test("keeps a move decision time including a fractional clock offset", () => {
   const move = { t: "move", map: "town", path: [{ x: 1, y: 2 }], decidedAt: 123.5 };
   expect(parseClientMessage(JSON.stringify(move))).toEqual(move);
+});
+
+test.each(["yamato", "mio", "unknown", 42])("声 %s を確かめる", voice => {
+  expect(parseClientMessage(JSON.stringify({ t: "say", text: "波", voice })))
+    .toMatchObject({ voice: voice === "yamato" ? "yamato" : "mio" });
 });
