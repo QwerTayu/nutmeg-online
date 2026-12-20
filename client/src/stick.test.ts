@@ -1,5 +1,5 @@
 import { expect, test, vi } from "vitest";
-import { stickDirection, stickInput } from "./stick";
+import { firstHint, listenForStick, stickDirection, stickInput } from "./stick";
 
 const right = { x: 1, y: 0 };
 const diagonal = { x: 1, y: 1 };
@@ -42,4 +42,38 @@ test("倒す、曲げる、離すときに 1 回ずつ送る", () => {
   move(0, 0);
   move(0, 0);
   expect(turn.mock.calls).toEqual([[right], [diagonal], [undefined]]);
+});
+
+test("案内を端末ごとに一度だけ出す", () => {
+  const values = new Map<string, string>();
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: values.set.bind(values) };
+  expect(firstHint(storage)).toBe(true);
+  expect(firstHint(storage)).toBe(false);
+});
+
+test.each([[195, 422], [2, 3]])("指を置いた (%i, %i) を中心にし、離すと止まる", (clientX, clientY) => {
+  const canvas = Object.assign(new EventTarget(), { setPointerCapture() {}, hasPointerCapture: () => false });
+  const base = { hidden: true, style: {}, clientWidth: 116, querySelector: () => ({ style: {}, offsetWidth: 46 }) };
+  vi.stubGlobal("document", { querySelector: (selector: string) =>
+    selector === "#game canvas" ? canvas : selector === "#stick" ? base : {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const controller = new AbortController();
+  try {
+    const turn = vi.fn();
+    listenForStick(turn, () => false, () => false, controller.signal);
+    const touch = (type: string, dx = 0) => canvas.dispatchEvent(Object.assign(new Event(type), {
+      pointerType: "touch", pointerId: 1, isPrimary: true, clientX: clientX + dx, clientY,
+    }));
+    touch("pointerdown");
+    expect(base.hidden).toBe(false);
+    expect(base.style).toEqual({ left: clientX + "px", top: clientY + "px" });
+    expect(turn).not.toHaveBeenCalled();
+    touch("pointermove", 20);
+    touch("pointerup");
+    expect(turn.mock.calls).toEqual([[right], [undefined]]);
+    expect(base.hidden).toBe(true);
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
 });

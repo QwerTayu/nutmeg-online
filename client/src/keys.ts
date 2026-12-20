@@ -59,7 +59,7 @@ export const keysBlocked = () => document.querySelector(
   "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
 );
 
-export function listenForWalk(turn: (step?: Tile) => void): () => void {
+export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean): () => void {
   const controller = new AbortController();
   let owner: "keys" | "stick" | undefined;
   const update = (source: "keys" | "stick", step?: Tile) => {
@@ -67,7 +67,7 @@ export function listenForWalk(turn: (step?: Tile) => void): () => void {
     owner = step ? source : undefined;
     turn(step);
   };
-  const resetStick = listenForStick(step => update("stick", step), keysBlocked, controller.signal);
+  const resetStick = listenForStick(step => update("stick", step), keysBlocked, onMonitor, controller.signal);
   let keys: readonly string[] = [];
   const release = () => {
     resetStick();

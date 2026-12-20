@@ -24,44 +24,66 @@ export function stickInput(turn: (step?: Tile) => void) {
   };
 }
 
-export function listenForStick(turn: (step?: Tile) => void, blocked: () => unknown, signal: AbortSignal) {
+export function firstHint(storage: Pick<Storage, "getItem" | "setItem">) {
+  const key = "stick-hint";
+  if (storage.getItem(key)) return false;
+  storage.setItem(key, "1");
+  return true;
+}
+
+export function listenForStick(turn: (step?: Tile) => void, blocked: () => unknown,
+  onMonitor: (event: PointerEvent) => boolean, signal: AbortSignal) {
+  const canvas = document.querySelector("#game canvas") as HTMLCanvasElement;
   const base = document.querySelector<HTMLElement>("#stick")!;
   const knob = base.querySelector<HTMLElement>("div")!;
-  const input = stickInput(turn);
-  let pointer: number | undefined;
+  const hint = document.querySelector<HTMLElement>("#stick-hint")!;
+  const hideHint = () => { hint.hidden = true; };
+  if (matchMedia("(pointer: coarse)").matches) {
+    try {
+      if (firstHint(localStorage)) {
+        hint.hidden = false;
+        const timer = setTimeout(hideHint, 6000);
+        signal.addEventListener("abort", () => clearTimeout(timer));
+      }
+    } catch { /* 保存できない端末では案内を省く。 */ }
+  }
+  const input = stickInput(step => {
+    if (step) hideHint();
+    turn(step);
+  });
+  let start: PointerEvent | undefined;
   const reset = () => {
-    if (pointer === undefined) return;
-    if (base.hasPointerCapture(pointer)) base.releasePointerCapture(pointer);
-    pointer = undefined;
-    base.classList.remove("held");
+    if (!start) return;
+    const id = start.pointerId;
+    start = undefined;
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    base.hidden = true;
     knob.style.transform = "";
     input(0, 0);
   };
-  const move = (event: PointerEvent) => {
-    if (event.pointerId !== pointer) return;
+  canvas.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "touch" || !event.isPrimary || start || blocked() || onMonitor(event)) return;
+    event.preventDefault();
+    start = event;
+    canvas.setPointerCapture(event.pointerId);
+    base.style.left = event.clientX + "px";
+    base.style.top = event.clientY + "px";
+    base.hidden = false;
+  }, { signal });
+  canvas.addEventListener("pointermove", event => {
+    if (!start || event.pointerId !== start.pointerId) return;
     if (blocked()) return reset();
-    const box = base.getBoundingClientRect();
-    const x = event.clientX - box.left - box.width / 2;
-    const y = event.clientY - box.top - box.height / 2;
+    const x = event.clientX - start.clientX;
+    const y = event.clientY - start.clientY;
     const scale = Math.min(1, (base.clientWidth - knob.offsetWidth) / 2 / Math.hypot(x, y));
     knob.style.transform = `translate(${x * scale}px, ${y * scale}px)`;
     input(x, y);
-  };
-  base.hidden = false;
-  base.addEventListener("pointerdown", event => {
-    if (pointer !== undefined || blocked() || event.button !== 0) return;
-    event.preventDefault();
-    pointer = event.pointerId;
-    base.setPointerCapture(pointer);
-    base.classList.add("held");
-    move(event);
   }, { signal });
-  base.addEventListener("pointermove", move, { signal });
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-    base.addEventListener(type, event => { if (event.pointerId === pointer) reset(); }, { signal });
+    canvas.addEventListener(type, event => { if (event.pointerId === start?.pointerId) reset(); }, { signal });
   }
   signal.addEventListener("abort", () => {
-    base.hidden = true;
+    hideHint();
     reset();
   });
   return reset;
