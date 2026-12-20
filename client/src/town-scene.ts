@@ -96,7 +96,11 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
-    const removeKeys = listenForWalk(step => this.walkByKey(step));
+    const removeKeys = listenForWalk(step => this.walkByKey(step), event => {
+      const x = this.scale.transformX(event.pageX);
+      const y = this.scale.transformY(event.pageY);
+      return !!this.monitor?.holds(this.cameras.main.getWorldPoint(x, y));
+    });
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, removeKeys);
     this.events.once(Phaser.Scenes.Events.DESTROY, removeKeys);
     // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
@@ -118,6 +122,7 @@ export class TownScene extends Phaser.Scene {
         this.monitorDrag = { pointerId: pointer.id, y: pointer.y };
         return;
       }
+      if (pointer.wasTouch) return;
       const origin = this.originOf(this.here.id);
       this.walkTo({ x: Math.floor((world.x - origin.x) / TILE_PX), y: Math.floor((world.y - origin.y) / TILE_PX) });
     });
