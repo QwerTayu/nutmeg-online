@@ -1,3 +1,4 @@
+import { listenForStick } from "./stick";
 import { findPath } from "./path";
 import { MAX_PATH_TILES, distance, GRID, MAX_LENGTH, clear, snap, tileOf, type Point, type Path, type Tile, type TownMap } from "@nutmeg/shared";
 
@@ -59,11 +60,19 @@ export const keysBlocked = () => document.querySelector(
 );
 
 export function listenForWalk(turn: (step?: Tile) => void): () => void {
+  const controller = new AbortController();
+  let owner: "keys" | "stick" | undefined;
+  const update = (source: "keys" | "stick", step?: Tile) => {
+    if (!step && owner !== source) return;
+    owner = step ? source : undefined;
+    turn(step);
+  };
+  const resetStick = listenForStick(step => update("stick", step), keysBlocked, controller.signal);
   let keys: readonly string[] = [];
   const release = () => {
-    if (!keys.length) return;
+    resetStick();
     keys = [];
-    turn();
+    update("keys");
   };
   const blocked = keysBlocked;
   const handle = (event: KeyboardEvent) => {
@@ -76,12 +85,11 @@ export function listenForWalk(turn: (step?: Tile) => void): () => void {
     const before = direction(keys);
     keys = changeKeys(keys, event.code, pressed);
     const after = direction(keys);
-    if (before?.x !== after?.x || before?.y !== after?.y) turn(after);
+    if (before?.x !== after?.x || before?.y !== after?.y) update("keys", after);
   };
-  const guard = () => { if (keys.length && blocked()) release(); };
+  const guard = () => { if (blocked()) release(); };
   const observer = new MutationObserver(guard);
   observer.observe(document.body, { subtree: true, attributeFilter: ["hidden", "open"] });
-  const controller = new AbortController();
   const options = { signal: controller.signal };
   window.addEventListener("keydown", handle, options);
   window.addEventListener("keyup", handle, options);

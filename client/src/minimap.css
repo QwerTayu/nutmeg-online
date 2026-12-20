@@ -97,3 +97,36 @@ body:has(#palette:not([hidden])) #map-corner { bottom: calc(198px + env(safe-are
   #full-map[open] { padding-bottom: 12px; padding-right: calc(146px + env(safe-area-inset-right)); }
   #chart { width: min(100%, 40dvh); }
 }
+
+#stick { display: none; }
+@media (pointer: coarse) {
+  body:not(:has(dialog[open], :is(#menu,#online-list,#palette):not([hidden]), #say:focus)) #stick:not([hidden]) {
+    display: grid;
+  }
+  #stick {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    width: 100%;
+    aspect-ratio: 1;
+    box-sizing: border-box;
+    place-items: center;
+    pointer-events: auto;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    border: 2px solid #f2f2f2;
+    border-radius: 50%;
+    background: #17344e88;
+    box-shadow: 0 2px 8px #0006;
+    opacity: .68;
+  }
+  #stick.held { opacity: .9; }
+  #stick > div {
+    width: 46px;
+    height: 46px;
+    border-radius: 50%;
+    background: #f2f2f2;
+    box-shadow: 0 2px 8px #0006;
+    pointer-events: none;
+  }
+}
