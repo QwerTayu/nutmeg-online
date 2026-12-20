@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@nutmeg/shared": "workspace:*",
+    "chibi-runtime": "0.2.0",
     "phaser": "^3.90.0"
   },
   "devDependencies": {

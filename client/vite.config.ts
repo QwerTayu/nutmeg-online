@@ -25,6 +25,8 @@ function devGuest(): Plugin {
 const target = process.env.VOICE_CHECK === "1" ? "http://127.0.0.1:8797" : "http://127.0.0.1:8787";
 
 export default defineConfig({
+  worker: { format: "es" },
+  optimizeDeps: { exclude: ["chibi-runtime"] },
   plugins: [devGuest()],
   server: {
     host: true,

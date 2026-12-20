@@ -189,6 +189,9 @@ importers:
       '@nutmeg/shared':
         specifier: workspace:*
         version: link:../shared
+      chibi-runtime:
+        specifier: 0.2.0
+        version: 0.2.0
       phaser:
         specifier: ^3.90.0
         version: 3.90.0
@@ -954,6 +957,10 @@ packages:
   chalk@5.3.0:
     resolution: {integrity: sha512-dLitG79d+GV1Nb/VYcCDFivJeK1hiukt9QjRNVOsUtTy1rR1YJsmpGGTZ3qJos+uw7WmWF4wUwBd9jxjocFC2w==}
     engines: {node: ^12.17.0 || ^14.13 || >=16.0.0}
+
+  chibi-runtime@0.2.0:
+    resolution: {integrity: sha512-SZGNz2PpJ8UfgDiFHBqMEDh9gOmuaOQ/32jTEAY0oEy8Z4/eHAdzvpqKtmunE3gxTPgZ2hSv5ibbeW4C7tqlBA==}
+    engines: {node: '>=22'}
 
   cloudflare@5.2.0:
     resolution: {integrity: sha512-dVzqDpPFYR9ApEC9e+JJshFJZXcw4HzM8W+3DHzO5oy9+8rLC53G7x6fEf9A7/gSuSCxuvndzui5qJKftfIM9A==}
@@ -1885,6 +1892,8 @@ snapshots:
   chai@6.3.0: {}
 
   chalk@5.3.0: {}
+
+  chibi-runtime@0.2.0: {}
 
   cloudflare@5.2.0:
     dependencies:
