@@ -3,6 +3,7 @@ import { distance, positionAt } from "../shared/src/motion.ts";
 import { Page, withChrome } from "./browser.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
+import { OUTDOOR } from "./town.ts";
 import { delayedWalk, enter, verifyStop, you } from "./walk-screen.ts";
 
 async function walk(page: Page, other: Page) {
@@ -59,6 +60,25 @@ async function walk(page: Page, other: Page) {
   const saved = (await page.next("snapshot"))?.members.find(m => m.memberId === you);
   check(isDeepStrictEqual(saved?.motion.path, [stop]), "読み込み直しても小数の停止位置にいる");
   await verifyStop(page, other, stop);
+  const corner = { x: 20, y: 35 };
+  const goal = { x: 23, y: 28 };
+  for (const [from, to] of [[stop, corner], [corner, goal]] as const) {
+    const before = page.movesSent;
+    if (to === corner) {
+      await page.tap(await page.evaluate<typeof corner>(`window.tileOnScreen(${JSON.stringify(to)})`));
+    } else {
+      await page.click("#minimap");
+      const chart = await page.evaluate<{ left: number; top: number; width: number; height: number }>('document.querySelector("#chart").getBoundingClientRect().toJSON()');
+      await page.tap({
+        x: chart.left + (to.x + 0.5) * chart.width / OUTDOOR.width,
+        y: chart.top + (to.y + 0.5) * chart.height / OUTDOOR.height,
+      });
+    }
+    const moved = await page.next("moved", 3000, m => m.memberId === you);
+    check(moved !== undefined && isDeepStrictEqual(page.lastMovePath, [from, to]), "斜めの道は始点と終点だけ");
+    await verifyStop(page, other, to);
+    check(page.movesSent === before + 1, to === corner ? "クリックで1通" : "全体マップで1通");
+  }
   const afterTurn = page.movesSent;
   for (const selector of ["#menu-button", "#online", "#minimap", "#stamp-button"]) {
     await page.click(selector);
