@@ -100,6 +100,7 @@
       :is(#menu, #welcome) p {
         margin: 8px 0 0;
       }
+      #speech-note,
       #activity-note,
       #visits-note {
         opacity: 0.85;
@@ -383,9 +384,10 @@
       <button id="enter" type="button">この設定で町に入る</button>
     </dialog>
     <div id="menu" hidden>
+      <div id="settings">
       <label>自分の声 <select id="speech-voice"><option>mio</option><option>yamato</option></select></label>
       <label><input type="checkbox" id="read-aloud" />吹き出しを読み上げる</label>
-      <div id="settings">
+      <p id="speech-note">文字で話すと、3 マス以内にいる人の端末で、選んだ声で読み上げます。この端末だけの設定です。</p>
       <label><input id="activity-opt-in" type="checkbox" disabled />GitHub の活動で町を育てる</label>
       <p id="activity-note"></p>
       <p id="activity-error" hidden></p>

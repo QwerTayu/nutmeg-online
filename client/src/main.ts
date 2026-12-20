@@ -1,3 +1,4 @@
+import { bindSpeechSettings } from "./speech";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
@@ -79,6 +80,7 @@ logout.addEventListener("click", async () => {
 });
 
 for (const key of OLD_KEYS) localStorage.removeItem(key);
+bindSpeechSettings();
 
 // 画面を消して戻ると、ページが読み直されることがある（開発中の Vite、iOS が裏のページを捨てるとき）。
 // ログインの Cookie が残っていれば、そのまま町に入る。

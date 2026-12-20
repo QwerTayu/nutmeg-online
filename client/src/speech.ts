@@ -11,6 +11,16 @@ export function enqueue<T>(waiting: T[], item: T) {
   if (waiting.length > 3) waiting.shift();
 }
 
+// 声と読み上げの欄は、最初の画面とメニューで同じものを使う。町に入る前から選べるよう、先に端末の値を入れる。
+export function bindSpeechSettings() {
+  const voice = element("speech-voice", HTMLSelectElement);
+  voice.value = localStorage.speechVoice === "yamato" ? "yamato" : "mio";
+  voice.addEventListener("change", () => { localStorage.speechVoice = voice.value });
+  const enabled = element("read-aloud", HTMLInputElement);
+  enabled.checked = localStorage.readAloud !== "off";
+  enabled.addEventListener("change", () => { localStorage.readAloud = enabled.checked ? "on" : "off" });
+}
+
 export class Speech {
   readonly audio = new AudioContext();
   private enabled = element("read-aloud", HTMLInputElement);
@@ -25,14 +35,9 @@ export class Speech {
     const resume = () => void this.audio.resume();
     window.addEventListener("pointerdown", resume);
     window.addEventListener("keydown", resume);
-    const voice = element("speech-voice", HTMLSelectElement);
-    voice.value = localStorage.speechVoice === "yamato" ? "yamato" : "mio";
-    voice.onchange = () => { localStorage.speechVoice = voice.value };
-    this.enabled.checked = localStorage.readAloud !== "off";
-    this.enabled.onchange = () => {
-      localStorage.readAloud = this.enabled.checked ? "on" : "off";
+    this.enabled.addEventListener("change", () => {
       if (!this.enabled.checked) this.clear();
-    };
+    });
   }
 
   clear() {
