@@ -28,6 +28,8 @@ async function screen(port: number): Promise<void> {
   const open = 'document.querySelector("#welcome").open';
   check(await page.waitFor(open + ' && document.querySelectorAll("#welcome :is(#activity-opt-in, #visits-opt-in):checked").length === 2'), "初回は両方にチェックが入る");
   check(await page.evaluate<boolean>('!!document.querySelector("#welcome #read-aloud:checked") && document.querySelector("#welcome #speech-voice")?.value === "mio"'), "初回の画面で声と読み上げを選べる");
+  await page.click("#speech-sample");
+  check(await page.waitFor('performance.getEntriesByType("resource").some(e => e.name.endsWith("/speech/samples/mio.wav"))'), "試しに聞くで選んだ声の見本を読む");
   await shot("welcome");
   const activity = 'fetch("/auth/me/activity").then(r => r.json())';
   check(await page.evaluate<boolean>(activity + ".then(s => !s.confirmed && s.optedInAt === null)"), "保存前は活動を読まない");

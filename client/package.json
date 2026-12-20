@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc -p . && vite build",
     "typecheck": "tsc -p .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "speech:samples": "node scripts/speech-samples.ts"
   },
   "dependencies": {
     "@nutmeg/shared": "workspace:*",

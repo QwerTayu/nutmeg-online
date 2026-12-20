@@ -16,6 +16,13 @@ export function bindSpeechSettings() {
   const voice = element("speech-voice", HTMLSelectElement);
   voice.value = localStorage.speechVoice === "yamato" ? "yamato" : "mio";
   voice.addEventListener("change", () => { localStorage.speechVoice = voice.value });
+  // 見本は client/scripts/speech-samples.ts で前もって作った音。モデルを読み込まずにすぐ鳴らせる。
+  const sample = new Audio();
+  element("speech-sample", HTMLButtonElement).addEventListener("click", (event) => {
+    event.preventDefault();
+    sample.src = `/speech/samples/${voice.value}.wav`;
+    void sample.play().catch(() => {});
+  });
   const enabled = element("read-aloud", HTMLInputElement);
   enabled.checked = localStorage.readAloud !== "off";
   enabled.addEventListener("change", () => { localStorage.readAloud = enabled.checked ? "on" : "off" });
