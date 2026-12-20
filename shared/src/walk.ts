@@ -16,3 +16,13 @@ export function walk(town: Town, current: Placed, map: string, path: Path, now: 
   const { motion } = rerouted;
   return { ok: true, placed: { map: here.map, motion }, rest: restingSpot(town, { map: here.map, tile: motion.path.at(-1) ?? motion.path[0] }) };
 }
+
+const MAX_MOVE_DELAY_MS = 500;
+
+export function receivedWalk(town: Town, current: Placed, move: { map: string; path: Path; decidedAt?: number },
+  now: number, previous?: number) {
+  const { decidedAt } = move;
+  const at = decidedAt !== undefined && decidedAt <= now && now - decidedAt <= MAX_MOVE_DELAY_MS &&
+    (previous === undefined || decidedAt >= previous) ? decidedAt : now;
+  return { at, walked: walk(town, current, move.map, move.path, at) };
+}

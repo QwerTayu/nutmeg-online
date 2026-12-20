@@ -18,7 +18,7 @@ export type ClientMessage =
   | { readonly t: "voice"; readonly seq: number; readonly request: Record<string, unknown> }
   | { readonly t: "clock"; readonly sentAt: number }
   // map は、画面が道を作ったマップ。今いるマップと違えば、サーバーは受けない。
-  | { readonly t: "move"; readonly map: string; readonly path: Path }
+  | { readonly t: "move"; readonly map: string; readonly path: Path; readonly decidedAt?: number }
   | { readonly t: "say"; readonly text: string }
   | { readonly t: "stamp"; readonly id: StampId }
   // 町にいる人の一覧を開いたときに、今日来た人を頼む。返事の history は、頼んだ画面にだけ送る。
@@ -43,7 +43,7 @@ export type ServerMessage =
   | { readonly t: "grew"; readonly workshops: Workshop[]; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
   | { readonly t: "joined"; readonly presence: Presence }
   | { readonly t: "left"; readonly memberId: MemberId }
-  | { readonly t: "moved"; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }
+  | { readonly t: "moved"; readonly decidedAt?: number; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }
   | { readonly t: "said"; readonly memberId: MemberId; readonly text: string; readonly at: number }
   | { readonly t: "stamped"; readonly memberId: MemberId; readonly stampId: StampId; readonly at: number }
   // 直近 24 時間に来た人（記録を切った人は入らない）。
@@ -72,7 +72,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return typeof data.sentAt === "number" && Number.isSafeInteger(data.sentAt) ? { t: "clock", sentAt: data.sentAt } : null;
     case "move": {
       const path = parsePath(data.path);
-      return path && typeof data.map === "string" ? { t: "move", map: data.map, path } : null;
+      if (!path || typeof data.map !== "string") return null;
+      const { decidedAt } = data;
+      return { t: "move", map: data.map, path,
+        ...(typeof decidedAt === "number" && Number.isFinite(decidedAt) ? { decidedAt } : {}) };
     }
     case "say": {
       const text = typeof data.text === "string" ? normalizeSay(data.text) : null;

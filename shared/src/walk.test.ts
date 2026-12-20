@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { type Motion, type Path, type Placed, type Tile, restingSpot, settle, standingAt } from "./motion";
 import type { Door, MapId, Town, TownMap } from "./town-map";
-import { walk } from "./walk";
+import { receivedWalk, walk } from "./walk";
 
 // 外（5×3）の右の端の真ん中に扉があり、部屋（3×3）の下の真ん中に、外の扉の左のマスへ戻る扉がある。
 const OUT = "out" as MapId;
@@ -122,4 +122,26 @@ test("扉の中心まで行かずに止まってもくぐる", () => {
   const placed = walking(OUT, row(1, 3, 3.75));
   expect(settle(TOWN, placed, 187).map).toBe(OUT);
   expect(settle(TOWN, placed, 188).map).toBe(ROOM);
+});
+
+describe("receivedWalk", () => {
+  test.each([
+    [800, 800], [500, 500], [499, 1000], [1001, 1000], [undefined, 1000],
+  ])("uses the decision time %s only within the last 500 ms", (decidedAt, expected) => {
+    const move = { map: OUT, path: row(1, 0, 1), ...(decidedAt === undefined ? {} : { decidedAt }) };
+    const result = receivedWalk(TOWN, walking(OUT, row(1, 0)), move, 1000);
+    expect(result.walked).toMatchObject({ ok: true, placed: { motion: { startedAt: expected } } });
+  });
+
+  test("falls back to receipt time for a decision before the previous move", () => {
+    const move = { map: OUT, path: row(1, 0, 1), decidedAt: 800 };
+    expect(receivedWalk(TOWN, walking(OUT, row(1, 0)), move, 1000, 801).at).toBe(1000);
+  });
+
+  test("checks the join before the walker has gone another 1.2 tiles", () => {
+    const current = walking(OUT, row(1, 0, 3));
+    const move = { map: OUT, path: row(1, 1), decidedAt: 250 };
+    expect(walk(TOWN, current, OUT, move.path, 550).ok).toBe(false);
+    expect(receivedWalk(TOWN, current, move, 550).walked.ok).toBe(true);
+  });
 });
