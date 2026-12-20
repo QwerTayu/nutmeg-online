@@ -106,5 +106,20 @@ export function tapPath(map: TownMap, point: Point, to: Tile): Path | null {
   const center = tileOf(start);
   const path = findPath(map, center, to);
   if (!path || !clear(map, start, center)) return null;
-  return distance(start, center) ? [start, ...path] : path;
+  const points: [Point, ...Point[]] = [start];
+  let here = start;
+  let length = 0;
+  for (let i = distance(start, center) ? 0 : 1; i < path.length;) {
+    // 壁を回る道では、途中の点が見えなくてもその先へ直進できることがある。
+    let j = path.length - 1;
+    while (j >= i && !clear(map, here, path[j]!)) j--;
+    if (j < i) return null;
+    const next = path[j]!;
+    length += distance(here, next);
+    if (points.length >= MAX_PATH_TILES || length > MAX_LENGTH) return null;
+    points.push(next);
+    here = next;
+    i = j + 1;
+  }
+  return points;
 }
