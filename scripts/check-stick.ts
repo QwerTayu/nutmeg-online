@@ -2,34 +2,23 @@ import { isDeepStrictEqual } from "node:util";
 import { Page, withChrome } from "./browser.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
+import { OUTDOOR } from "./town.ts";
 import { enter, verifyStop, you } from "./walk-screen.ts";
 
 async function walk(page: Page, other: Page) {
   await other.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   check(await other.evaluate<boolean>('!document.querySelector("#stick").offsetWidth'), "マウスでは出ない");
   await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  let x = 0, y = 0;
-  for (const [width, height] of [[375, 667], [390, 844]] as const) {
-    await page.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 2, mobile: true });
-    await sleep(300);
-    const box = await page.evaluate<{right: number; bottom: number; width: number; top: number; edge: number}>(`(() => {
-      const stick = document.querySelector("#stick").getBoundingClientRect();
-      const map = document.querySelector("#minimap").getBoundingClientRect();
-      return {right:stick.right, bottom:stick.bottom, width:stick.width, top:map.top, edge:map.right};
-    })()`);
-    check(box.width === 120 && box.right === box.edge && box.bottom < box.top, `${width} px で全体マップの上に収まる`);
-    x = box.right - 60;
-    y = box.bottom - 60;
-    if (process.env.STICK_SHOTS) await page.screenshot(`${process.env.STICK_SHOTS}/stick-${width}.png`, width, height);
-  }
-  // 船着場の北は海なので、斜めに歩ける通りまで進む。
-  for (const type of ["keyDown", "keyUp"]) {
-    await page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight" });
-    await page.next("moved");
-    if (type === "keyDown") await sleep(2070);
-  }
-  await sleep(300);
-  const before = page.movesSent;
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+  const reload = async () => {
+    await page.loading(() => page.send("Page.reload"));
+    check(!!await page.next("snapshot") && await page.waitFor("window.avatarsOnScreen?.().length"), "町に入った");
+  };
+  await reload();
+  const hint = 'document.querySelector("#stick-hint").offsetWidth > 0';
+  const hidden = '!document.querySelector("#stick").offsetWidth';
+  check(await page.evaluate<boolean>(hint + " && " + hidden), "初回は案内だけが出る");
+  let x = 195, y = 422;
   const touch = (type: string, dx = 0, dy = 0) => page.send("Input.dispatchTouchEvent", {
     type, touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y: y + dy }],
   });
@@ -38,20 +27,103 @@ async function walk(page: Page, other: Page) {
     check(moved !== undefined && (await other.next("moved", 2000, m => isDeepStrictEqual(m, moved))) !== undefined, "別の画面にも同じ道が届く");
     return moved.motion.path;
   }
+  const tap = async () => {
+    await touch("touchStart");
+    await touch("touchEnd");
+    await sleep(150);
+  };
+  await tap();
   await touch("touchStart");
-  await touch("touchMove", 30, -30);
-  const [a, b] = await motion();
-  check(b !== undefined && b.x > a.x && b.x - a.x === a.y - b.y, "右上に歩く");
-  await sleep(300);
-  await touch("touchMove", 45, 0);
-  const path = await motion();
-  check(path.some((p, i) => i && p.y === path[i - 1]!.y && p.x > path[i - 1]!.x), "右に曲がる");
-  await sleep(220);
+  await sleep(350);
   await touch("touchEnd");
-  const stop = (await motion()).at(-1)!;
-  check(stop.y < a.y && stop.x > a.x && stop.x < path.at(-1)!.x, "離すと途中で止まる");
-  await verifyStop(page, other, stop);
-  check(page.movesSent === before + 3, "倒す、曲げる、離すで move は計 3 通");
+  await sleep(150);
+  check(page.movesSent === 0, "タップと長押しでは歩かない");
+
+  async function destination(tx: number, ty: number) {
+    await page.click("#minimap");
+    const point = await page.evaluate<{ x: number; y: number }>(`(() => {
+      const r = document.querySelector("#chart canvas").getBoundingClientRect();
+      return {x:r.left + r.width * (${tx} + .5) / ${OUTDOOR.width}, y:r.top + r.height * (${ty} + .5) / ${OUTDOOR.height}};
+    })()`);
+    x = point.x;
+    y = point.y;
+    await tap();
+    const goal = (await motion()).at(-1)!;
+    check(goal.x === tx && goal.y === ty, "全体マップのタップで行き先を選べる");
+    check(await page.waitFor(`(() => {
+      const body = window.avatarsOnScreen().find(a => a.memberId === "${you}")?.body;
+      const target = window.tileOnScreen(${JSON.stringify(goal)});
+      return body && Math.hypot(body.x - target.x, body.y - target.y) < 1;
+    })()`, 10000), "行き先に着いた");
+    await verifyStop(page, other, goal);
+  }
+  for (const center of [[195, 422], [48, 660]] as const) {
+    if (center[0] === 195) {
+      await destination(21, 36);
+    } else {
+      // 全体マップでは自分の点が出発地点に重なる。
+      await page.tap(await page.evaluate<{ x: number; y: number }>("window.tileOnScreen({x:21,y:36})"));
+      const goal = (await motion()).at(-1)!;
+      check(goal.x === 21 && goal.y === 36, "マウスのクリックで出発地点に戻る");
+      await verifyStop(page, other, goal);
+    }
+    [x, y] = center;
+    const before: number = page.movesSent;
+    await touch("touchStart");
+    check(await page.evaluate<boolean>(`(() => {
+      const r = document.querySelector("#stick").getBoundingClientRect();
+      return r.width === 120 && r.left + 60 === ${x} && r.top + 60 === ${y};
+    })()`), "指の位置が中心になる");
+    await touch("touchMove", 30, -30);
+    const [a, b] = await motion();
+    check(b !== undefined && b.x > a.x && b.x - a.x === a.y - b.y, "右上に歩く");
+    check(!await page.evaluate<boolean>(hint), "歩き始めると案内が消える");
+    if (process.env.STICK_SHOTS && x === 195) await page.screenshot(`${process.env.STICK_SHOTS}/stick-390.png`);
+    await sleep(220);
+    await touch("touchMove", 45, 0);
+    const path = await motion();
+    check(path.some((p, i) => i && p.y === path[i - 1]!.y && p.x > path[i - 1]!.x), "右に曲がる");
+    await sleep(220);
+    await touch("touchEnd");
+    const stop = (await motion()).at(-1)!;
+    check(stop.y < a.y && stop.x > a.x && stop.x < path.at(-1)!.x, "離すと途中で止まる");
+    await verifyStop(page, other, stop);
+    check(page.movesSent === before + 3, "倒す、曲げる、離すで move は計 3 通");
+    check(await page.evaluate<boolean>(hidden), "離すと台が消える");
+  }
+  await touch("touchStart");
+  await page.click("#menu-button");
+  check(await page.waitFor(hidden), "メニューを開くと台が消える");
+  await touch("touchEnd");
+  await page.click("#menu-button");
+  await destination(21, 20);
+  // 新しい町でもスクロールできるよう、読み直した画面にだけ速報を足す。
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.WebSocket = class extends WebSocket {
+      addEventListener(type, listener, options) {
+        if (type !== "message") return super.addEventListener(type, listener, options);
+        super.addEventListener(type, event => {
+          const data = JSON.parse(event.data);
+          if (data.t !== "snapshot") return listener.call(this, event);
+          data.news = Array.from({length:10}, (_,id) => ({id,at:Date.now(),text:"広場の速報 " + id}));
+          listener.call(this, new MessageEvent(type, {data:JSON.stringify(data)}));
+        }, options);
+      }
+    }`,
+  });
+  await reload();
+  check(!await page.evaluate<boolean>(hint), "次の入町では案内が出ない");
+  const before: number = page.movesSent;
+  const monitor = await page.evaluate<{ left: number; right: number; bottom: number }>("window.plazaOnScreen().monitor");
+  x = (monitor.left + monitor.right) / 2;
+  y = monitor.bottom - 20;
+  await touch("touchStart");
+  check(await page.evaluate<boolean>(hidden), "モニターでは台が出ない");
+  await touch("touchMove", 0, -70);
+  await touch("touchEnd");
+  check(await page.waitFor("window.plazaOnScreen().monitor.scroll.offset > 0") && page.movesSent === before, "速報だけが流れる");
+  await page.tap(await page.evaluate<{ x: number; y: number }>("window.tileOnScreen({x:22,y:20})"));
+  check((await motion()).at(-1)?.x === 22, "マウスのクリックで歩く");
 }
 
 await withChrome("stick", async port => {
