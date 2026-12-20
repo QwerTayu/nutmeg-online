@@ -69,6 +69,20 @@ async function enter(port: number) {
   await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `
 window.WebSocket=class extends WebSocket{constructor(...args){super(...args);if(this.url.endsWith("/ws"))window.townSocket=this}};
+window.clips=[];
+window.jobs=[];
+window.requests=[];
+window.Worker=class extends Worker {
+  postMessage(data,...args){jobs.push(data.voice);super.postMessage(data,...args)}
+  constructor(url,options){
+    const script = "const send=self.postMessage.bind(self);self.postMessage=(data,opts)=>{send({urls:performance.getEntriesByType('resource').map(e=>e.name)});send(data,opts)};import " + JSON.stringify(String(url));
+    super(URL.createObjectURL(new Blob([script],{type:"text/javascript"})),options);
+    this.addEventListener("message",event=>{
+      if(event.data?.urls){requests.push(...event.data.urls);event.stopImmediatePropagation()}
+      else if(event.data?.audio)clips.push(event.data.audio.length);
+    });
+  }
+};
 window.pcs=[];
 window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...args){super(...args);pcs.push(this)}};
 window.receiving=async()=>{for(const pc of pcs)if(pc.connectionState==="connected")for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp"&&s.packetsReceived>50)return true;return false};
@@ -138,15 +152,37 @@ async function verify(a: number, b: number) {
     await sleep((1000 * pathLength(m.motion.path)) / m.motion.speed + 500);
   }
   const outside = route.slice(0, -1);
+  async function say(voice: string) {
+    await speaker.page.evaluate(`(()=>{
+      const select=document.querySelector("#speech-voice");
+      select.value="${voice}";
+      select.dispatchEvent(new Event("change"));
+      document.querySelector("#say").value="こんにちは";
+      document.querySelector("#talk").requestSubmit();
+    })()`);
+    const said = await listener.page.next("said", 5000, m => m.memberId === speaker.memberId);
+    check(said?.voice === voice, "選んだ声が届く " + voice);
+  }
+  await say("mio");
+  check(await listener.page.waitFor("clips[0]>0", 20000), "近くの文を合成する");
+  await say("yamato");
+  check(await listener.page.waitFor("clips[1]>0 && clips[1]!==clips[0]", 20000), "声でサンプル数が変わる");
+  console.log(await listener.page.evaluate('({clips,models:[...new Set(requests.filter(u=>u.includes("/speech/")))]})'));
+  check(await listener.page.evaluate<boolean>(`new Set(requests.filter(u=>/gguf|words.tsv/.test(u))).size===3 &&
+    requests.every(u=>new URL(u).origin===location.origin)`), "モデルと辞書は自サイトから取る");
   await speaker.page.click("#mic");
   await hear();
   await walk(listener, outside);
+  await say("mio");
   await quiet();
+  check(await listener.page.evaluate<boolean>('jobs.join() === "mio,yamato"'), "遠くでは合成しない");
   await walk(speaker, outside);
   await hear();
   await walk(listener, route.slice(-2));
   await quiet();
+  await say("yamato");
   await sleep(800);
+  check(await listener.page.evaluate<boolean>("jobs.length===2 && clips.length===2"), "別の地図では合成しない");
   if (calls.length)
     check(
       ["remote", "local", "renegotiate", "close"].every((op) => calls.includes(op)),
