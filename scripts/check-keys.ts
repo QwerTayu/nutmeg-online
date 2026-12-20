@@ -1,23 +1,17 @@
-import { TOWN } from "./town.ts";
 import { isDeepStrictEqual } from "node:util";
 import { distance, positionAt } from "../shared/src/motion.ts";
 import { Page, withChrome } from "./browser.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
-import { enter, verifyStop, you } from "./walk-screen.ts";
+import { delayedWalk, enter, verifyStop, you } from "./walk-screen.ts";
 
 async function walk(page: Page, other: Page) {
   const key = (type: "keyDown" | "keyUp", code: string, autoRepeat = false) =>
     page.send("Input.dispatchKeyEvent", { type, code, key: code === "KeyS" ? "s" : code, autoRepeat });
-  await key("keyDown", "ArrowRight");
-  check((await page.next("moved")) !== undefined, "右に歩き始めた");
-  await sleep(620);
-  await key("keyDown", "ArrowRight", true);
-  await key("keyUp", "ArrowRight");
-  const stopped = await page.next("moved");
-  const tile = stopped?.motion.path.at(-1);
-  check(tile !== undefined && tile.x > TOWN.spawn.tile.x && Number(page.movesSent) === 2, "長押しと停止で move は計 2 通");
-  await verifyStop(page, other, tile);
+  const tile = await delayedWalk(page, other, () => key("keyDown", "ArrowRight"), async () => {
+    await key("keyDown", "ArrowRight", true);
+    await key("keyUp", "ArrowRight");
+  });
   let x = tile.x;
   for (const delay of [0, 300]) {
     await page.evaluate(`window.delayedMoves = 0; window.moveDelay = ${delay}`);

@@ -1,7 +1,7 @@
 import { Page } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
-import type { TOWN } from "./town.ts";
+import { TOWN } from "./town.ts";
 
 const town = freshTown();
 const url = process.env.HARBOR_URL ?? "http://localhost:5173";
@@ -15,6 +15,11 @@ export async function enter(port: number, memberId: typeof you) {
   }
   await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `window.WebSocket = class extends WebSocket {
+      send(data) {
+        if (window.sendDelay && typeof data === "string" && data.includes('"move"')) {
+          setTimeout(() => super.send(data), window.sendDelay);
+        } else super.send(data);
+      }
       addEventListener(type, listener, options) {
         if (type !== "message") return super.addEventListener(type, listener, options);
         super.addEventListener(type, event => {
@@ -45,4 +50,41 @@ export async function verifyStop(page: Page, other: Page, tile: typeof TOWN.spaw
       return body && Math.hypot(body.x - goal.x, body.y - goal.y) < 1;
     })()`), "画面の丸が停止先にいる");
   }
+}
+
+export async function delayedWalk(page: Page, other: Page, start: () => Promise<unknown>, stop: () => Promise<unknown>) {
+  let tile = TOWN.spawn.tile;
+  for (const delay of [150, 300]) {
+    const before = page.movesSent;
+    await page.evaluate(`(() => {
+      window.sendDelay = window.moveDelay = ${delay};
+      window.framesWalked = [];
+      function frame(t) {
+        const body = window.avatarsOnScreen().find(a => a.memberId === "${you}").body;
+        const left = window.tileOnScreen({x:12,y:36}).x;
+        const scale = window.tileOnScreen({x:13,y:36}).x - left;
+        window.framesWalked.push({t: window.drawnAt ?? t, x:12 + (body.x - left) / scale});
+        window.walkFrame = requestAnimationFrame(frame);
+      }
+      frame(performance.now());
+    })()`);
+    await start();
+    await sleep(800);
+    const release = await page.evaluate<number>("window.framesWalked.length - 1");
+    await stop();
+    await page.next("moved");
+    const end = (await page.next("moved"))?.motion.path.at(-1);
+    check(end !== undefined && end.x > tile.x && page.movesSent === before + 2, `${delay} ms でも開始と停止の 2 通`);
+    tile = end;
+    await verifyStop(page, other, end);
+    const frames = await page.evaluate<{t:number; x:number}[]>(
+      "cancelAnimationFrame(window.walkFrame); window.sendDelay = window.moveDelay = 0; window.framesWalked");
+    const first = frames.findIndex(f => f.x > frames[0]!.x + 1e-6);
+    const back = Math.max(...frames.slice(release).map(f => f.x - end.x));
+    check(back < 1e-6 && frames.slice(release + 1).every((f,i) => f.x >= frames[release+i]!.x - 1e-6),
+      `${delay} ms で離したあとに戻らない`, { back });
+    check(first > 0 && first <= release && frames[first]!.x - frames[0]!.x <=
+      (frames[first]!.t - frames[first - 1]!.t) * 4 / 1000 + 1e-6, `${delay} ms で最初の一コマが跳ばない`, frames.slice(0, first + 1));
+  }
+  return tile;
 }
