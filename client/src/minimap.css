@@ -17,7 +17,7 @@
   cursor: pointer;
 }
 #minimap[hidden], #minimap[hidden] + #chart, #map-corner span { display: none; }
-body:has(#palette:not([hidden])) #map-corner { bottom: calc(318px + env(safe-area-inset-bottom)); }
+body:has(#palette:not([hidden])) #map-corner { bottom: calc(342px + env(safe-area-inset-bottom)); }
 #chart {
   position: relative;
   overflow: hidden;
