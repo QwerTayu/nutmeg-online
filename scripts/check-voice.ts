@@ -1,5 +1,6 @@
 import { pathLength } from "../shared/src/motion.ts";
 import { createServer } from "node:http";
+import { existsSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
 import { Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
@@ -8,7 +9,11 @@ import { TOWN, OUTDOOR } from "./town.ts";
 
 const town = freshTown(),
   url = process.env.HARBOR_URL ?? "http://localhost:5183";
+// Headless Shell では別のタブを開いても元のページが隠れない。
+const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+if (!process.env.CHROME && existsSync(chrome)) process.env.CHROME = chrome;
 const flags = [
+  "--headless=new",
   "--allow-loopback-in-peer-connection",
   "--disable-features=WebRtcHideLocalIpsWithMdns",
   "--disable-background-timer-throttling",
@@ -88,6 +93,7 @@ window.Worker=class extends Worker {
   }
 };
 window.pcs=[];
+window.sender=()=>pcs.flatMap(pc=>pc.getSenders()).find(s=>s.track?.readyState==="live")?.track;
 window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...args){super(...args);pcs.push(this)}};
 window.receiving=async()=>{for(const pc of pcs)if(pc.connectionState==="connected")for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp"&&s.packetsReceived>50)return true;return false};
 `,
@@ -165,6 +171,65 @@ async function verify(a: number, b: number) {
     check(await speaker.page.waitFor("pcs.every(pc=>pc.signalingState==='closed')"), "配信も止まる");
     return;
   }
+  const roundTrip = async (target: Page, stop = false) => {
+    const tab = await Page.open(target === page ? a : b, "about:blank");
+    await tab.send("Page.bringToFront");
+    check(await target.waitFor("document.hidden"), "町を隠す");
+    if (stop) {
+      check(await target.evaluate<boolean>("!!sender()"), "隠しただけではマイクは止まらない");
+      await target.evaluate("sender().stop()");
+    }
+    await target.send("Page.bringToFront");
+    check(await target.waitFor("!document.hidden"), "町に戻る");
+  };
+  const on = 'document.querySelector("#mic[aria-pressed=true]") && !!sender()';
+  for (const reason of ["停止", "非表示中の停止", "町の再接続"]) {
+    await listener.page.evaluate("window.before=pcs.length");
+    if (reason === "非表示中の停止") {
+      await roundTrip(page, true);
+    } else {
+      await page.evaluate(reason === "町の再接続" ? "dropSocket()" : "sender().stop()");
+    }
+    check(await page.waitFor(on, 15000), reason + "後にマイクが入に戻る");
+    check(await listener.page.waitFor(
+      "pcs.slice(before).some(pc=>pc.connectionState==='connected' && pc.getReceivers().some(r=>!r.track.muted))", 20000,
+    ), reason + "後の新しい音声が届く");
+  }
+  await listener.page.evaluate(`window.packets=async()=>{
+    const pc=pcs.find(p=>p.connectionState==="connected" && p.getReceivers().length);
+    if(pc)for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp")return s.packetsReceived;
+    return 0;
+  }`);
+  await roundTrip(listener.page);
+  await listener.page.evaluate("packets().then(n=>window.previous=n)");
+  check(await listener.page.waitFor("packets().then(n=>n>previous)", 20000), "戻った受信側に音声が届く");
+  await page.click("#mic");
+  await quiet();
+  for (const hold of [false, true]) {
+    if (hold) {
+      await page.click("#mic");
+      check(await page.waitFor(on), "押して話すに切り替える前はマイクが入");
+      await page.evaluate('document.querySelector("#hold").click()');
+    }
+    await roundTrip(page);
+    await sleep(500);
+    check(await page.evaluate<boolean>('!sender() && !!document.querySelector("#mic[aria-pressed=false]")'),
+      hold ? "押して話すときは復帰しない" : "自分で切ったら復帰しない");
+  }
+  await page.evaluate('document.querySelector("#hold").click()');
+  await page.click("#mic");
+  check(await page.waitFor(on), "許可を取り消す前はマイクが入");
+  await page.evaluate(`window.originalMic=navigator.mediaDevices.getUserMedia;
+    window.attempts=0;
+    navigator.mediaDevices.getUserMedia=async()=>{attempts++;throw new DOMException("", "NotAllowedError")};
+    sender().stop()`);
+  check(await page.waitFor('document.querySelector("#mic[aria-pressed=false]") && attempts===1'), "許可がなければ切に戻る");
+  await roundTrip(page);
+  await sleep(500);
+  check(await page.evaluate<boolean>("attempts===1"), "許可がなければ再試行しない");
+  await page.evaluate("navigator.mediaDevices.getUserMedia=originalMic");
+  await page.click("#mic");
+  await hear();
   await listener.page.click("#speaker");
   await quiet();
   await say("mio");

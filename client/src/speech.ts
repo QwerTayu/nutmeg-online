@@ -43,6 +43,8 @@ export class Speech {
   readonly hold = element("hold", HTMLInputElement);
   readonly speaker = element("speaker", HTMLButtonElement);
   listening = localStorage.speaker !== "off";
+  // 町とつなぎ直しても、このページで自分で入にしたことは覚えておく。
+  micWanted = false;
 
   constructor() {
     this.hold.parentElement!.remove();
@@ -52,7 +54,10 @@ export class Speech {
       this.listening = !this.listening;
       localStorage.speaker = this.listening ? "on" : "off";
       this.speaker.setAttribute("aria-pressed", String(this.listening));
-      if (!this.listening) this.clear();
+      if (!this.listening) {
+        this.micWanted = false;
+        this.clear();
+      }
     };
     bindDevices("speaker", id => void this.output(id));
     if (localStorage.speakerDevice) void this.output(localStorage.speakerDevice);
