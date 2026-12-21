@@ -1,3 +1,4 @@
+import { tables } from "./tavern";
 import { describe, expect, test } from "vitest";
 import { MAX_PATH_TILES, type Tile, rerouteMove, standingAt } from "./motion";
 import { OUTDOOR, TOWN, TOWN_JSON } from "./town";
@@ -94,9 +95,9 @@ describe("the town (assets/maps)", () => {
   });
 
   test("has the harbour office built, and reserves workshop sites", () => {
-    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(["港の案内所"]);
+    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(expect.arrayContaining(["港の案内所", "酒場"]));
     expect(OUTDOOR.lots.filter((lot) => !lot.built).map((lot) => lot.name)).toEqual(
-      expect.arrayContaining(["市場・商館", "灯台", "酒場", "学舎", "図書館", "住宅街", "円形闘技場（廃墟）", "評議会の館・石碑", "総督府", "星見の塔"]),
+      expect.arrayContaining(["市場・商館", "灯台", "学舎", "図書館", "住宅街", "円形闘技場（廃墟）", "評議会の館・石碑", "総督府", "星見の塔"]),
     );
     expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(9);
     for (const lot of OUTDOOR.lots.filter(l => !l.built)) {
@@ -104,10 +105,23 @@ describe("the town (assets/maps)", () => {
     }
   });
 
+  test("酒場の入口から全卓の四方とカウンター前に届く", () => {
+    const door = OUTDOOR.doors.find(d => d.to.map === "tavern")!;
+    const hall = mapOf(TOWN, door.to.map);
+    expect(hall.doors[0]?.to).toEqual({ map: OUTDOOR.id, tile: { x: door.tile.x, y: door.tile.y + 1 } });
+    const steps = stepsFrom(hall, door.to.tile);
+    expect(tables).toHaveLength(10);
+    for (const [x,y] of tables) {
+      expect(hall.walkable({x,y})).toBe(false);
+      for (const d of STEPS) expect(steps.has(`${x+d.x},${y+d.y}`)).toBe(true);
+    }
+    expect(steps.has("15,5")).toBe(true);
+  });
+
   test("leads through the harbour office door inside, and back out to the tile in front of the door", () => {
-    const office = OUTDOOR.lots.find((lot) => lot.built);
+    const office = OUTDOOR.lots.find((lot) => lot.name === "港の案内所");
     const [door] = OUTDOOR.doors;
-    expect(OUTDOOR.doors).toHaveLength(1);
+    expect(OUTDOOR.doors).toHaveLength(2);
     expect(office !== undefined && door !== undefined && holds(office, door.tile)).toBe(true);
     expect(door?.to.map).toBe(OFFICE.id);
     const [exit] = OFFICE.doors;
@@ -214,7 +228,7 @@ describe("parseTown", () => {
     ["an unknown structure", ({ town }) => void (objectOf(town, "structures", "tower").name = "fountain")],
     ["a structure off the grid", ({ town }) => void (objectOf(town, "structures", "tower").x += 5)],
     ["a structure over the spawn", ({ town }) => void Object.assign(objectOf(town, "structures", "tower"), { x: sx * 32, y: sy * 32 })],
-    ["a door to a map that does not exist", ({ town }) => void (layerOf(town, "doors").objects[0].properties[0].value = "tavern")],
+    ["a door to a map that does not exist", ({ town }) => void (layerOf(town, "doors").objects[0].properties[0].value = "missing")],
     ["a door that leads onto a wall", (raw) => void (layerOf(raw.town, "doors").objects[0].properties[2].value = 0)],
     ["a door that leads onto another door", (raw) => void (layerOf(raw.town, "doors").objects[0].properties[2].value = OFFICE.height - 1)],
     ["a door bigger than a tile", ({ town }) => void (layerOf(town, "doors").objects[0].width = 64)],

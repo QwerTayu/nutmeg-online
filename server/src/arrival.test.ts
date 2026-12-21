@@ -41,7 +41,7 @@ describe("arrivalOf", () => {
 
   test.each<[string, StoredSpot]>([
     ["saved under an older layout of the town", stored("town", { x: 20, y: 21 }, TOWN.layout - 1)],
-    ["on a map the town no longer has", stored("tavern", { x: 3, y: 3 })],
+    ["on a map the town no longer has", stored("missing", { x: 3, y: 3 })],
     ["now a wall", stored("town", aWall())],
     ["outside the map", stored("town", { x: OUTDOOR.width + 3, y: 2 })],
     ["under the bell tower", stored("town", { x: TOWN.structures.tower.x, y: TOWN.structures.tower.y })],

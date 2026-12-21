@@ -1,8 +1,9 @@
+import { tables } from "../shared/src/tavern.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type Rgb, png } from "./png.ts";
 
 // 町の地図（assets/maps/ の Tiled の JSON）と、仮のタイルの絵（assets/tiles/placeholder.png）を作る。
-// 屋外の港町（town.json）と、建物の中のマップ（いまは港の案内所の harbor-office.json だけ）を書く。
+// 屋外の港町（town.json）と、建物の中のマップを書く。
 // 地図は Tiled の JSON の形で書くので、Tiled で開いて直せる。Tiled で直したあとにこれを打つと、直したところは消える。
 
 const TILE = 32;
@@ -134,7 +135,7 @@ const LOTS: readonly Lot[] = [
   { name: "港の案内所", rect: { x: 24, y: 30, width: 6, height: 6 }, built: true },
   { name: "市場・商館", rect: { x: 24, y: 39, width: 10, height: 4 }, built: false },
   { name: "灯台", rect: { x: 43, y: 44, width: 4, height: 4 }, built: false },
-  { name: "酒場", rect: { x: 7, y: 20, width: 6, height: 6 }, built: false },
+  { name: "酒場", rect: { x: 7, y: 20, width: 6, height: 6 }, built: true },
   { name: "学舎", rect: { x: 1, y: 20, width: 5, height: 6 }, built: false },
   { name: "図書館", rect: { x: 35, y: 16, width: 6, height: 6 }, built: false },
   { name: "住宅街", rect: { x: 2, y: 3, width: 10, height: 8 }, built: false },
@@ -213,6 +214,7 @@ function paintTown(): Ground {
     ground.fill({ x, y, width, height: height - 1 }, "roof");
     ground.fill({ x, y: y + height - 1, width, height: 1 }, "facade");
   }
+  ground.put({ x: 10, y: 25 }, "door");
   ground.put(OFFICE_DOOR, "door");
   ground.fill(PIER, "pier");
   for (const grove of GROVES) ground.fill(grove, "tree");
@@ -230,6 +232,18 @@ function paintTown(): Ground {
   ]) {
     ground.put(tile, "rock");
   }
+  return ground;
+}
+
+function paintTavern(): Ground {
+  const ground = new Ground(22, 15, "floor");
+  ground.fill({ x: 0, y: 0, width: 22, height: 2 }, "wall");
+  // ピアノと椅子、カウンターと腰かけ、植木
+  ground.fill({ x: 7, y: 2, width: 3, height: 3 }, "counter");
+  ground.fill({ x: 12, y: 2, width: 10, height: 2 }, "counter");
+  for (const [x,y] of [...tables, [6,3], [12,4], [13,4], [14,4], [15,4], [16,4], [18,4], [19,4], [20,4], [0,13], [21,6]] as const)
+    ground.put({ x, y }, "counter");
+  ground.put({ x: 11, y: 14 }, "door");
   return ground;
 }
 
@@ -435,9 +449,17 @@ const MAPS: readonly MapSpec[] = [
     height: TOWN_H,
     ground: paintTown().cells,
     regions: TOWN_REGIONS,
-    doors: [{ name: "港の案内所", tile: OFFICE_DOOR, map: "harbor-office", to: { x: OFFICE_EXIT.x, y: OFFICE_EXIT.y - 1 } }],
+    doors: [{ name: "港の案内所", tile: OFFICE_DOOR, map: "harbor-office", to: { x: OFFICE_EXIT.x, y: OFFICE_EXIT.y - 1 } },
+      { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } }],
     lots: LOTS,
     harbor: { spawn: SPAWN, berth: BERTH, structures: STRUCTURES },
+  },
+  {
+    id: "tavern",
+    width: 22, height: 15, ground: paintTavern().cells,
+    regions: [{ name: "酒場", bgm: "harbor-office", rects: [{ x: 0, y: 0, width: 22, height: 15 }] }],
+    doors: [{ name: "外へ", tile: { x: 11, y: 14 }, map: "town", to: { x: 10, y: 26 } }],
+    lots: [],
   },
   {
     id: "harbor-office",
