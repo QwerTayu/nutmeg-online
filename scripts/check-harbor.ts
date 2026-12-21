@@ -30,6 +30,7 @@ async function screen(port: number): Promise<void> {
   check(await page.evaluate<boolean>('!!document.querySelector("#welcome #read-aloud:checked") && document.querySelector("#welcome #speech-voice")?.value === "mio"'), "初回の画面で声と読み上げを選べる");
   await page.click("#speech-sample");
   check(await page.waitFor('performance.getEntriesByType("resource").some(e => e.name.endsWith("/speech/samples/mio.wav"))'), "試しに聞くで選んだ声の見本を読む");
+  await page.click("#welcome #hold");
   await shot("welcome");
   const activity = 'fetch("/auth/me/activity").then(r => r.json())';
   check(await page.evaluate<boolean>(activity + ".then(s => !s.confirmed && s.optedInAt === null)"), "保存前は活動を読まない");
@@ -43,6 +44,12 @@ async function screen(port: number): Promise<void> {
   await sleep(1100);
   await shot("ship");
   check(await page.waitFor("!window.arrivalOnScreen()"), "船から降りる");
+  check(await page.evaluate<boolean>('!document.querySelector("#menu :is(#hold,#read-aloud)") && !!document.querySelector("#speaker-panel #read-aloud:checked")'), "読み上げはスピーカーの欄に移る");
+  if (await page.evaluate<boolean>('!!document.querySelector("#mic")')) {
+    await page.click("#mic-choose");
+    check(await page.waitFor('document.querySelector("#mic-panel:not([hidden]) #hold:checked")'), "初回に選んだ長押しがマイクの欄に残る");
+    await page.click("#mic-choose");
+  }
   const location = () => page.evaluate<{area: string; bgm: string}>("window.whereAmI()");
   const pier = await location();
   check(pier.area === "船着場" && pier.bgm === "pier", "出発点は船着場で、曲は pier");

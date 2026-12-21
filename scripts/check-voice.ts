@@ -69,6 +69,10 @@ async function enter(port: number) {
   await page.send("Page.addScriptToEvaluateOnNewDocument", {
     source: `
 window.WebSocket=class extends WebSocket{constructor(...args){super(...args);if(this.url.endsWith("/ws"))window.townSocket=this}};
+const sink=AudioContext.prototype.setSinkId;
+AudioContext.prototype.setSinkId=async function(id){await sink.call(this,id);window.output=this.sinkId};
+const gum=navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+navigator.mediaDevices.getUserMedia=opts=>{window.constraints=opts.audio;return gum(opts)};
 window.clips=[];
 window.jobs=[];
 window.requests=[];
@@ -123,12 +127,32 @@ async function verify(a: number, b: number) {
     }),
   );
   check(await color(0xee4444), "初めは赤");
+  const page = speaker.page;
+  const shot = async (name: string) => {
+    if (process.env.VOICE_SHOTS) await page.screenshot(process.env.VOICE_SHOTS + "/" + name + ".png");
+  };
+  await shot("off");
+  for (const kind of ["mic", "speaker"]) {
+    await page.click("#" + kind + "-choose");
+    const selector = "#" + kind + "-devices label:last-child input";
+    check(await page.waitFor(`document.querySelector("${selector}")?.value`), kind + " の一覧が開く");
+    await page.click(selector);
+    check(await page.waitFor(`localStorage.${kind}Device === document.querySelector("${selector}").value`), kind + " の選択を保存する");
+    if (kind === "speaker") check(await page.waitFor("window.output === localStorage.speakerDevice"), "音の出し先が切り替わる");
+    await shot(kind);
+    await page.click("#" + kind + "-choose");
+  }
   await speaker.page.click("#mic");
   check(
     (await listener.page.waitFor("avatarsOnScreen().some(p=>p.mic===0x22cc66)", 12000)) && (await color(0x22cc66)),
     "話す人は緑",
   );
   await hear();
+  check(await page.evaluate<boolean>("constraints.deviceId?.exact === localStorage.micDevice"), "選んだマイクを使う");
+  await shot("on");
+  check(await page.waitFor('document.querySelector("#mic.speaking")'), "入力音があると緑の枠が付く");
+  await sleep(80);
+  await shot("speaking");
   if (process.env.VOICE_LIMIT_CHECK === "1") {
     check(calls.includes("remote"), "偽の SFU で上限を確かめる");
     for (const { page } of [listener, speaker]) {
@@ -141,7 +165,28 @@ async function verify(a: number, b: number) {
     check(await speaker.page.waitFor("pcs.every(pc=>pc.signalingState==='closed')"), "配信も止まる");
     return;
   }
-  await speaker.page.click("#mic");
+  await listener.page.click("#speaker");
+  await quiet();
+  await say("mio");
+  await sleep(600);
+  check(await listener.page.evaluate<boolean>("!jobs.length && pcs.every(pc=>pc.signalingState==='closed')"), "スピーカーを切ると受信も合成もしない");
+  await listener.page.click("#speaker");
+  await hear();
+  await page.click("#speaker");
+  check(await page.waitFor('document.querySelector("#mic:disabled[aria-pressed=false]")'), "スピーカーを切るとマイクが無効になる");
+  for (const mode of [true, false]) {
+    check(await page.evaluate<boolean>(`(() => {
+      const hold = document.querySelector("#hold");
+      hold.checked = ${mode};
+      const count = pcs.length;
+      for (const type of ["keydown","keyup"]) window.dispatchEvent(new KeyboardEvent(type,{code:"Space"}));
+      return pcs.length === count;
+    })()`), "スピーカーを切るとスペースで送信しない（長押し " + mode + "）");
+  }
+  await sleep(300);
+  await shot("muted");
+  await page.click("#speaker");
+  check(await page.waitFor('document.querySelector("#mic[aria-pressed=false]")'), "スピーカーを戻してもマイクは切れたまま");
   check(await color(0xee4444), "切ると赤");
   await quiet();
   const route = findPath(OUTDOOR, TOWN.spawn.tile, OUTDOOR.doors[0]!.tile)!;
