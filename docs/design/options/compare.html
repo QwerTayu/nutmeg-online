@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>nutmeg-online デザイン見本（案 A: a-16-db32）</title>
+    <style>
+      :root {
+        --bg: #171522;
+        --panel: #252236;
+        --border: #4a4861;
+        --text: #f3ede0;
+        --muted: #b5b0c4;
+        --accent: #f2c14e;
+        --adopted: #7ed98b;
+        --mono: "Osaka-Mono", "MS Gothic", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 13px;
+        line-height: 1.55;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 10;
+        background: #1e1c2a;
+        border-bottom: 2px solid var(--border);
+        padding: 12px 16px;
+      }
+      header h1 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        letter-spacing: 0.04em;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .adopted-tag {
+        font-size: 11px;
+        padding: 2px 7px;
+        background: var(--adopted);
+        color: #152922;
+        font-weight: bold;
+      }
+      .font-note {
+        margin: 0 0 10px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px 16px;
+        align-items: center;
+      }
+      .control-group {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--panel);
+        border: 2px solid var(--border);
+        padding: 4px 8px;
+      }
+      .control-group span.label {
+        color: var(--muted);
+        font-size: 12px;
+      }
+      .ctrl-btn {
+        font-family: var(--mono);
+        font-size: 12px;
+        padding: 4px 10px;
+        background: #2e2c3f;
+        color: var(--text);
+        border: 2px solid #7c7b94;
+        cursor: pointer;
+      }
+      .ctrl-btn[aria-pressed="true"] {
+        background: var(--accent);
+        color: #1e1c2a;
+        border-color: #f6f0e2;
+        font-weight: bold;
+      }
+      main {
+        padding: 16px;
+        max-width: 1120px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+      }
+      .section {
+        background: var(--panel);
+        border: 2px solid var(--border);
+        padding: 14px;
+        box-shadow: 0 4px 0 rgba(0, 0, 0, 0.35);
+      }
+      .section.primary {
+        border-color: var(--adopted);
+      }
+      .section-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 8px;
+        flex-wrap: wrap;
+        border-bottom: 1px solid var(--border);
+        padding-bottom: 6px;
+        margin-bottom: 12px;
+      }
+      .section-head h2 {
+        margin: 0;
+        font-size: 15px;
+      }
+      .badge {
+        font-size: 11px;
+        padding: 2px 6px;
+        background: #1e1c2a;
+        border: 1px solid #7c7b94;
+        color: var(--accent);
+      }
+      .viewport-wrap {
+        background: #14121d;
+        border: 2px solid #1e1c2a;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin: 0 auto;
+        width: fit-content;
+        max-width: 100%;
+      }
+      body.mobile-mode .viewport-wrap {
+        width: 390px;
+        border-color: var(--accent);
+      }
+      .viewport-meta {
+        width: 100%;
+        padding: 4px 10px;
+        background: #1e1c2a;
+        color: var(--muted);
+        font-size: 11px;
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .scene-stage {
+        width: 100%;
+        overflow: hidden;
+        display: flex;
+        justify-content: center;
+        background: #1e1c2a;
+      }
+      canvas.scene {
+        display: block;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        cursor: pointer;
+      }
+      .palette-groups {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 10px;
+      }
+      .palette-group {
+        background: #1e1c2a;
+        border: 1px solid var(--border);
+        padding: 8px;
+      }
+      .palette-group h3 {
+        margin: 0 0 6px;
+        font-size: 12px;
+        color: var(--accent);
+      }
+      .swatches {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px 8px;
+      }
+      .swatch {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-size: 11px;
+      }
+      .swatch i {
+        flex: none;
+        width: 16px;
+        height: 16px;
+        border: 1px solid rgba(246, 240, 226, 0.35);
+      }
+      .swatch code {
+        color: var(--muted);
+      }
+      .sheet-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        align-items: flex-end;
+      }
+      .sheet-item {
+        background: #1e1c2a;
+        border: 1px solid var(--border);
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        max-width: 100%;
+        overflow-x: auto;
+      }
+      .sheet-item .sheet-title {
+        font-size: 12px;
+        color: var(--text);
+      }
+      .sheet-item .sheet-desc {
+        font-size: 11px;
+        color: var(--muted);
+      }
+      .sheet-item img {
+        display: block;
+        image-rendering: pixelated;
+        image-rendering: crisp-edges;
+        background: repeating-conic-gradient(#343147 0% 25%, #2a273b 0% 50%) 50% / 12px 12px;
+        border: 1px solid #4a4861;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <span class="adopted-tag">採用</span>
+        nutmeg-online デザイン見本（案 A: a-16-db32）
+      </h1>
+      <p class="font-note">
+        ※ 注記: 本番では <strong>DotGothic16</strong>（SIL OFL・セルフホスト）を使用する想定ですが、外部通信なしで単体動作させるためシステムの等幅フォントで代用しています。プレイヤーのドット絵は別途担当のため、広場には立ち位置（1 マス分の点線枠）のみを置いています。
+      </p>
+      <div class="controls">
+        <div class="control-group">
+          <span class="label">表示幅:</span>
+          <button class="ctrl-btn" id="mode-pc" type="button" aria-pressed="true">パソコン幅</button>
+          <button class="ctrl-btn" id="mode-mobile" type="button" aria-pressed="false">スマホ幅 390px</button>
+        </div>
+        <div class="control-group">
+          <span class="label">整数倍率:</span>
+          <button class="ctrl-btn scale-btn" data-scale="2" type="button" aria-pressed="false">2× (32px)</button>
+          <button class="ctrl-btn scale-btn" data-scale="3" type="button" aria-pressed="true">3× (48px 採用)</button>
+          <button class="ctrl-btn scale-btn" data-scale="4" type="button" aria-pressed="false">4× (64px)</button>
+        </div>
+        <div class="control-group">
+          <span class="label">時計塔:</span>
+          <button class="ctrl-btn stage-btn" data-stage="0" type="button" aria-pressed="false">0</button>
+          <button class="ctrl-btn stage-btn" data-stage="1" type="button" aria-pressed="false">1</button>
+          <button class="ctrl-btn stage-btn" data-stage="2" type="button" aria-pressed="false">2</button>
+          <button class="ctrl-btn stage-btn" data-stage="3" type="button" aria-pressed="false">3</button>
+          <button class="ctrl-btn stage-btn" data-stage="4" type="button" aria-pressed="false">4</button>
+          <button class="ctrl-btn stage-btn" data-stage="5" type="button" aria-pressed="true">5段</button>
+        </div>
+        <div class="control-group">
+          <span class="label">UI 確認:</span>
+          <button class="ctrl-btn" id="toggle-btn-press" type="button" aria-pressed="false">ボタン押下確認</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="section primary">
+        <div class="section-head">
+          <h2>広場の見本場面（a-16-db32）</h2>
+          <span class="badge">16×16 タイル / 32 色マスターパレット / 左上光源 / 共通 9-slice</span>
+        </div>
+        <div class="viewport-wrap">
+          <div class="viewport-meta">
+            <span id="scene-meta">読み込み中...</span>
+            <span>クリックでボタン押下確認</span>
+          </div>
+          <div class="scene-stage">
+            <canvas class="scene" id="scene-canvas"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>追加タイル・速報モニター見本（tiles-extra.png / monitor.png）</h2>
+          <span class="badge">外周生け垣・砂浜・空き地・建物（屋根/正面/扉）・岩・看板 16×16・モニター 80×64</span>
+        </div>
+        <div class="viewport-wrap">
+          <div class="viewport-meta">
+            <span id="extra-meta">読み込み中...</span>
+            <span>外周 1 マス生け垣／内側木立・建物・海岸の接続確認</span>
+          </div>
+          <div class="scene-stage">
+            <canvas class="scene" id="extra-canvas"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>32 色マスターパレット</h2>
+          <span class="badge">純黒・純白なし / 色相シフト / 予約枠 6 色</span>
+        </div>
+        <div class="palette-groups" id="palette-groups"></div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>見本アセット一覧（a-16-db32/）</h2>
+          <span class="badge">原寸 PNG を整数倍で拡大表示（image-rendering: pixelated）</span>
+        </div>
+        <div class="sheet-list" id="sheet-list"></div>
+      </section>
+    </main>
+
+    <script>
+      const OPTION = {
+        id: "a-16-db32",
+        tile: 16,
+        textDark: "#1e1c2a",
+        textLight: "#f6f0e2",
+        accent: "#f2c14e",
+      };
+
+      const PALETTE_GROUPS = [
+        {
+          title: "インク・UI ニュートラル（6 色）",
+          colors: [
+            ["ink-deep", "#1e1c2a"],
+            ["ink-dark", "#2e2c3f"],
+            ["ink-mid", "#4a4861"],
+            ["ink-light", "#7c7b94"],
+            ["cream-mid", "#dfd6c3"],
+            ["cream-light", "#f6f0e2"],
+          ],
+        },
+        {
+          title: "草・木（4 色）",
+          colors: [
+            ["grass-hi", "#a8c95e"],
+            ["grass-base", "#6fa34e"],
+            ["grass-shade", "#427545"],
+            ["foliage-deep", "#284d3a"],
+          ],
+        },
+        {
+          title: "土・石畳・石材（4 色）",
+          colors: [
+            ["sand-hi", "#ead6ad"],
+            ["sand-base", "#cca978"],
+            ["earth-shade", "#946b48"],
+            ["wood-deep", "#5c3e31"],
+          ],
+        },
+        {
+          title: "木材・レンガ・屋根（4 色）",
+          colors: [
+            ["wood-hi", "#d9965b"],
+            ["wood-base", "#ad673e"],
+            ["roof-base", "#c25547"],
+            ["roof-shade", "#7d3038"],
+          ],
+        },
+        {
+          title: "空・水・スレート壁（4 色）",
+          colors: [
+            ["sky-hi", "#8fd3e8"],
+            ["water-base", "#4d94b8"],
+            ["slate-base", "#52607d"],
+            ["slate-shade", "#353d54"],
+          ],
+        },
+        {
+          title: "モニター・ステータス（4 色）",
+          colors: [
+            ["crt-bg", "#152922"],
+            ["crt-text", "#a6edb4"],
+            ["accent-gold", "#f2c14e"],
+            ["alert-red", "#e05a5a"],
+          ],
+        },
+        {
+          title: "予約枠：プレイヤー担当用・未定（6 色）",
+          colors: [
+            ["reserved-1", "#e06666"],
+            ["reserved-2", "#e89c4a"],
+            ["reserved-3", "#5cb88a"],
+            ["reserved-4", "#56a3d1"],
+            ["reserved-5", "#8d7bd4"],
+            ["reserved-6", "#d972a6"],
+          ],
+        },
+      ];
+
+      const SHEETS = [
+        { name: "tiles.png", scale: 3, desc: "草・道・石畳・床・壁・水（16×16 × 各 2 種）" },
+        { name: "tiles-extra.png", scale: 3, desc: "砂浜・空き地・屋根・建物の正面・扉・岩・生け垣・看板（16×16 × 8 種）" },
+        { name: "props.png", scale: 3, desc: "木・花・街灯・看板 16×16 収め（16×32 × 4 種）" },
+        { name: "monitor.png", scale: 3, desc: "速報モニター筐体（80×64 = 5×4 マス、crt-bg 画面・脚・接地影・点滅ランプ 1 点）" },
+        { name: "ui.png", scale: 3, desc: "9-slice 枠・ボタン・吹き出し・しっぽ・スタンプ 4 種" },
+        { name: "palette.png", scale: 2, desc: "32 色マスターパレット色見本" },
+        { name: "clocktower.png", scale: 2, desc: "時計塔 0〜5 段の 6 状態（48×64 × 6）" },
+      ];
+
+      // 8×7 マスの小さな広場マップ（0:grass 1:street 2:plaza 3:floor 4:wall 5:water）
+      const MAP_W = 8;
+      const MAP_H = 7;
+      const GROUND_MAP = [
+        [0, 0, 2, 2, 2, 2, 0, 0],
+        [0, 0, 2, 2, 2, 2, 0, 5],
+        [0, 2, 2, 2, 2, 2, 2, 5],
+        [0, 2, 2, 2, 2, 2, 2, 0],
+        [0, 2, 2, 2, 2, 2, 2, 0],
+        [1, 1, 1, 1, 1, 1, 1, 1],
+        [0, 0, 1, 1, 0, 0, 4, 4],
+      ];
+
+      let state = {
+        mobile: false,
+        scale: 3,
+        stage: 5,
+        pressed: false,
+      };
+
+      let imgs = null;
+
+      function loadImage(src) {
+        return new Promise((resolve, reject) => {
+          const img = new Image();
+          img.onload = () => resolve(img);
+          img.onerror = () => reject(new Error(`failed to load ${src}`));
+          img.src = src;
+        });
+      }
+
+      async function loadAssets() {
+        const names = ["palette", "tiles", "tiles-extra", "props", "clocktower", "monitor", "ui"];
+        const entries = await Promise.all(names.map(async (n) => [n, await loadImage(`./${OPTION.id}/${n}.png`)]));
+        imgs = Object.fromEntries(entries);
+      }
+
+      function drawNineSlice(ctx, img, sx, sy, dx, dy, dw, dh, uiScale) {
+        const c = 6;
+        const midS = 24 - c * 2;
+        const cd = c * uiScale;
+        const midW = Math.max(0, dw - cd * 2);
+        const midH = Math.max(0, dh - cd * 2);
+        ctx.drawImage(img, sx, sy, c, c, dx, dy, cd, cd);
+        ctx.drawImage(img, sx + 24 - c, sy, c, c, dx + dw - cd, dy, cd, cd);
+        ctx.drawImage(img, sx, sy + 24 - c, c, c, dx, dy + dh - cd, cd, cd);
+        ctx.drawImage(img, sx + 24 - c, sy + 24 - c, c, c, dx + dw - cd, dy + dh - cd, cd, cd);
+        ctx.drawImage(img, sx + c, sy, midS, c, dx + cd, dy, midW, cd);
+        ctx.drawImage(img, sx + c, sy + 24 - c, midS, c, dx + cd, dy + dh - cd, midW, cd);
+        ctx.drawImage(img, sx, sy + c, c, midS, dx, dy + cd, cd, midH);
+        ctx.drawImage(img, sx + 24 - c, sy + c, c, midS, dx + dw - cd, dy + cd, cd, midH);
+        ctx.drawImage(img, sx + c, sy + c, midS, midS, dx + cd, dy + cd, midW, midH);
+      }
+
+      // プレイヤーが立つ位置を示す無地の目印（1 マス分の点線枠のみ。プレイヤーの絵は描かない）
+      function drawStandingSlot(ctx, x, y, size) {
+        ctx.save();
+        ctx.fillStyle = "rgba(30, 28, 42, 0.14)";
+        ctx.fillRect(x + 2, y + 2, size - 4, size - 4);
+        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "rgba(30, 28, 42, 0.75)";
+        ctx.strokeRect(x + 3, y + 3, size - 6, size - 6);
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
+      function renderScene() {
+        if (!imgs) return;
+        document.body.classList.toggle("mobile-mode", state.mobile);
+        const canvas = document.getElementById("scene-canvas");
+        const meta = document.getElementById("scene-meta");
+
+        const T = OPTION.tile;
+        const S = state.scale;
+        const tileCss = T * S;
+        const fullW = MAP_W * tileCss;
+        const fullH = MAP_H * tileCss + 48;
+        const viewW = state.mobile ? 386 : fullW;
+        const offsetX = state.mobile ? Math.round((viewW - fullW) / 2) : 0;
+
+        if (canvas.width !== viewW || canvas.height !== fullH) {
+          canvas.width = viewW;
+          canvas.height = fullH;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, viewW, fullH);
+
+        const visibleTiles = (viewW / tileCss).toFixed(1);
+        meta.textContent = `表示: ${S}× 整数倍（1 マス ${tileCss}px / 横 ${visibleTiles} マス表示）`;
+
+        // 1. 地面タイル
+        for (let y = 0; y < MAP_H; y++) {
+          for (let x = 0; x < MAP_W; x++) {
+            const kind = GROUND_MAP[y][x];
+            const variant = (x * 3 + y * 5) % 3 === 0 ? 1 : 0;
+            ctx.drawImage(imgs.tiles, kind * T, variant * T, T, T, offsetX + x * tileCss, y * tileCss, tileCss, tileCss);
+          }
+        }
+
+        // 2. 小物（木・花・街灯・看板）
+        const drawProp = (propIdx, tx, ty) => {
+          ctx.drawImage(imgs.props, propIdx * T, 0, T, T * 2, offsetX + tx * tileCss, (ty - 1) * tileCss, T * S, T * 2 * S);
+        };
+        drawProp(0, 0, 1);
+        drawProp(0, 1, 2);
+        drawProp(0, 6, 1);
+        drawProp(1, 0, 4);
+        drawProp(1, 7, 4);
+        drawProp(2, 1, 4);
+        drawProp(3, 6, 4);
+
+        // 3. 時計塔（x=2..4, y=0..3）
+        const towerW = T * 3;
+        const towerH = T * 4;
+        ctx.drawImage(
+          imgs.clocktower,
+          state.stage * towerW,
+          0,
+          towerW,
+          towerH,
+          offsetX + 2 * tileCss,
+          0,
+          towerW * S,
+          towerH * S,
+        );
+
+        // 4. プレイヤー立ち位置の目印（1 マス分の点線枠のみ）
+        const slot1X = offsetX + 2 * tileCss;
+        const slot1Y = 4 * tileCss;
+        const slot2X = offsetX + 4 * tileCss;
+        const slot2Y = 4 * tileCss;
+        drawStandingSlot(ctx, slot1X, slot1Y, tileCss);
+        drawStandingSlot(ctx, slot2X, slot2Y, tileCss);
+
+        // 5. 名前札（立ち位置マスの上端に配置）
+        const drawNameTag = (cx, topY, name, isYou) => {
+          ctx.font = `bold 11px ${getComputedStyle(document.body).fontFamily}`;
+          const tw = Math.ceil(ctx.measureText(name).width) + 10;
+          const th = 16;
+          const bx = Math.round(cx - tw / 2);
+          const by = Math.round(topY - th - 4);
+          ctx.fillStyle = "rgba(24, 20, 36, 0.85)";
+          ctx.fillRect(bx, by, tw, th);
+          ctx.strokeStyle = isYou ? OPTION.accent : "#4a4861";
+          ctx.lineWidth = 1;
+          ctx.strokeRect(bx + 0.5, by + 0.5, tw - 1, th - 1);
+          ctx.fillStyle = isYou ? OPTION.accent : OPTION.textLight;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(name, cx, by + th / 2 + 0.5);
+          return by;
+        };
+        const slot1Cx = slot1X + tileCss / 2;
+        const slot2Cx = slot2X + tileCss / 2;
+        const tag1Top = drawNameTag(slot1Cx, slot1Y, "octocat", true);
+        const tag2Top = drawNameTag(slot2Cx, slot2Y, "monalisa", false);
+
+        // 6. 吹き出し（9-slice + しっぽ）
+        const uiS = 2;
+        const bubbleText = state.stage === 5 ? "時計塔が建った！" : `あと ${5 - state.stage} 段だ！`;
+        ctx.font = `12px ${getComputedStyle(document.body).fontFamily}`;
+        const bw = Math.max(96, Math.ceil(ctx.measureText(bubbleText).width) + 22);
+        const bh = 28;
+        const bx = Math.max(4, Math.min(viewW - bw - 4, Math.round(slot1Cx - bw / 2)));
+        const by = Math.max(4, tag1Top - bh - 12);
+        drawNineSlice(ctx, imgs.ui, 72, 0, bx, by, bw, bh, uiS);
+        const tailX = Math.round(slot1Cx - 8 * uiS);
+        ctx.drawImage(imgs.ui, 96, 0, 16, 16, tailX, by + bh - uiS, 16 * uiS, 16 * uiS);
+        ctx.fillStyle = OPTION.textDark;
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(bubbleText, bx + bw / 2, by + bh / 2);
+
+        // 7. スタンプ
+        const stampIdx = state.stage === 5 ? 3 : 1;
+        const stampDraw = 32;
+        ctx.drawImage(
+          imgs.ui,
+          stampIdx * T,
+          24,
+          T,
+          T,
+          Math.round(slot2Cx - stampDraw / 2),
+          tag2Top - stampDraw - 4,
+          stampDraw,
+          stampDraw,
+        );
+
+        // 8. 下部 HUD バー（9-slice 暗パネル＋スタンプ 4 種＋ドットボタン）
+        const hudY = MAP_H * tileCss;
+        drawNineSlice(ctx, imgs.ui, 0, 0, 0, hudY, viewW, 48, uiS);
+
+        const btnSrcX = state.pressed ? 48 : 24;
+        const btnTextOffY = state.pressed ? 2 : -1;
+        for (let i = 0; i < 4; i++) {
+          const sx = 8 + i * 32;
+          if (sx + 28 > viewW - 150) break;
+          ctx.drawImage(imgs.ui, i * T, 24, T, T, sx, hudY + 10, 28, 28);
+        }
+
+        const drawUiButton = (x, y, w, h, label) => {
+          drawNineSlice(ctx, imgs.ui, btnSrcX, 0, x, y, w, h, uiS);
+          ctx.fillStyle = OPTION.textDark;
+          ctx.font = `bold 12px ${getComputedStyle(document.body).fontFamily}`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(label, x + w / 2, y + h / 2 + btnTextOffY);
+        };
+        drawUiButton(viewW - 144, hudY + 8, 68, 32, "メニュー");
+        drawUiButton(viewW - 72, hudY + 8, 64, 32, "送る");
+
+        renderExtraScene();
+      }
+
+      // 追加タイル 8 種と速報モニターの接続見本（12×11 マス）
+      function renderExtraScene() {
+        if (!imgs) return;
+        const canvas = document.getElementById("extra-canvas");
+        const meta = document.getElementById("extra-meta");
+        const T = OPTION.tile;
+        const S = state.scale;
+        const tileCss = T * S;
+        const MW = 12;
+        const MH = 11;
+        const fullW = MW * tileCss;
+        const fullH = MH * tileCss;
+        const viewW = state.mobile ? 386 : fullW;
+        const offsetX = state.mobile ? Math.round((viewW - fullW) / 2) : 0;
+
+        if (canvas.width !== viewW || canvas.height !== fullH) {
+          canvas.width = viewW;
+          canvas.height = fullH;
+        }
+        const ctx = canvas.getContext("2d");
+        ctx.imageSmoothingEnabled = false;
+        ctx.clearRect(0, 0, viewW, fullH);
+
+        const visibleTiles = (viewW / tileCss).toFixed(1);
+        meta.textContent = `表示: ${S}× 整数倍（1 マス ${tileCss}px / 横 ${visibleTiles} マス表示）`;
+
+        const drawBase = (col, row, tx, ty) =>
+          ctx.drawImage(imgs.tiles, col * T, row * T, T, T, offsetX + tx * tileCss, ty * tileCss, tileCss, tileCss);
+        const drawExtra = (col, tx, ty) =>
+          ctx.drawImage(imgs["tiles-extra"], col * T, 0, T, T, offsetX + tx * tileCss, ty * tileCss, tileCss, tileCss);
+
+        // 草ベース
+        for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) drawBase(0, (x + y) % 3 === 0 ? 1 : 0, x, y);
+
+        // 外周: 上・左・右を 1 マスの生け垣で囲む
+        for (let x = 0; x < MW; x++) drawExtra(6, x, 0);
+        for (let y = 0; y < 8; y++) drawExtra(6, 0, y);
+        for (let y = 0; y < MH; y++) drawExtra(6, MW - 1, y);
+
+        // 広場（x=2..9, y=1..5）に時計塔（3×4）と速報モニター（5×4）を並べる
+        for (let y = 1; y <= 5; y++) for (let x = 2; x <= 9; x++) drawBase(2, (x + y) % 2, x, y);
+        ctx.drawImage(imgs.clocktower, state.stage * 48, 0, 48, 64, offsetX + 2 * tileCss, 1 * tileCss, 48 * S, 64 * S);
+        ctx.drawImage(imgs.monitor, 0, 0, 80, 64, offsetX + 5 * tileCss, 1 * tileCss, 80 * S, 64 * S);
+
+        // モニター画面内に見本テキストを描画
+        const mx = offsetX + 5 * tileCss + 8 * S;
+        const my = 1 * tileCss + 8 * S;
+        ctx.fillStyle = "#a6edb4";
+        ctx.font = `bold ${Math.max(10, 4 * S)}px ${getComputedStyle(document.body).fontFamily}`;
+        ctx.textAlign = "left";
+        ctx.textBaseline = "top";
+        ctx.fillText("広場の速報", mx, my);
+        ctx.font = `${Math.max(9, Math.round(3.5 * S))}px ${getComputedStyle(document.body).fontFamily}`;
+        ctx.fillStyle = "#f6f0e2";
+        ctx.fillText("12:30 PRマージで1段建った", mx, my + Math.round(6 * S));
+        ctx.fillText("12:15 資源が届いた", mx, my + Math.round(12 * S));
+
+        // 通り（y=5 下の y=6）
+        for (let x = 1; x <= MW - 2; x++) drawBase(1, x % 2, x, 6);
+
+        // 建物（屋根 4×2 + 正面・扉 4×1）
+        for (let y = 7; y <= 8; y++) for (let x = 4; x <= 7; x++) drawExtra(2, x, y);
+        for (let x = 4; x <= 7; x++) drawExtra(x === 5 ? 4 : 3, x, 9);
+
+        // 空き地（3×3）
+        for (let y = 7; y <= 9; y++) for (let x = 8; x <= 10; x++) drawExtra(1, x, y);
+
+        // 海・砂浜・岩
+        for (let y = 8; y < MH; y++) for (let x = 0; x < 3; x++) drawBase(5, (x + y) % 2, x, y);
+        for (let x = 0; x < 4; x++) drawExtra(0, x, 7);
+        for (let y = 8; y < MH; y++) drawExtra(0, 3, y);
+        for (let x = 4; x < MW - 1; x++) drawExtra(0, x, 10);
+        drawExtra(5, 9, 10);
+        drawExtra(5, 10, 10);
+
+        // 内側の木（16×32）と看板（16×16）
+        ctx.drawImage(imgs.props, 0, 0, T, T * 2, offsetX + 1 * tileCss, 2 * tileCss, T * S, T * 2 * S);
+        drawExtra(7, 3, 6);
+      }
+
+      function buildPaletteSection() {
+        const container = document.getElementById("palette-groups");
+        container.innerHTML = PALETTE_GROUPS.map(
+          (g) => `
+          <div class="palette-group">
+            <h3>${g.title}</h3>
+            <div class="swatches">
+              ${g.colors
+                .map(
+                  ([name, hex]) => `
+                <div class="swatch">
+                  <i style="background:${hex}"></i>
+                  <span>${name} <code>${hex}</code></span>
+                </div>`,
+                )
+                .join("")}
+            </div>
+          </div>`,
+        ).join("");
+      }
+
+      function buildSheetSection() {
+        const list = document.getElementById("sheet-list");
+        list.innerHTML = SHEETS.map(
+          (s) => `
+          <div class="sheet-item">
+            <span class="sheet-title">${s.name}（${s.scale}× 拡大）</span>
+            <span class="sheet-desc">${s.desc}</span>
+            <img src="./${OPTION.id}/${s.name}" alt="${s.name}" data-scale="${s.scale}" />
+          </div>`,
+        ).join("");
+        for (const img of list.querySelectorAll("img")) {
+          const mul = Number(img.dataset.scale || 1);
+          img.addEventListener("load", () => {
+            img.style.width = `${img.naturalWidth * mul}px`;
+            img.style.height = `${img.naturalHeight * mul}px`;
+          });
+        }
+      }
+
+      const canvas = document.getElementById("scene-canvas");
+      canvas.addEventListener("pointerdown", () => {
+        state.pressed = true;
+        renderScene();
+      });
+      window.addEventListener("pointerup", () => {
+        if (!state.pressed) return;
+        state.pressed = false;
+        renderScene();
+      });
+
+      document.getElementById("mode-pc").addEventListener("click", () => {
+        state.mobile = false;
+        document.getElementById("mode-pc").setAttribute("aria-pressed", "true");
+        document.getElementById("mode-mobile").setAttribute("aria-pressed", "false");
+        renderScene();
+      });
+      document.getElementById("mode-mobile").addEventListener("click", () => {
+        state.mobile = true;
+        document.getElementById("mode-pc").setAttribute("aria-pressed", "false");
+        document.getElementById("mode-mobile").setAttribute("aria-pressed", "true");
+        renderScene();
+      });
+      for (const btn of document.querySelectorAll(".scale-btn")) {
+        btn.addEventListener("click", () => {
+          state.scale = Number(btn.dataset.scale);
+          for (const b of document.querySelectorAll(".scale-btn")) b.setAttribute("aria-pressed", String(b === btn));
+          renderScene();
+        });
+      }
+      for (const btn of document.querySelectorAll(".stage-btn")) {
+        btn.addEventListener("click", () => {
+          state.stage = Number(btn.dataset.stage);
+          for (const b of document.querySelectorAll(".stage-btn")) b.setAttribute("aria-pressed", String(b === btn));
+          renderScene();
+        });
+      }
+      const pressBtn = document.getElementById("toggle-btn-press");
+      pressBtn.addEventListener("click", () => {
+        state.pressed = !state.pressed;
+        pressBtn.setAttribute("aria-pressed", String(state.pressed));
+        renderScene();
+      });
+
+      buildPaletteSection();
+      buildSheetSection();
+      loadAssets().then(() => renderScene());
+    </script>
+  </body>
+</html>
