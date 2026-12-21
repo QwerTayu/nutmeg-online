@@ -1,9 +1,14 @@
+import { bindDevices, microphone } from "./devices";
+import { element } from "./element";
 import { MAX_LISTEN, volume, type Speaker, type MemberId } from "@nutmeg/shared";
 import type { TownConnection } from "./connection";
 import { keysBlocked } from "./keys";
 
 type Reply = { seq: number; error?: boolean; id: string; description: RTCSessionDescriptionInit };
-type Call = { pc: RTCPeerConnection; id?: string; gain?: GainNode };
+type Call = { pc: RTCPeerConnection; id?: string; gain?: GainNode; meter?: AnalyserNode };
+export function micOn(listening: boolean, requested: boolean) {
+  return listening && requested;
+}
 export function space(on: boolean, hold: boolean, down: boolean, blocked: boolean) {
   return blocked ? on : hold ? down : down ? !on : on;
 }
@@ -31,30 +36,34 @@ export class Voice {
   private retry = new Map<string, number>();
   private seq = 0;
   private pending = new Map<number, (reply: Reply) => void>();
-  private button = document.createElement("button");
-  private mode = document.createElement("label");
+  private button: HTMLButtonElement;
+  private speakingUntil = 0;
+  private samples = new Float32Array(2048);
   private events = new AbortController();
   private interval: number;
   constructor(
     private town: TownConnection,
     private socket: WebSocket,
   ) {
-    const button = this.button,
-      hold = document.createElement("input");
-    hold.type = "checkbox";
-    hold.checked = localStorage.voiceMode === "hold";
-    hold.onchange = () => {
-      localStorage.voiceMode = hold.checked ? "hold" : "toggle";
-      this.stop("mic");
-    };
-    this.mode.append(hold, "押している間だけ話す");
-    document.querySelector("#menu")!.append(this.mode);
-    button.type = "button";
-    button.id = "mic";
-    button.style.touchAction = "none";
-    button.textContent = "マイク切";
-    document.querySelector("#talk")!.prepend(button);
+    const { hold, speaker } = town.speech;
+    const template = element("mic-template", HTMLTemplateElement);
+    document.querySelector("#talk")!.prepend(template.content.cloneNode(true));
+    const button = this.button = element("mic", HTMLButtonElement);
+    element("mic-panel", HTMLDivElement).append(hold.parentElement!);
     const options = { signal: this.events.signal };
+    hold.addEventListener("change", () => this.stop("mic"), options);
+    bindDevices("mic", () => {
+      if (this.calls.has("mic")) {
+        this.stop("mic");
+        this.toggle(true);
+      }
+    }, options.signal);
+    button.disabled = !town.speech.listening;
+    speaker.addEventListener("click", () => {
+      button.disabled = !town.speech.listening;
+      this.toggle(this.calls.has("mic"));
+      this.update();
+    }, options);
     const release = () => {
       if (hold.checked) this.stop("mic");
     };
@@ -96,8 +105,7 @@ export class Voice {
     clearInterval(this.interval);
     this.events.abort();
     for (const key of this.calls.keys()) this.stop(key);
-    this.button.remove();
-    this.mode.remove();
+    this.button.parentElement!.remove();
   }
   private request(action: string, data: object) {
     const seq = ++this.seq;
@@ -119,14 +127,19 @@ export class Voice {
     const call = this.calls.get(key);
     if (!call) return;
     this.calls.delete(key);
-    if (key === "mic") this.button.textContent = "マイク切";
+    if (key === "mic") {
+      this.button.setAttribute("aria-pressed", "false");
+      this.speakingUntil = 0;
+      this.button.title = "";
+      this.button.classList.remove("speaking");
+    }
     call.pc.getSenders().forEach((s) => s.track?.stop());
     call.pc.close();
     call.gain?.disconnect();
     if (call.id) void this.request("close", { id: call.id }).catch(() => {});
   }
   private toggle(on: boolean) {
-    if (!on) this.stop("mic");
+    if (!micOn(this.town.speech.listening, on)) this.stop("mic");
     else if (!this.calls.has("mic")) void this.start("mic");
   }
   private async start(key: string) {
@@ -140,8 +153,9 @@ export class Voice {
     try {
       const mic = key === "mic";
       if (mic) {
-        this.button.textContent = "接続中";
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        this.button.title = "接続中";
+        this.button.setAttribute("aria-pressed", "true");
+        const stream = await microphone();
         const track = stream.getAudioTracks()[0]!;
         if (!current()) {
           track.stop();
@@ -151,6 +165,8 @@ export class Voice {
           if (current()) this.stop(key);
         };
         pc.addTransceiver(track, { direction: "sendonly" });
+        call.meter = this.audio.createAnalyser();
+        this.audio.createMediaStreamSource(stream).connect(call.meter);
       } else {
         const gain = this.audio.createGain();
         call.gain = gain;
@@ -179,16 +195,28 @@ export class Voice {
       call.id = r.id;
       await pc.setRemoteDescription(r.description);
       if (!mic) await this.request("answer", { id: r.id, sdp: await local(pc) });
-      else if (current()) this.button.textContent = "マイク入";
+      else if (current()) this.button.title = "マイク入";
     } catch (e) {
       if (!current()) return;
       this.stop(key);
       if (key !== "mic") this.retry.set(key, Date.now() + 3000);
       if (key === "mic")
-        this.button.textContent = e instanceof DOMException && e.name === "NotAllowedError" ? "マイク許可なし" : "接続失敗";
+        this.button.title = e instanceof DOMException && e.name === "NotAllowedError" ? "マイク許可なし" : "接続失敗";
     }
   }
   private update() {
+    if (!this.town.speech.listening) {
+      for (const key of this.calls.keys()) this.stop(key);
+      return;
+    }
+    const meter = this.calls.get("mic")?.meter;
+    if (meter) {
+      meter.getFloatTimeDomainData(this.samples);
+      const power = this.samples.reduce((sum, x) => sum + x * x, 0) / this.samples.length;
+      // 音節の合間に枠がちらつかないよう、最後の入力から少し残す。
+      if (power > 0.0004) this.speakingUntil = performance.now() + 300;
+      this.button.classList.toggle("speaking", performance.now() < this.speakingUntil);
+    }
     const me = this.town.you && this.town.members.get(this.town.you);
     const levels = new Map<string, number>();
     const now = this.town.serverNow();

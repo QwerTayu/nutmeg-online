@@ -1,3 +1,4 @@
+import { bindDevices } from "./devices";
 import { volume, type Placed, type Town } from "@nutmeg/shared";
 import type { TownConnection, Said } from "./connection";
 import { element } from "./element";
@@ -11,7 +12,6 @@ export function enqueue<T>(waiting: T[], item: T) {
   if (waiting.length > 3) waiting.shift();
 }
 
-// 声と読み上げの欄は、最初の画面とメニューで同じものを使う。町に入る前から選べるよう、先に端末の値を入れる。
 export function bindSpeechSettings() {
   const voice = element("speech-voice", HTMLSelectElement);
   voice.value = localStorage.speechVoice === "yamato" ? "yamato" : "mio";
@@ -23,6 +23,9 @@ export function bindSpeechSettings() {
     sample.src = `/speech/samples/${voice.value}.wav`;
     void sample.play().catch(() => {});
   });
+  const hold = element("hold", HTMLInputElement);
+  hold.checked = localStorage.voiceMode === "hold";
+  hold.onchange = () => { localStorage.voiceMode = hold.checked ? "hold" : "toggle" };
   const enabled = element("read-aloud", HTMLInputElement);
   enabled.checked = localStorage.readAloud !== "off";
   enabled.addEventListener("change", () => { localStorage.readAloud = enabled.checked ? "on" : "off" });
@@ -37,7 +40,22 @@ export class Speech {
   private busy = false;
   private failed = false;
 
+  readonly hold = element("hold", HTMLInputElement);
+  readonly speaker = element("speaker", HTMLButtonElement);
+  listening = localStorage.speaker !== "off";
+
   constructor() {
+    this.hold.parentElement!.remove();
+    element("speaker-panel", HTMLDivElement).append(this.enabled.parentElement!);
+    this.speaker.setAttribute("aria-pressed", String(this.listening));
+    this.speaker.onclick = () => {
+      this.listening = !this.listening;
+      localStorage.speaker = this.listening ? "on" : "off";
+      this.speaker.setAttribute("aria-pressed", String(this.listening));
+      if (!this.listening) this.clear();
+    };
+    bindDevices("speaker", id => void this.output(id));
+    if (localStorage.speakerDevice) void this.output(localStorage.speakerDevice);
     this.audio.onstatechange = () => this.next();
     const resume = () => void this.audio.resume();
     window.addEventListener("pointerdown", resume);
@@ -45,6 +63,19 @@ export class Speech {
     this.enabled.addEventListener("change", () => {
       if (!this.enabled.checked) this.clear();
     });
+  }
+
+  private async output(id: string) {
+    const audio = this.audio as AudioContext & { setSinkId?: (id: string) => Promise<void> };
+    if (!audio.setSinkId) return;
+    try {
+      await audio.setSinkId(id);
+    } catch {
+      if (id && localStorage.speakerDevice === id) {
+        localStorage.speakerDevice = "";
+        await audio.setSinkId("").catch(() => {});
+      }
+    }
   }
 
   clear() {
@@ -57,7 +88,7 @@ export class Speech {
   }
 
   receive(town: TownConnection, message: Said) {
-    if (this.failed) return;
+    if (!this.listening || this.failed) return;
     const level = speechLevel(this.enabled.checked, town.layout, town.you ? town.members.get(town.you) : undefined,
       town.members.get(message.memberId), town.serverNow());
     if (!level) return;
