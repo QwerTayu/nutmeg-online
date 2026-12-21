@@ -1,6 +1,6 @@
 import { element } from "./element";
 
-// 出ている長さと、出るとき・消えるときに濃さを変える長さ（index.html の #toast の transition と同じ）。
+// 出ている長さと、出るとき・消えるときに濃さを変える長さ（panels.css の #toast の transition と同じ）。
 const SHOWN_MS = 4000;
 const FADE_MS = 200;
 

@@ -22,8 +22,8 @@ async function screen(port: number): Promise<void> {
     await page.click("#online");
     check(await page.waitFor('!!document.querySelector("#visit-rows .who i")'), mode + "に履歴が出る");
     check(await page.waitFor(`window.avatarsOnScreen()[0].hasIcon === ${!blocked} &&
-      ["online-names", "online-rows", "visit-rows"].every(id =>
-        !!document.querySelector("#" + id + " .who i canvas") === ${!blocked})`),
+      ["faces", "online-rows", "visit-rows"].every(id =>
+        !!document.querySelector("#" + id + " i canvas") === ${!blocked})`),
       mode + "に町と一覧と履歴に" + (blocked ? "色の丸が残る" : "アイコンが出る"));
     if (shots) await page.screenshot(shots + (blocked ? "/blocked.png" : "/icon.png"));
   }

@@ -34,8 +34,10 @@ const enter = (): void => {
   talk.show();
   const town = new TownConnection({
     onStatus: (next) => {
-      status.textContent = STATUS_TEXT[next];
+      status.textContent = next === "open" ? "" : STATUS_TEXT[next];
+      status.setAttribute("aria-label", STATUS_TEXT[next]);
       status.dataset.status = next;
+      if (next === "open") online.fit();
       talk.setOpen(next === "open");
       // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
       if (next === "loggedOut") location.reload();
@@ -55,7 +57,10 @@ const enter = (): void => {
   });
   // 町にいる人の一覧は、町を描くたびに作り直す。歩いている人の区画は、メッセージが来なくても時刻とともに変わる。
   online.show([]);
-  game.events.on(Phaser.Core.Events.POST_STEP, () => online.show(onlineRows(town.members.values(), town.you, town.serverNow(), town.layout)));
+  game.events.on(Phaser.Core.Events.POST_STEP, () => {
+    const rows = onlineRows(town.members.values(), town.you, town.serverNow(), town.layout);
+    online.show(rows, town.voice?.speakers);
+  });
   const fit = (): void => fitCanvas(game, parent);
   fit();
   window.addEventListener("resize", fit);
@@ -87,11 +92,18 @@ bindSpeechSettings();
 const me = await fetch("/auth/me").catch(() => null);
 if (me?.ok) {
   try {
+    const profile = await me.json();
+    element("my-name", HTMLElement).textContent = profile.name;
+    element("my-login", HTMLElement).textContent = "@" + profile.login;
     await welcome();
     enter();
   } catch {
-    status.textContent = "設定を読み込めません。読み直してください";
+    element("startup-error", HTMLElement).textContent = "設定を読み込めません。読み直してください";
   }
 }
-else if (me?.status === 401) login.hidden = false;
-else status.textContent = "サーバーにつながりません。読み直してください";
+else if (me?.status === 401) {
+  const info = await me.json().catch(() => null);
+  if (typeof info?.org === "string") element("membership", HTMLElement).textContent = info.org + " のメンバーだけが入れます";
+  login.hidden = false;
+}
+else element("startup-error", HTMLElement).textContent = "サーバーにつながりません。読み直してください";

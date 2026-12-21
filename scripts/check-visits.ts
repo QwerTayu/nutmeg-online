@@ -210,6 +210,7 @@ async function rows(page: Page): Promise<Row[]> {
 // 一覧を開き、画面が頼んだ今日来た人が届いて、一覧に出るまで待つ。届いたものを返す。
 async function openPanel(page: Page): Promise<readonly Visitor[]> {
   await page.click("#online");
+  await page.click("#today-tab");
   const history = await page.next("history");
   check(history !== undefined, "町にいる人の一覧を開くと、画面が今日来た人を頼み、サーバーが返す");
   const ids = JSON.stringify(history.visitors.map((v) => v.memberId));

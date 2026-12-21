@@ -25,6 +25,17 @@ export class OnlineBar {
   // requestHistory は、一覧を開いたときに、今日来た人をサーバーに頼む。返事は showHistory に渡す。
   constructor(requestHistory: () => void) {
     this.requestHistory = requestHistory;
+    const now = element("now-tab", HTMLButtonElement);
+    const today = element("today-tab", HTMLButtonElement);
+    const switchList = (history: boolean) => {
+      this.list.hidden = history;
+      element("history", HTMLElement).hidden = !history;
+      now.setAttribute("aria-pressed", String(!history));
+      today.setAttribute("aria-pressed", String(history));
+      element("online-body", HTMLElement).scrollTop = 0;
+    };
+    now.onclick = () => switchList(false);
+    today.onclick = () => switchList(true);
     this.button.addEventListener("click", () => this.toggle(this.panel.hidden !== false));
     element("online-close", HTMLButtonElement).addEventListener("click", () => this.toggle(false));
     document.getElementById("menu-button")?.addEventListener("click", () => this.toggle(false));
@@ -33,14 +44,21 @@ export class OnlineBar {
     window.addEventListener("resize", () => this.fit());
   }
 
-  show(rows: readonly OnlineRow[]): void {
+  show(rows: readonly OnlineRow[], speakers?: readonly { memberId: string }[]): void {
     this.button.hidden = false;
-    const key = JSON.stringify(rows);
+    const key = JSON.stringify([rows, speakers?.map(s => s.memberId)]);
     if (key === this.shownKey) return;
     this.shownKey = key;
     this.rows = rows;
     this.count.textContent = `町に ${rows.filter(row => !row.bot).length} 人`;
-    this.names.replaceChildren(...rows.map((row) => who(row)));
+    const me = rows.find(row => row.you);
+    if (me) element("my-face", HTMLElement).replaceChildren(face(me));
+    element("faces", HTMLElement).replaceChildren(...rows.slice(0, 3).map(face));
+    this.names.replaceChildren(...rows.map(row => {
+      const chip = document.createElement("span");
+      chip.textContent = row.bot ? row.name + "（ボット）" : row.name;
+      return chip;
+    }));
     this.list.replaceChildren(
       ...rows.map((row) => {
         const item = document.createElement("li");
@@ -49,6 +67,15 @@ export class OnlineBar {
         area.className = "area";
         area.textContent = row.area;
         item.append(who(row), area);
+        if (speakers && !row.bot) {
+          const on = speakers.some(s => s.memberId === row.memberId);
+          const mic = element("mic-state", HTMLTemplateElement).content.cloneNode(true) as DocumentFragment;
+          mic.querySelector("use")?.setAttribute("href", on ? "#icon-mic" : "#icon-mic-off");
+          const icon = mic.querySelector("svg")!;
+          icon.setAttribute("aria-label", on ? "マイクオン" : "マイクオフ");
+          icon.classList.toggle("on", on);
+          item.append(mic);
+        }
         return item;
       }),
     );
@@ -82,7 +109,7 @@ export class OnlineBar {
   }
 
   // 1 行に入らない名前を隠し、隠した人数を「ほか 2 人」と出す。
-  private fit(): void {
+  fit(): void {
     const chips = [...this.names.children].filter((chip) => chip instanceof HTMLElement);
     for (const chip of chips) chip.hidden = false;
     this.more.hidden = false;
@@ -112,19 +139,29 @@ export class OnlineBar {
   }
 }
 
-// アイコンと名前。自分には「（自分）」を付ける。
-function who({ memberId, name, hue, you, bot }: Pick<OnlineRow, "memberId" | "bot" | "name" | "hue" | "you">): HTMLSpanElement {
-  const span = document.createElement("span");
-  span.className = "who";
+type Person = Pick<OnlineRow, "memberId" | "bot" | "name" | "hue" | "you">;
+
+function face({ memberId, hue }: Person): HTMLElement {
   const dot = document.createElement("i");
   dot.style.background = `hsl(${hue} 65% 60%)`;
-  if (you) dot.classList.add("you");
   void avatarIcon(memberId).then(icon => {
     if (!icon) return;
     const copy = icon.cloneNode() as HTMLCanvasElement;
     copy.getContext("2d")?.drawImage(icon, 0, 0);
     dot.append(copy);
   });
-  span.append(dot, you ? `${name}（自分）` : bot ? `${name}（ボット）` : name);
+  return dot;
+}
+
+function who(person: Person): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = "who";
+  span.append(face(person), person.name);
+  if (person.you) span.append("（自分）");
+  if (person.bot) {
+    const tag = document.createElement("small");
+    tag.textContent = "ボット";
+    span.append(tag);
+  }
   return span;
 }

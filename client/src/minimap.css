@@ -10,10 +10,10 @@
   pointer-events: auto;
   width: 100%;
   height: 120px;
-  border: 2px solid #f2f2f2;
-  border-radius: 8px;
+  border: 2px solid var(--btn);
+  border-radius: var(--round);
   background: #468ccb;
-  box-shadow: 0 2px 8px #0006;
+  box-shadow: var(--lift);
   cursor: pointer;
 }
 #minimap[hidden], #minimap[hidden] + #chart, #map-corner span { display: none; }
@@ -21,7 +21,7 @@ body:has(#palette:not([hidden])) #map-corner { bottom: calc(318px + env(safe-are
 #chart {
   position: relative;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: var(--control);
   width: min(100%, 52dvh, 100dvh - 330px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   aspect-ratio: 1;
   align-self: center;
@@ -92,7 +92,7 @@ body:has(#palette:not([hidden])) #map-corner { bottom: calc(318px + env(safe-are
 #chart .picked::before { box-shadow: 0 0 0 2px #fff8; }
 #chart .you, #chart .picked { z-index: 1; }
 #chart .you::before, #map-list .you::before { box-shadow: 0 0 0 1.5px white; }
-#map-close { height: 48px; font-size: 15px; border: 1px solid #999; border-radius: 8px; cursor: pointer; }
+#map-close { height: 48px; font-size: 15px; border: none; background: var(--btn); color: var(--text); border-radius: var(--round); cursor: pointer; }
 @media (max-height: 560px) {
   #full-map[open] { padding-bottom: 12px; padding-right: calc(146px + env(safe-area-inset-right)); }
   #chart { width: min(100%, 40dvh); }

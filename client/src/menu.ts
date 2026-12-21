@@ -52,7 +52,7 @@ export async function welcome(): Promise<void> {
         return;
       }
       dialog.close();
-      element("menu", HTMLDivElement).prepend(settings);
+      element("logout", HTMLButtonElement).before(settings);
       resolve();
     };
   });
