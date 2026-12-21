@@ -61,8 +61,7 @@ function tavernInside(s:Brush){
 }
 // 酒場の外: 6×6 マス（下の地面）に、屋根と煙突が上に 2 マスはみ出す
 function tavernOutside(s:Brush){
-  const W=96, H=128, B=32;
-  s.rect(0,B,W,96,0x6ea05c); for(let i=0;i<14;i++) s.rect((i*29)%92,B+4+(i*17)%88,2,1,0x5e8f4a);
+  const W=96, H=128;
   s.rect(0,H-14,W,14,0xc9b48a); s.rect(0,H-14,W,1,0xb09a70);
   // 煙突と煙
   s.rect(70,6,10,22,0x77706a); s.rect(69,4,12,4,0x5e574f); for(const [x,y,r] of [[76,3,2],[79,2,2],[82,1,1]] as const) disc(s,x,y,r,0xdcdcdc,0.6);
