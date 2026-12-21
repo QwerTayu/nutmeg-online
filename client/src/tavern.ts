@@ -65,7 +65,7 @@ function tavernOutside(s:Brush){
   s.rect(0,B,W,96,0x6ea05c); for(let i=0;i<14;i++) s.rect((i*29)%92,B+4+(i*17)%88,2,1,0x5e8f4a);
   s.rect(0,H-14,W,14,0xc9b48a); s.rect(0,H-14,W,1,0xb09a70);
   // 煙突と煙
-  s.rect(70,6,10,22,0x77706a); s.rect(69,4,12,4,0x5e574f); for(const [x,y,r] of [[76,2,4],[80,-3,3],[84,-8,2]] as const) if(y-r>=0) disc(s,x,y,r,0xdcdcdc,0.6);
+  s.rect(70,6,10,22,0x77706a); s.rect(69,4,12,4,0x5e574f); for(const [x,y,r] of [[76,3,2],[79,2,2],[82,1,1]] as const) disc(s,x,y,r,0xdcdcdc,0.6);
   // 屋根（急な切妻、屋根窓）
   for(let i=0;i<14;i++){ const inset=Math.max(0,12-i); s.rect(2+inset,14+i*3,W-4-2*inset,3, i%2?0x8e3b2a:0xa4483a); for(let j=2+inset+(i%2)*4;j<W-4-inset;j+=8) s.rect(j,14+i*3,1,3,0x6a2a1e); }
   s.rect(0,54,W,3,0x5a2018);
