@@ -9,6 +9,9 @@ type Call = { pc: RTCPeerConnection; id?: string; gain?: GainNode; meter?: Analy
 export function micOn(listening: boolean, requested: boolean) {
   return listening && requested;
 }
+export function keepMic(requested: boolean, listening: boolean, hold: boolean) {
+  return requested && listening && !hold;
+}
 export function space(on: boolean, hold: boolean, down: boolean, blocked: boolean) {
   return blocked ? on : hold ? down : down ? !on : on;
 }
@@ -41,6 +44,7 @@ export class Voice {
   private samples = new Float32Array(2048);
   private events = new AbortController();
   private interval: number;
+  private lastRecovery = -Infinity;
   constructor(
     private town: TownConnection,
     private socket: WebSocket,
@@ -51,7 +55,7 @@ export class Voice {
     const button = this.button = element("mic", HTMLButtonElement);
     element("mic-panel", HTMLDivElement).append(hold.parentElement!);
     const options = { signal: this.events.signal };
-    hold.addEventListener("change", () => this.stop("mic"), options);
+    hold.addEventListener("change", () => this.toggle(false), options);
     bindDevices("mic", () => {
       if (this.calls.has("mic")) {
         this.stop("mic");
@@ -61,7 +65,7 @@ export class Voice {
     button.disabled = !town.speech.listening;
     speaker.addEventListener("click", () => {
       button.disabled = !town.speech.listening;
-      this.toggle(this.calls.has("mic"));
+      if (button.disabled) this.toggle(false);
       this.update();
     }, options);
     const release = () => {
@@ -87,8 +91,26 @@ export class Voice {
     };
     window.addEventListener("keydown", key, options);
     window.addEventListener("keyup", key, options);
+    const resume = () => {
+      if (document.hidden) {
+        this.lastRecovery = -Infinity;
+        return;
+      }
+      if (town.speech.listening && this.audio.state !== "running") void this.audio.resume().catch(() => {});
+      for (const [key, { pc }] of this.calls) {
+        if (key !== "mic" && pc.getReceivers().some(({ track }) => track.muted || track.readyState === "ended"))
+          this.stop(key);
+      }
+      this.recoverMic();
+      this.update();
+    };
+    document.addEventListener("visibilitychange", resume, options);
+    window.addEventListener("pageshow", resume, options);
+    this.recoverMic();
     this.interval = window.setInterval(() => {
       if (keysBlocked()) release();
+      // track.stop() は ended イベントを送らない。
+      this.recoverMic();
       this.update();
     }, 100);
   }
@@ -139,8 +161,29 @@ export class Voice {
     if (call.id) void this.request("close", { id: call.id }).catch(() => {});
   }
   private toggle(on: boolean) {
+    const speech = this.town.speech;
+    speech.micWanted = keepMic(on, speech.listening, speech.hold.checked);
+    this.lastRecovery = -Infinity;
     if (!micOn(this.town.speech.listening, on)) this.stop("mic");
     else if (!this.calls.has("mic")) void this.start("mic");
+  }
+  private recoverMic() {
+    const speech = this.town.speech;
+    if (document.hidden || !keepMic(speech.micWanted, speech.listening, speech.hold.checked)) return;
+    const call = this.calls.get("mic");
+    if (call) {
+      const track = call.pc.getSenders()[0]?.track;
+      if (!track || (track.readyState === "live" && !track.muted)) return;
+      this.stop("mic");
+    }
+    // 取り直した直後にも止まる機器で取得を繰り返さない。
+    const now = performance.now();
+    if (now - this.lastRecovery < 1000) {
+      this.toggle(false);
+      return;
+    }
+    this.lastRecovery = now;
+    void this.start("mic");
   }
   private async start(key: string) {
     const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.cloudflare.com:3478" }] });
@@ -162,7 +205,13 @@ export class Voice {
           return;
         }
         track.onended = () => {
-          if (current()) this.stop(key);
+          if (current()) {
+            this.stop(key);
+            this.recoverMic();
+          }
+        };
+        track.onmute = () => {
+          if (current()) this.recoverMic();
         };
         pc.addTransceiver(track, { direction: "sendonly" });
         call.meter = this.audio.createAnalyser();
@@ -200,8 +249,10 @@ export class Voice {
       if (!current()) return;
       this.stop(key);
       if (key !== "mic") this.retry.set(key, Date.now() + 3000);
-      if (key === "mic")
+      if (key === "mic") {
+        if (this.socket.readyState === WebSocket.OPEN) this.town.speech.micWanted = false;
         this.button.title = e instanceof DOMException && e.name === "NotAllowedError" ? "マイク許可なし" : "接続失敗";
+      }
     }
   }
   private update() {

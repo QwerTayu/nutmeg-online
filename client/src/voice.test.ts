@@ -1,6 +1,14 @@
 import { it, expect } from "vitest";
 import { available } from "./devices";
-import { micOn, nearest, space } from "./voice";
+import { keepMic, micOn, nearest, space } from "./voice";
+it.each([
+  [true, true, false, true],
+  [false, true, false, false],
+  [true, false, false, false],
+  [true, true, true, false],
+])("マイクの希望 %s、スピーカー %s、押して話す %s で復帰するか", (wanted, listening, hold, expected) => {
+  expect(keepMic(wanted, listening, hold)).toBe(expected);
+});
 it("入力中やメニューではスペースで話し始めない", () => {
   for (const hold of [true, false]) expect(space(false, hold, true, true)).toBe(false);
 });

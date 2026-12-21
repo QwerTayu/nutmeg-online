@@ -138,6 +138,7 @@ export class TownConnection {
         const message = JSON.parse(String(event.data));
         if (message.t === "voice") {
           if (message.stopped) {
+            this.speech.micWanted = false;
             // 月替わりを待つ間、町が眠れるように画面から問い合わせる。
             clearInterval(this.voiceTimer);
             this.voiceTimer = setInterval(() => {
