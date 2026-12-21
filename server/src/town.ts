@@ -1,5 +1,6 @@
 import { Voice } from "./voice";
 import { notify } from "./push";
+import { storedWorkshops } from "./stored-workshops";
 import { DurableObject } from "cloudflare:workers";
 import {
   CLOSE_REPLACED,
@@ -263,10 +264,10 @@ export class Town extends DurableObject<Env> {
   }
 
   // 町が眠ったあとも、最初の移動を同期的に確かめられるようにする。
-  private layout = withWorkshops(TOWN, this.ctx.storage.kv.get<Workshop[]>("workshops") ?? []);
+  private layout = withWorkshops(TOWN, storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops")));
 
   private setWorkshops(shops: Workshop[]) {
-    const previous = this.ctx.storage.kv.get<Workshop[]>("workshops") ?? [];
+    const previous = storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops"));
     if (JSON.stringify(previous) === JSON.stringify(shops)) return;
     this.ctx.storage.kv.put("workshops", shops);
     this.layout = withWorkshops(TOWN, shops);
