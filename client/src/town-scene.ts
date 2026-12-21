@@ -1,3 +1,4 @@
+import { drawTavern } from "./tavern";
 import { avatarIcon } from "./avatar";
 import { listenForWalk, keyPath, tapPath } from "./keys";
 import {
@@ -413,6 +414,7 @@ export class TownScene extends Phaser.Scene {
     if (tileset === null) throw new Error(`町の地図 ${map.id} に、タイルセット placeholder がない`);
     tilemap.createLayer("ground", tileset, origin.x, origin.y);
 
+    if (map.id === "tavern") return drawTavern(this, origin.x, origin.y, true);
     const named = new Set<string>();
     for (const region of map.regions) {
       if (named.has(region.name)) continue;
@@ -429,6 +431,10 @@ export class TownScene extends Phaser.Scene {
         .setAlpha(0.5);
     }
     for (const lot of map.lots) {
+      if (lot.name === "酒場") {
+        const box = this.boxOf(map, lot);
+        drawTavern(this, box.left, box.top - 64, false);
+      }
       if (lot.built) this.drawBuildingName(this.boxOf(map, lot), lot);
       else if (!lot.name.startsWith("工房 ")) this.drawSite(this.boxOf(map, lot), lot.name);
     }
