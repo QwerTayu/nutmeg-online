@@ -8,8 +8,8 @@ export type StoredSpot = { readonly layout: number; readonly map: string; readon
 // つないだ人を立たせるところ。byShip なら、船で着く。
 export type Arrival = { readonly spot: Spot; readonly byShip: boolean };
 
-function nearestGround(town: Town, point: Tile): Tile {
-  const map = mapOf(town, town.spawn.map);
+function nearestGround(town: Town, point: Tile, id = town.spawn.map): Tile {
+  const map = mapOf(town, id);
   const distance = (p: Tile) => Math.abs(point.x - p.x) + Math.abs(point.y - p.y);
   return tilesIn({ x: 0, y: 0, width: map.width, height: map.height })
     .filter(p => map.walkable(p) && !map.doors.some(d => d.tile.x === p.x && d.tile.y === p.y))
@@ -43,6 +43,9 @@ export function arrivalOf(town: Town, stored: StoredSpot | null, random: () => n
   if (stored !== null && map !== null) {
     const saved = { x: stored.x, y: stored.y };
     const tile = map === town.spawn.map ? outsideWorkshop(town, saved) : saved;
+    if (map.startsWith("workshop-") && onGrid(saved)) {
+      return { spot: { map, tile: nearestGround(town, saved, map) }, byShip: false };
+    }
     if (onGrid(tile) && clear(mapOf(town, map), tile)) return { spot: { map, tile }, byShip: false };
   }
   return { spot: { map: town.spawn.map, tile: landingTile(town, random) }, byShip: true };

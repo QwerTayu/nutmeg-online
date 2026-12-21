@@ -10,3 +10,4 @@ export * from "./town-map";
 export * from "./visits";
 export * from "./walk";
 export * from "./voice";
+export { tables } from "./tavern";

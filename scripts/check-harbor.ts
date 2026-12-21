@@ -177,6 +177,16 @@ async function screen(port: number): Promise<void> {
   const back = (await page.next("snapshot"))?.members.find(m => m.memberId === me.id);
   const at = back?.motion.path[0];
   check(back?.map === OUTDOOR.id && at?.x === exit.to.tile.x && at.y === exit.to.tile.y, "外の扉の前に戻る");
+  const tavern = OUTDOOR.doors.find(d => d.to.map === "tavern")!;
+  const outside = mapOf(TOWN, tavern.to.map).doors[0]!;
+  await sleep(600);
+  await onMap(tavern.tile, outside.to.tile);
+  await shot("tavern-outside");
+  await walk(tavern.tile);
+  check((await location()).area === "酒場", "酒場に入る");
+  await shot("tavern-inside");
+  await walk(outside.tile);
+  check(await page.waitFor('window.whereAmI()?.map === "town"'), "酒場を出る");
   if (shots) {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 2200, height: 2500, deviceScaleFactor: 1, mobile: false });
     await sleep(1200);

@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { type StoredSpot, arrivalOf, clearRoute } from "./arrival";
 
 test("工房が建つと、区画内の人と保存位置、区画を通る道を歩けるマスに戻す", () => {
-  const town = withWorkshops(TOWN, [workshopAt({ plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
+  const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
   const site = mapOf(town, OUTDOOR.id).lots.find(l => l.name === "工房 4")!;
   const tile = { x: 45, y: 30 };
   const outside = { x: 45, y: 29 };
@@ -41,7 +41,7 @@ describe("arrivalOf", () => {
 
   test.each<[string, StoredSpot]>([
     ["saved under an older layout of the town", stored("town", { x: 20, y: 21 }, TOWN.layout - 1)],
-    ["on a map the town no longer has", stored("tavern", { x: 3, y: 3 })],
+    ["on a map the town no longer has", stored("missing", { x: 3, y: 3 })],
     ["now a wall", stored("town", aWall())],
     ["outside the map", stored("town", { x: OUTDOOR.width + 3, y: 2 })],
     ["under the bell tower", stored("town", { x: TOWN.structures.tower.x, y: TOWN.structures.tower.y })],
@@ -67,4 +67,13 @@ describe("arrivalOf", () => {
 test("小数の停止位置に戻る", () => {
   const tile = { x: SPAWN.x + 0.1875, y: SPAWN.y - 0.125 };
   expect(arrivalOf(TOWN, stored("town", tile))).toEqual({ spot: { map: OUTDOOR.id, tile }, byShip: false });
+});
+
+test("古い工房の座標が椅子に重なれば隣の通路で再開する", () => {
+  const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
+  const result = arrivalOf(town, stored("workshop-4", {x:2,y:10}));
+  expect(result.byShip).toBe(false);
+  expect(result.spot.map).toBe("workshop-4");
+  expect(mapOf(town, result.spot.map).walkable(result.spot.tile)).toBe(true);
+  expect(result.spot.tile).toEqual({x:3,y:10});
 });

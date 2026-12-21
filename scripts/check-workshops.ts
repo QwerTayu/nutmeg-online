@@ -98,7 +98,8 @@ async function run(port: number, second: number) {
   await shot(inside, "guide");
   await inside.click("#map-close");
   const shop = workshopId(4);
-  await go(inside, 46, 32, shop, 2, 9);
+  await go(inside, 46, 32, shop, 9, 10);
+  await go(inside, 5, 11, shop);
   await shot(inside, "inside-1");
   await inside.click("#minimap");
   await shot(inside, "guide-inside");
@@ -106,14 +107,14 @@ async function run(port: number, second: number) {
   check(await page.waitFor(`!window.avatarsOnScreen().some(a => a.memberId === "${visitor.id}") &&
     [...document.querySelectorAll("#chart button")].some(d => d.ariaLabel === "見学" && d.style.left === "93%" && d.style.top === "65%") &&
     document.querySelector("#map-list").textContent.includes("青葉の工房の中")`), "外からは丸が消え、地図の点が扉に出る");
-  await go(inside, 2, 10, OUTDOOR.id, 46, 33);
-  await go(inside, 46, 32, shop, 2, 9);
+  await go(inside, 9, 11, OUTDOOR.id, 46, 33);
+  await go(inside, 46, 32, shop, 9, 10);
   const probe = await Peer.connect(WS_URL, visitor.name, visitor.id, { town });
   const state = await probe.next("snapshot");
   assert.equal(state.members.find(p => p.memberId === visitor.id)?.map, shop);
-  probe.send({ t: "move", map: shop, path: [{x:2,y:9},{x:3,y:9},{x:4,y:9},{x:5,y:9},{x:6,y:9}] });
+  probe.send({ t: "move", map: shop, path: [{x:9,y:10},{x:10,y:10},{x:11,y:10},{x:11,y:11},{x:12,y:11}] });
   await assert.rejects(probe.next("moved", msg => msg.memberId === visitor.id, 500), /届かない/);
-  check(await probe.ping(), "1 段目では作業場への道を断る");
+  check(await probe.ping(), "1 段目では展示室への道を断る");
   await probe.close();
   await inside.loading(() => inside.send("Page.reload"));
   assert(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4"'));
@@ -146,18 +147,21 @@ async function run(port: number, second: number) {
       await capture(stage);
       check(await inside.waitFor(`window.workshopSigns().some(([name, level]) => name === "青葉" && level === ${stage})`),
         `室内の画面にも工房の ${stage} 段目が反映される`);
-      if (stage === 2) await go(inside, 8, 9, shop);
-      else await go(inside, 8, 3, shop);
+      if (stage === 2) {
+        await shot(inside, "workshop-16");
+        await go(inside, 13, 11, shop);
+      } else await go(inside, 14, 9, shop);
       await shot(inside, "inside-" + stage);
       if (stage === 3) {
         await inside.loading(() => inside.send("Page.reload"));
-        check(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4" && window.whereAmI().tile.y === 3'), "開き直しても展示室にいる");
+        check(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4" && window.whereAmI().tile.y === 9'), "開き直しても展示室にいる");
         await sleep(500);
-        await go(inside, 2, 10, OUTDOOR.id, 46, 33);
+        await go(inside, 9, 11, OUTDOOR.id, 46, 33);
         await go(inside, 44, 37, OUTDOOR.id);
-        await go(inside, 46, 40, workshopId(8), 2, 9);
-        check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は店先だけ");
-        await shot(inside, "tm");
+        await go(inside, 46, 40, workshopId(8), 7, 10);
+        check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は増築しない");
+        await shot(inside, "workshop-8");
+        await go(inside, 3, 11, workshopId(8));
       }
     }
     if (i === 7) {

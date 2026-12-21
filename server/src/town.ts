@@ -295,7 +295,7 @@ export class Town extends DurableObject<Env> {
   }
 
   private async guilds() {
-    return (await this.env.DB.prepare("SELECT plot, name, kind, color FROM guilds ORDER BY plot").all<Guild>()).results;
+    return (await this.env.DB.prepare("SELECT plot, name, kind, color, members FROM guilds ORDER BY plot").all<Guild>()).results;
   }
 
   private workshops(guilds: Guild[]) {
