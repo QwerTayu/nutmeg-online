@@ -10,13 +10,13 @@ if (!Array.isArray(guilds) || !guilds.length) throw new Error("ギルドの一�
 const plots = new Set<number>();
 const repos = new Set<string>();
 const commands = ["DELETE FROM guild_repositories", "DELETE FROM guilds"];
-for (const { plot, name, kind, color, repositories } of guilds) {
+for (const { plot, name, kind, color, members, repositories } of guilds) {
   if (!Number.isInteger(plot) || plot < 1 || plot > 9 || plots.has(plot) ||
       typeof name !== "string" || !name.trim() || /[\x00-\x1f]/.test(name) ||
       !["PJ","TM"].includes(kind) || typeof color !== "string" || !/^#[\da-f]{6}$/i.test(color) ||
-      !Array.isArray(repositories)) throw new Error("区画・名前・種類・色・リポジトリの一覧を確かめてください");
+      !Number.isSafeInteger(members) || members < 0 || !Array.isArray(repositories)) throw new Error("区画・名前・種類・色・人数・リポジトリの一覧を確かめてください");
   plots.add(plot);
-  commands.push(`INSERT INTO guilds(plot,name,kind,color) VALUES(${plot},${sqlText(name)},${sqlText(kind)},${sqlText(color)})`);
+  commands.push(`INSERT INTO guilds(plot,name,kind,color,members) VALUES(${plot},${sqlText(name)},${sqlText(kind)},${sqlText(color)},${members})`);
   for (const repo of repositories) {
     if (typeof repo !== "string" || !/^[\w-]+\/[\w.-]+$/.test(repo) || repos.has(repo.toLowerCase())) {
       throw new Error("リポジトリの名前か重複を確かめてください");

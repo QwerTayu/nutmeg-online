@@ -44,6 +44,6 @@ test("空き区画は押したマスまで歩く", () => {
 });
 
 test("工房を押すと南の扉の前で止まる", () => {
-  const shop = workshopAt({ plot: 4, name: "例", color: "#123456", kind: "PJ" }, 0);
+  const shop = workshopAt({ members: 5, plot: 4, name: "例", color: "#123456", kind: "PJ" }, 0);
   expect(mapTarget({ x: 45, y: 30 }, withWorkshops(TOWN, [shop]))).toEqual({ x: 46, y: 33 });
 });

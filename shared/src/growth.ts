@@ -22,7 +22,7 @@ export type Facility = { readonly stage: number; readonly progress: number };
 // 速報。id は町の Durable Object が振る番号。at は町に届いた時刻。
 export type NewsItem = { readonly id: number; readonly at: number; readonly text: string };
 
-export type Guild = { plot: number; name: string; kind: "PJ" | "TM"; color: string };
+export type Guild = { plot: number; name: string; kind: "PJ" | "TM"; color: string; members: number };
 export type GuildConfig = Guild & { repositories: string[] };
 export type Workshop = Guild & Facility & { built: number };
 
