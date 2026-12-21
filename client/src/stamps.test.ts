@@ -11,6 +11,14 @@ test.each(STAMP_IDS)("スタンプ %s の SVG が client/public/stamps にある
   expect(readFileSync(file, "utf8").trimStart().startsWith("<svg")).toBe(true);
 });
 
+test("スタンプを開くボタンは、端末の絵文字ではなく Twemoji の SVG を出す", () => {
+  const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
+  const button = html.match(/<button id="stamp-button"[^>]*>(.*?)<\/button>/)?.[1];
+  expect(button).toMatch(/<img src="\/stamps\/stamp-button\.svg"/);
+  expect(button).not.toMatch(/\p{Extended_Pictographic}/u);
+  expect(readFileSync(publicFile("/stamps/stamp-button.svg"), "utf8").trimStart().startsWith("<svg")).toBe(true);
+});
+
 test("ライセンスの文と README が client/public/stamps にある", () => {
   expect(existsSync(publicFile(STAMP_LICENSE_URL))).toBe(true);
   expect(existsSync(publicFile("/stamps/README.txt"))).toBe(true);
