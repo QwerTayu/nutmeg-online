@@ -106,6 +106,11 @@ async function screen(port: number): Promise<void> {
   const small = rect("minimap");
   check(await page.evaluate<boolean>(`${small}.width === 120 && ${small}.bottom < ${rect("talk")}.top`), "小さい地図はひとことの欄の上に出る");
   await page.click("#stamp-button");
+  check(await page.evaluate<boolean>(`(() => {
+    const boxes = [...document.querySelectorAll("#palette button")].map(button => button.getBoundingClientRect());
+    return boxes.length === 24 && new Set(boxes.map(box => box.x)).size === 6 &&
+      new Set(boxes.map(box => box.y)).size === 4 && boxes.every(box => box.left >= 0 && box.right <= innerWidth);
+  })()`), "スタンプ 24 個が 6 列 4 段で画面の幅に収まる");
   check(await page.evaluate<boolean>(`${small}.bottom < ${rect("palette")}.top`), "スタンプを選ぶ間は地図がパレットの上に出る");
   await page.click("#stamp-button");
   await page.click("#minimap");

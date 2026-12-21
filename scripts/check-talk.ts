@@ -59,11 +59,11 @@ async function main(): Promise<void> {
   check(stampedAtB.stampId === "clap", "一覧にあるスタンプが B に届く", stampedAtB);
   const stampedAtA = await a.next("stamped", (message) => message.memberId === aId);
   check(stampedAtA.at === stampedAtB.at, "スタンプを送った A 自身にも、同じ stamped が届く", { stampedAtA, stampedAtB });
-  a.sendRaw(JSON.stringify({ t: "stamp", id: "nope" }));
+  a.sendRaw(JSON.stringify({ t: "stamp", id: "unknown" }));
   a.sendRaw(JSON.stringify({ t: "stamp", id: "__proto__" }));
-  a.send({ t: "stamp", id: "party" });
+  a.send({ t: "stamp", id: "done" });
   const afterUnknown = await b.next("stamped", (message) => message.memberId === aId);
-  check(afterUnknown.stampId === "party", "一覧にないスタンプは流れず、B に次に届く stamped はそのあとのスタンプ", afterUnknown);
+  check(afterUnknown.stampId === "done", "一覧にないスタンプは流れず、B に次に届く stamped はそのあとのスタンプ", afterUnknown);
 
   // 連投の上限。C が吹き出しとスタンプを交互に TALK_LIMIT 回送り、続けてもう 2 回送る。A はここまでに 4 回話している。
   const cId = freshMemberId();

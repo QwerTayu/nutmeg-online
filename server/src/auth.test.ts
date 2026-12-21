@@ -212,7 +212,9 @@ describe("me and logout", () => {
   });
 
   test("me is 401 without a session", async () => {
-    expect((await me(new Request("https://example.com/auth/me"), env, now)).status).toBe(401);
+    const response = await me(new Request("https://example.com/auth/me"), { ...env, GITHUB_ORG: "octo-org" }, now);
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ org: "octo-org" });
   });
 
   test("logout clears the session cookie", () => {

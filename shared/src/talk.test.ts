@@ -45,6 +45,12 @@ describe("normalizeSay", () => {
 
 describe("isStampId", () => {
   test("accepts every stamp in the list", () => {
+    expect(STAMP_IDS).toHaveLength(24);
+    expect(STAMP_IDS).toEqual([
+      "wave", "thumbsup", "clap", "laugh", "party", "pray", "thinking", "sweat",
+      "smile", "sad", "surprised", "sleepy", "angry", "love", "fire", "eyes",
+      "sparkle", "perfect", "strong", "sorry", "coffee", "rocket", "bug", "done",
+    ]);
     expect(STAMP_IDS.length).toBe(Object.keys(STAMPS).length);
     for (const id of STAMP_IDS) expect(isStampId(id)).toBe(true);
   });
