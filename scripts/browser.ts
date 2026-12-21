@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { ServerMessage, Tile } from "@nutmeg/shared";
+import type { ServerMessage, StampId, Tile } from "@nutmeg/shared";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
 
 // 確かめるスクリプトが、ヘッドレスの Chrome で画面を開き、DevTools から操作して読むための道具。
@@ -22,7 +22,7 @@ export type AvatarOnScreen = {
   body: Point;
   radius: number;
   bubble: (Point & { text: string; top: number; left: number; right: number }) | null;
-  stamp: (Point & { emoji: string }) | null;
+  stamp: (Point & { stampId: StampId; emoji: string; hasImage: boolean }) | null;
 };
 // ページ（CSS px）の上での、町のマスの大きさと位置。topBarBottom は、上の端のつながり具合と「メニュー」の段・町にいる人の段の下の端。
 // talkBarTop は、下の端の吹き出しを打つ欄の上の端。

@@ -10,6 +10,7 @@ import {
   type Placed,
   type Point,
   type Presence,
+  STAMP_IDS,
   TOWN, workshopId,
   TOWN_JSON,
   type Tile,
@@ -34,7 +35,8 @@ import { type Arrival, arrivalAt } from "./ship";
 import { BellTower, type Box, NewsMonitor } from "./plaza-view";
 import { TILE_CSS_PX, TILE_PX, canvasPxPerTownPx } from "./scale";
 import { type TalkColumn, stackTalk } from "./stack";
-import { type Extent, SpeechBubble, StampMark } from "./talk-view";
+import { stampTextureKey, stampUrl } from "./stamps";
+import { type Extent, STAMP_PX, SpeechBubble, StampMark } from "./talk-view";
 
 // 吹き出しとスタンプの間と、上に積んだ列どうしの間（町の px）。
 const STAMP_GAP = 1;
@@ -93,6 +95,9 @@ export class TownScene extends Phaser.Scene {
   preload(): void {
     this.load.image("tiles", tilesUrl);
     for (const [id, json] of Object.entries(TOWN_JSON)) this.load.tilemapTiledJSON(id, json);
+    // 端末の解像度でぼやけない大きさにして読み込む。
+    const stampPx = Math.ceil(STAMP_PX * canvasPxPerTownPx());
+    for (const id of STAMP_IDS) this.load.svg(stampTextureKey(id), stampUrl(id), { width: stampPx, height: stampPx });
   }
 
   create(): void {
@@ -204,7 +209,12 @@ export class TownScene extends Phaser.Scene {
                 left: worldOnScreen({ x: bubbleDrawn.left, y: bubbleDrawn.y }).x,
                 right: worldOnScreen({ x: bubbleDrawn.right, y: bubbleDrawn.y }).x,
               },
-              stamp: stampDrawn && { emoji: stampDrawn.emoji, ...worldOnScreen(stampDrawn) },
+              stamp: stampDrawn && {
+                stampId: stampDrawn.stampId,
+                emoji: stampDrawn.emoji,
+                hasImage: stampDrawn.hasImage,
+                ...worldOnScreen(stampDrawn),
+              },
             };
           });
       };

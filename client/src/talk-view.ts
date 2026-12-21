@@ -1,7 +1,8 @@
-import { SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS } from "@nutmeg/shared";
+import { SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS, type StampId } from "@nutmeg/shared";
 import Phaser from "phaser";
 import type { Said, Stamped } from "./connection";
 import { canvasPxPerTownPx } from "./scale";
+import { stampTextureKey } from "./stamps";
 import { measurer, wrapText } from "./wrap";
 
 // 大きさは町の px。カメラが 44/32 倍に寄せるので（client/src/scale.ts）、CSS px ではこの約 1.4 倍になる。
@@ -13,8 +14,8 @@ const MAX_TEXT_WIDTH = 132;
 const CORNER = 6;
 const TAIL = 5;
 const EDGE = 4;
-// スタンプの絵文字は 1 マスの大きさ（CSS px で 44）。出るときに、STAMP_GROW_MS かけて大きくなる。
-const STAMP_FONT_PX = 32;
+// スタンプは 1 マスの大きさ（CSS px で 44）。出るときに、STAMP_GROW_MS かけて大きくなる。
+export const STAMP_PX = 32;
 const STAMP_GROW_MS = 150;
 // 消える前に、FADE_MS かけて薄くなる。
 const FADE_MS = 400;
@@ -36,7 +37,13 @@ export type BubbleDrawn = {
   readonly left: number;
   readonly right: number;
 };
-export type StampDrawn = { readonly emoji: string; readonly x: number; readonly y: number };
+export type StampDrawn = {
+  readonly stampId: StampId;
+  readonly emoji: string;
+  readonly hasImage: boolean;
+  readonly x: number;
+  readonly y: number;
+};
 // 出す吹き出しやスタンプの、横の範囲と高さ（町の px）と、出た時刻。近くの人の吹き出しと重ならないよう、積むときに使う（client/src/stack.ts）。
 export type Extent = { readonly left: number; readonly right: number; readonly height: number; readonly at: number };
 
@@ -128,16 +135,16 @@ export class SpeechBubble {
   }
 }
 
-// 丸の頭の上のスタンプ。今は絵文字で描く。
+// 丸の頭の上のスタンプ。読み込んだ Twemoji の SVG で描き、読み込めなかったときは絵文字の文字で描く。
 export class StampMark {
-  private readonly text: Phaser.GameObjects.Text;
+  private readonly scene: Phaser.Scene;
+  private image: Phaser.GameObjects.Image | undefined;
+  private text: Phaser.GameObjects.Text | undefined;
+  private shown: StampId | undefined;
+  private usingImage = false;
 
   constructor(scene: Phaser.Scene) {
-    this.text = scene.add
-      .text(0, 0, "", { fontFamily: "sans-serif", fontSize: `${STAMP_FONT_PX}px`, resolution: canvasPxPerTownPx() })
-      .setOrigin(0.5, 1)
-      .setDepth(3)
-      .setVisible(false);
+    this.scene = scene;
   }
 
   // stamped を出す用意をする。出すなら、真ん中を x に置いたときの横の範囲と高さ（大きくなりきったとき）を返す。
@@ -145,24 +152,52 @@ export class StampMark {
   prepare(stamped: Stamped | undefined, x: number, now: number): Extent | null {
     const age = stamped === undefined ? 0 : now - stamped.at;
     const alpha = stamped === undefined ? 0 : fade(age, STAMP_SHOWN_MS);
-    this.text.setVisible(alpha > 0);
-    if (stamped === undefined || alpha === 0) return null;
+    if (stamped === undefined || alpha === 0) {
+      this.hide();
+      return null;
+    }
     const grow = Phaser.Math.Clamp(0.6 + (0.4 * age) / STAMP_GROW_MS, 0.6, 1);
-    this.text.setText(STAMPS[stamped.stampId].emoji).setAlpha(alpha).setScale(grow);
+    const key = stampTextureKey(stamped.stampId);
+    this.shown = stamped.stampId;
+    if (this.scene.textures.exists(key)) {
+      this.text?.setVisible(false);
+      this.image ??= this.scene.add.image(0, 0, key).setOrigin(0.5, 1).setDepth(3);
+      if (this.image.texture.key !== key) this.image.setTexture(key);
+      this.image.setVisible(true).setAlpha(alpha).setDisplaySize(STAMP_PX * grow, STAMP_PX * grow);
+      this.usingImage = true;
+      return { left: x - STAMP_PX / 2, right: x + STAMP_PX / 2, height: STAMP_PX, at: stamped.at };
+    }
+    this.image?.setVisible(false);
+    this.text ??= this.scene.add
+      .text(0, 0, "", { fontFamily: "sans-serif", fontSize: `${STAMP_PX}px`, resolution: canvasPxPerTownPx() })
+      .setOrigin(0.5, 1)
+      .setDepth(3);
+    this.text.setVisible(true).setText(STAMPS[stamped.stampId].emoji).setAlpha(alpha).setScale(grow);
+    this.usingImage = false;
     return { left: x - this.text.width / 2, right: x + this.text.width / 2, height: this.text.height, at: stamped.at };
   }
 
   // 用意したスタンプの、下の端の真ん中を (x, bottom) に置く。
   place(x: number, bottom: number): void {
-    this.text.setPosition(x, bottom);
+    (this.usingImage ? this.image : this.text)?.setPosition(x, bottom);
   }
 
   drawn(): StampDrawn | null {
-    const { visible, text, x, y } = this.text;
-    return visible ? { emoji: text, x, y } : null;
+    if (this.shown === undefined) return null;
+    const target = this.usingImage ? this.image : this.text;
+    if (!target?.visible) return null;
+    return { stampId: this.shown, emoji: STAMPS[this.shown].emoji, hasImage: this.usingImage, x: target.x, y: target.y };
   }
 
   destroy(): void {
-    this.text.destroy();
+    this.image?.destroy();
+    this.text?.destroy();
+  }
+
+  private hide(): void {
+    this.shown = undefined;
+    this.usingImage = false;
+    this.image?.setVisible(false);
+    this.text?.setVisible(false);
   }
 }
