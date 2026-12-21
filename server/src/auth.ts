@@ -56,7 +56,7 @@ export async function callback(request: Request, env: AuthEnv, deps: CallbackDep
 // 画面が開いたときに、ログインしているかを聞く。
 export async function me(request: Request, env: AuthEnv, now: number): Promise<Response> {
   const session = await sessionOf(request, env.SESSION_SECRET, now);
-  if (session === null) return new Response("login required", { status: 401 });
+  if (session === null) return Response.json({ org: env.GITHUB_ORG }, { status: 401 });
   return Response.json({ memberId: session.memberId, login: session.login, name: session.name });
 }
 
