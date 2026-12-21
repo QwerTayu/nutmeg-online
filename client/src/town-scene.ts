@@ -513,12 +513,11 @@ export class TownScene extends Phaser.Scene {
   private frame(): void {
     const canvas = this.game.canvas.getBoundingClientRect();
     const shop = this.town.workshops.find(s => workshopId(s.plot) === this.here.id);
-    const width = shop?.stage === 1 ? 5 : this.here.width;
-    const top = shop && shop.stage < 3 ? 6 : 0;
-    const fit = shop ? Math.min(1, canvas.width / ((width + 1) * TILE_CSS_PX)) : 1;
+    const width = this.here.width;
+    const fit = shop || this.here.id === "tavern" ? Math.min(1, canvas.width / ((width + 1) * TILE_CSS_PX)) : 1;
     const { followOffsetY, bounds } = framing(
       this.coveredByBars(),
-      { width: width * TILE_PX, height: (this.here.height - top) * TILE_PX },
+      { width: width * TILE_PX, height: this.here.height * TILE_PX },
       fit * TILE_CSS_PX / TILE_PX,
       { width: canvas.width, height: canvas.height },
     );
@@ -526,7 +525,7 @@ export class TownScene extends Phaser.Scene {
     this.followOffsetY = followOffsetY;
     this.cameras.main
       .setZoom(fit * canvasPxPerTownPx())
-      .setBounds(origin.x + bounds.x, origin.y + top * TILE_PX + bounds.y, bounds.width, bounds.height)
+      .setBounds(origin.x + bounds.x, origin.y + bounds.y, bounds.width, bounds.height)
       .setFollowOffset(0, followOffsetY);
   }
 
