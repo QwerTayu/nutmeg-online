@@ -10,6 +10,7 @@ import {
   talkOpensAt,
 } from "@nutmeg/shared";
 import { element } from "./element";
+import { STAMP_LICENSE_URL, stampUrl } from "./stamps";
 
 // サーバーは届いた時刻で連投を数え、こちらは送った時刻で数える。届くまでの遅れが毎回少し違っても、
 // サーバーに捨てられる分を送らないように、窓を長めに取る。
@@ -38,16 +39,35 @@ export class TalkBar {
       const button = document.createElement("button");
       button.type = "button";
       button.dataset.stamp = id;
-      button.textContent = emoji;
       button.title = label;
       button.setAttribute("aria-label", label);
+      const image = document.createElement("img");
+      image.src = stampUrl(id);
+      image.alt = "";
+      image.draggable = false;
+      image.addEventListener(
+        "error",
+        () => {
+          button.textContent = emoji;
+        },
+        { once: true },
+      );
+      button.append(image);
       button.addEventListener("click", () => {
         this.talk({ t: "stamp", id });
         this.togglePalette(false);
       });
       this.stampButtons.push(button);
     }
-    this.palette.replaceChildren(...this.stampButtons);
+    const credit = document.createElement("p");
+    credit.className = "credit";
+    const link = document.createElement("a");
+    link.href = STAMP_LICENSE_URL;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "絵文字: Twemoji（CC BY 4.0）";
+    credit.append(link);
+    this.palette.replaceChildren(...this.stampButtons, credit);
 
     this.form.addEventListener("submit", (event) => {
       event.preventDefault();

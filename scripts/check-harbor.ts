@@ -108,9 +108,13 @@ async function screen(port: number): Promise<void> {
   await page.click("#stamp-button");
   check(await page.evaluate<boolean>(`(() => {
     const boxes = [...document.querySelectorAll("#palette button")].map(button => button.getBoundingClientRect());
+    const images = [...document.querySelectorAll("#palette button img")];
+    const credit = document.querySelector("#palette .credit a");
     return boxes.length === 24 && new Set(boxes.map(box => box.x)).size === 6 &&
-      new Set(boxes.map(box => box.y)).size === 4 && boxes.every(box => box.left >= 0 && box.right <= innerWidth);
-  })()`), "スタンプ 24 個が 6 列 4 段で画面の幅に収まる");
+      new Set(boxes.map(box => box.y)).size === 4 && boxes.every(box => box.left >= 0 && box.right <= innerWidth) &&
+      images.length === 24 && images.every(img => img.complete && img.naturalWidth > 0) &&
+      credit?.textContent === "絵文字: Twemoji（CC BY 4.0）" && credit.getAttribute("href") === "/stamps/LICENSE-GRAPHICS.txt";
+  })()`), "スタンプ 24 個が 6 列 4 段で SVG と作者名つきで画面の幅に収まる");
   check(await page.evaluate<boolean>(`${small}.bottom < ${rect("palette")}.top`), "スタンプを選ぶ間は地図がパレットの上に出る");
   await page.click("#stamp-button");
   await page.click("#minimap");

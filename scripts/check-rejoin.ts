@@ -419,7 +419,7 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   const other = await page.avatarUntil(bId, (avatar) => avatar.stamp !== null && avatar.bubble?.text.replaceAll("\n", "") === later);
   const inPage = (point: Point) => point.x > 0 && point.x < view.width && point.y > 0 && point.y < view.height;
   check(
-    other?.stamp?.emoji === STAMPS.clap.emoji && overHead(other.stamp, other) && inPage(other.stamp),
+    other?.stamp?.stampId === "clap" && other.stamp.emoji === STAMPS.clap.emoji && other.stamp.hasImage && overHead(other.stamp, other) && inPage(other.stamp),
     "ほかの人（B）のスタンプが、B の丸の頭の上に、画面の中に出る",
     other,
   );
