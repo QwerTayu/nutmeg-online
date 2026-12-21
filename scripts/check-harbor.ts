@@ -116,6 +116,9 @@ async function screen(port: number): Promise<void> {
       credit?.textContent === "絵文字: Twemoji（CC BY 4.0）" && credit.getAttribute("href") === "/stamps/LICENSE-GRAPHICS.txt";
   })()`), "スタンプ 24 個が 6 列 4 段で SVG と作者名つきで画面の幅に収まる");
   check(await page.evaluate<boolean>(`${small}.bottom < ${rect("palette")}.top`), "スタンプを選ぶ間は地図がパレットの上に出る");
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 1024, height: 700, deviceScaleFactor: 1, mobile: true });
+  check(await page.waitFor(`${small}.bottom > ${rect("talk")}.top - 20 && ${small}.left > ${rect("palette")}.right`), "タブレットの幅では、スタンプを選ぶ間も地図はひとことの欄のすぐ上でパレットの横に出る");
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
   await page.click("#stamp-button");
   await page.click("#minimap");
   check(await page.waitFor('document.querySelector("#full-map").open && document.querySelectorAll("#map-list button").length === 2'), "全体マップと一覧が開く");

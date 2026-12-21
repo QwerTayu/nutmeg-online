@@ -17,7 +17,10 @@
   cursor: pointer;
 }
 #minimap[hidden], #minimap[hidden] + #chart, #map-corner span { display: none; }
-body:has(#palette:not([hidden])) #map-corner { bottom: calc(342px + env(safe-area-inset-bottom)); }
+/* パレット（左から最大 366px）と小さい地図（右から 130px）が横に重なる幅でだけ、地図をパレットの上へ逃がす */
+@media (max-width: 503px) {
+  body:has(#palette:not([hidden])) #map-corner { bottom: calc(342px + env(safe-area-inset-bottom)); }
+}
 #chart {
   position: relative;
   overflow: hidden;
