@@ -1,7 +1,7 @@
 // 段階 3 の吹き出しとスタンプ（PLAN.md の決めたこと）。
 // 確かめるスクリプトとボットが node でじかに読むので、このファイルはほかのファイルを読み込まない。
 
-// スタンプの一覧。パレットにはこの順に並ぶ。絵は仮に絵文字で描き、段階 5 で絵に替える。
+// スタンプの一覧。パレットにはこの順に並ぶ。
 // ここにない ID は、サーバーが断る。
 export const STAMPS = {
   wave: { emoji: "👋", label: "やあ" },
@@ -12,6 +12,22 @@ export const STAMPS = {
   pray: { emoji: "🙏", label: "ありがとう" },
   thinking: { emoji: "🤔", label: "うーん" },
   sweat: { emoji: "😅", label: "あせる" },
+  smile: { emoji: "😊", label: "にこにこ" },
+  sad: { emoji: "😢", label: "かなしい" },
+  surprised: { emoji: "😮", label: "びっくり" },
+  sleepy: { emoji: "😴", label: "ねむい" },
+  angry: { emoji: "😡", label: "おこ" },
+  love: { emoji: "❤️", label: "すき" },
+  fire: { emoji: "🔥", label: "すごい" },
+  eyes: { emoji: "👀", label: "見てる" },
+  sparkle: { emoji: "✨", label: "きらきら" },
+  perfect: { emoji: "💯", label: "かんぺき" },
+  strong: { emoji: "💪", label: "がんばる" },
+  sorry: { emoji: "🙇", label: "ごめん" },
+  coffee: { emoji: "☕", label: "休けい" },
+  rocket: { emoji: "🚀", label: "リリース" },
+  bug: { emoji: "🐛", label: "バグ" },
+  done: { emoji: "✅", label: "できた" },
 } as const satisfies Record<string, { readonly emoji: string; readonly label: string }>;
 
 export type StampId = keyof typeof STAMPS;
