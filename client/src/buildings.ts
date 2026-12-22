@@ -73,17 +73,28 @@ export function drawRooms(scene: Phaser.Scene, x: number, y: number, shop: Works
     }
   }
   function desk(x:number,y:number,flip:boolean){
-    const R=(dx:number,dy:number,w:number,h:number,c:number)=>rect(x+dx, y+(flip?16-dy-h:dy), w,h,c);
+    const R=(dx:number,dy:number,w:number,h:number,c:number)=> {
+      const offset = flip ? 16-dy-h : dy;
+      if (vertical) rect(x+offset, y+dx, h,w,c);
+      else rect(x+dx, y+offset, w,h,c);
+    };
     R(0,1,16,15,0x6e4a2c); R(1,1,14,13,0xc08a52); R(1,2,14,1,0xd29c62);
     R(3,10,10,5,0x3a4658); R(4,11,8,3,0x8fe6ff); R(5,12,3,1,0xd8f7ff); R(2,3,6,5,0xeadfc4); R(3,4,4,1,0xb9a27a); R(3,6,4,1,0xb9a27a); R(11,3,3,3,0x5e3b1c); R(11,2,3,2,0xffd36a);
   }
   function chair(x:number,y:number){ rect(x+4,y+4,8,8,0x5a3822); rect(x+5,y+5,6,6,0x8a5a34); }
-  const { bench, store, gallery } = workshopLayout(shop);
+  const { vertical, bench, store, gallery, height } = workshopLayout(shop);
   const left = store * 16;
-  const top = 112;
+  const top = (height - 5) * 16;
   room(0, 0, bench * 16, []);
-  floor(0, 80, bench * 16, 112);
-  for (const row of [2, 7]) for (let col = 1; col < bench - 1; col++) {
+  floor(0, 80, bench * 16, top);
+  if (vertical) {
+    for (let row = 2; row < height - 1; row++) {
+      chair(16, row*16);
+      desk(32, row*16, false);
+      desk(48, row*16, true);
+      chair(64, row*16);
+    }
+  } else for (const row of [2, 7]) for (let col = 1; col < bench - 1; col++) {
     chair(col*16, row*16);
     desk(col*16, row*16+16, false);
     desk(col*16, row*16+32, true);
@@ -102,7 +113,7 @@ export function drawRooms(scene: Phaser.Scene, x: number, y: number, shop: Works
     divider(left+80);
     room(left+96, top, 80, furniture.gallery);
   }
-  const sign = scene.add.text(x + left*2 + 80, y + 402, shop.name + "の工房", {
+  const sign = scene.add.text(x + left*2 + 80, y + height * 32 + 18, shop.name + "の工房", {
     fontFamily: "sans-serif", fontSize: "12px", color: "#ffe8ba", resolution: canvasPxPerTownPx(),
   }).setOrigin(0.5, 0);
   sign.setScale(Math.min(1, 156 / sign.width));
