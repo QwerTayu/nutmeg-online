@@ -158,10 +158,10 @@ async function run(port: number, second: number) {
         await sleep(500);
         await go(inside, 9, 11, OUTDOOR.id, 46, 33);
         await go(inside, 44, 37, OUTDOOR.id);
-        await go(inside, 46, 40, workshopId(8), 7, 10);
+        await go(inside, 46, 40, workshopId(8), 9, 5);
         check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は増築しない");
         await shot(inside, "workshop-8");
-        await go(inside, 3, 11, workshopId(8));
+        await go(inside, 3, 6, workshopId(8));
       }
     }
     if (i === 7) {
