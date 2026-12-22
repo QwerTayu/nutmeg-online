@@ -71,9 +71,9 @@ test("小数の停止位置に戻る", () => {
 
 test("古い工房の座標が椅子に重なれば隣の通路で再開する", () => {
   const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
-  const result = arrivalOf(town, stored("workshop-4", {x:2,y:10}));
+  const result = arrivalOf(town, stored("workshop-4", {x:4,y:4}));
   expect(result.byShip).toBe(false);
   expect(result.spot.map).toBe("workshop-4");
   expect(mapOf(town, result.spot.map).walkable(result.spot.tile)).toBe(true);
-  expect(result.spot.tile).toEqual({x:3,y:10});
+  expect(result.spot.tile).toEqual({x:5,y:4});
 });
