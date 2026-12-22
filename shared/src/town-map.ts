@@ -326,8 +326,10 @@ export function workshopLayout(shop: Workshop) {
 
 export function workshopFloor({ vertical, bench, store, width, height }: ReturnType<typeof workshopLayout>, { x, y }: Tile): boolean {
   if (x < 0 || x >= width || y < 1 || y >= height) return false;
-  // 島の両側と上下、島の間に通路を残す。
-  if (x < bench) return x === 0 || x === bench - 1 || y === 1 || (!vertical && y === 6) || y === height - 1;
+  // 作業場は机のマスだけを塞ぐ。椅子に座れるよう、椅子と通路は歩ける。
+  if (x < bench) return vertical
+    ? !((x === 2 || x === 3) && y >= 2 && y <= height - 2)
+    : !(x >= 1 && x <= bench - 2 && [3, 4, 8, 9].includes(y));
   const row = y - (height - 4);
   if (row < 0) return false;
   if (x === bench || x === store + 5) return row === 3;

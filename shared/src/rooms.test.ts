@@ -29,9 +29,12 @@ test.each([[0,4,6,5],[5,8,6,7],[7,8,6,7],[11,12,6,9],[13,16,6,12],[16,20,7,12]] 
   expect(bench).toBe(width);
   const map = mapOf(withWorkshops(TOWN, [shop]), workshopId(4));
   expect(map.height).toBe(height);
-  const aisles = seats <= 12 ? [1, height - 1] : [1, 6, 11];
+  // 机のマスだけを塞ぎ、椅子と通路は歩ける。
+  const desk = ({x, y}: {x: number; y: number}) => seats <= 12
+    ? (x === 2 || x === 3) && y >= 2 && y <= height - 2
+    : x >= 1 && x <= bench - 2 && [3, 4, 8, 9].includes(y);
   for (let x=0; x<bench; x++) for (let y=1; y<height; y++) {
-    expect(map.walkable({x,y})).toBe(x === 0 || x === bench-1 || aisles.includes(y));
+    expect(map.walkable({x,y})).toBe(!desk({x,y}));
   }
 });
 
