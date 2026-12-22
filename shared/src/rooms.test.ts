@@ -22,14 +22,16 @@ test("workshop doors face the street and lead back to walkable ground", () => {
   }
 });
 
-test.each([[0,4],[5,8],[7,8],[11,12],[13,16]] as const)("人数 %i の机と通路", (members, seats) => {
+test.each([[0,4,6,5],[5,8,6,7],[7,8,6,7],[11,12,6,9],[13,16,6,12],[16,20,7,12]] as const)("人数 %i の机と通路", (members, seats, width, height) => {
   expect(deskCount(members)).toBe(seats);
   const shop = workshopAt({ members, plot: 4, name: "例", kind: "PJ", color: "#abcdef" }, 0);
   const { bench } = workshopLayout(shop);
-  expect(bench).toBe(seats/4+2);
+  expect(bench).toBe(width);
   const map = mapOf(withWorkshops(TOWN, [shop]), workshopId(4));
-  for (let x=0; x<bench; x++) for (let y=1; y<=11; y++) {
-    expect(map.walkable({x,y})).toBe(x === 0 || x === bench-1 || [1,6,11].includes(y));
+  expect(map.height).toBe(height);
+  const aisles = seats <= 12 ? [1, height - 1] : [1, 6, 11];
+  for (let x=0; x<bench; x++) for (let y=1; y<height; y++) {
+    expect(map.walkable({x,y})).toBe(x === 0 || x === bench-1 || aisles.includes(y));
   }
 });
 
@@ -44,10 +46,10 @@ test.each([
   const town = withWorkshops(TOWN, [shop]);
   const map = mapOf(town, workshopId(4));
   expect(town.maps.has(workshopId(5))).toBe(false);
-  expect(map.doors[0]?.tile).toEqual({x:7,y:11});
-  expect(map.width).toBe(gallery ? 16 : 10);
-  for (let x=3; x<=9; x++) expect(map.walkable({ x, y: 11 })).toBe(true);
-  for (const x of [10,11]) expect(map.walkable({ x, y: 11 })).toBe(gallery);
-  expect(map.walkable({ x: 4, y: 10 })).toBe(false);
+  expect(map.doors[0]?.tile).toEqual({x:9,y:6});
+  expect(map.width).toBe(gallery ? 18 : 12);
+  for (let x=3; x<=11; x++) expect(map.walkable({ x, y: 6 })).toBe(true);
+  for (const x of [12,13]) expect(map.walkable({ x, y: 6 })).toBe(gallery);
+  expect(map.walkable({ x: 6, y: 5 })).toBe(false);
   expect(mapOf(town, town.spawn.map).walkable(map.doors[0]!.to.tile)).toBe(true);
 });

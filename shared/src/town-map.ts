@@ -315,20 +315,24 @@ export function deskCount(members: number): number {
 }
 
 export function workshopLayout(shop: Workshop) {
-  const bench = deskCount(shop.members) / 4 + 2;
+  const seats = deskCount(shop.members);
+  const vertical = seats <= 12;
+  const bench = vertical ? 6 : seats / 4 + 2;
+  const height = Math.max(5, vertical ? seats / 2 + 3 : 12);
   const store = bench + 1;
   const gallery = shop.kind === "PJ" && shop.stage >= 2;
-  return { bench, store, gallery, width: store + (gallery ? 11 : 5), height: 12 };
+  return { vertical, bench, store, gallery, width: store + (gallery ? 11 : 5), height };
 }
 
-export function workshopFloor({ bench, store, width, height }: ReturnType<typeof workshopLayout>, { x, y }: Tile): boolean {
+export function workshopFloor({ vertical, bench, store, width, height }: ReturnType<typeof workshopLayout>, { x, y }: Tile): boolean {
   if (x < 0 || x >= width || y < 1 || y >= height) return false;
   // 島の両側と上下、島の間に通路を残す。
-  if (x < bench) return x === 0 || x === bench - 1 || y === 1 || y === 6 || y === 11;
-  if (y < 8) return false;
-  if (x === bench || x === store + 5) return y === 11;
-  if (x < store + 5) return y !== 8 || x >= store + 2;
-  return y % 2 === 1 || x >= store + 8;
+  if (x < bench) return x === 0 || x === bench - 1 || y === 1 || (!vertical && y === 6) || y === height - 1;
+  const row = y - (height - 4);
+  if (row < 0) return false;
+  if (x === bench || x === store + 5) return row === 3;
+  if (x < store + 5) return row !== 0 || x >= store + 2;
+  return row % 2 === 1 || x >= store + 8;
 }
 
 export function isWestWorkshop(lot: Lot): boolean {
@@ -346,11 +350,11 @@ export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
     const tile = { x: lot.x + (isWestWorkshop(lot) ? 2 : 1), y: lot.y + lot.height - 1 };
     const layout = workshopLayout(shop);
     const { width, height, store } = layout;
-    doors.push({ tile, to: { map: id, tile: { x: store + 2, y: 10 } } });
+    doors.push({ tile, to: { map: id, tile: { x: store + 2, y: height - 2 } } });
     maps.set(id, {
       id, width, height, lots: [],
       regions: [{ x: 0, y: 0, width, height, name: shop.name + "の工房", bgm: "workshop" }],
-      doors: [{ tile: { x: store + 2, y: 11 }, to: { map: outside.id, tile: { x: tile.x, y: tile.y + 1 } } }],
+      doors: [{ tile: { x: store + 2, y: height - 1 }, to: { map: outside.id, tile: { x: tile.x, y: tile.y + 1 } } }],
       walkable: p => workshopFloor(layout, p),
     });
     return { ...lot, built: true };
