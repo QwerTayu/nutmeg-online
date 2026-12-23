@@ -1,7 +1,7 @@
 import { avatarIcon } from "./avatar";
 import type { MemberId, Visitor } from "@nutmeg/shared";
 import { element } from "./element";
-import { type OnlineRow, avatarHue, namesThatFit } from "./online";
+import { type OnlineRow, avatarHue, membersKey, namesThatFit } from "./online";
 import { visitSpan, visitTotal } from "./visitors";
 
 // 名前と名前の間（index.html の #online-names の gap と同じ）。
@@ -18,9 +18,11 @@ export class OnlineBar {
   private readonly list = element("online-rows", HTMLUListElement);
   private readonly visitStatus = element("visit-status", HTMLParagraphElement);
   private readonly visitRows = element("visit-rows", HTMLUListElement);
+  private readonly visitSelfNote = element("visit-self-note", HTMLParagraphElement);
   private readonly requestHistory: () => void;
   private shownKey = "";
   private rows: readonly OnlineRow[] = [];
+  private members: string | null = null;
 
   // requestHistory は、一覧を開いたときに、今日来た人をサーバーに頼む。返事は showHistory に渡す。
   constructor(requestHistory: () => void) {
@@ -50,6 +52,11 @@ export class OnlineBar {
     if (key === this.shownKey) return;
     this.shownKey = key;
     this.rows = rows;
+    // 一覧を開いている間に人が入ったり出たりしたら、今日来た人を頼み直す（開き直さなくても変わる）。
+    const members = membersKey(rows);
+    const changed = this.members !== null && members !== this.members;
+    this.members = members;
+    if (changed && !this.panel.hidden) this.requestHistory();
     this.count.textContent = `町に ${rows.filter(row => !row.bot).length} 人`;
     const me = rows.find(row => row.you);
     if (me) element("my-face", HTMLElement).replaceChildren(face(me));
@@ -84,6 +91,7 @@ export class OnlineBar {
 
   // 今日来た人を、サーバーが並べた順（まだいる人が先）に、来た・帰った時刻と、これまでの日数・合わせた時間を添えて出す。
   showHistory(visitors: readonly Visitor[], you: MemberId | null): void {
+    const now = Date.now();
     this.visitRows.replaceChildren(
       ...visitors.map(({ memberId, name, visits, days, totalMs }) => {
         const item = document.createElement("li");
@@ -93,7 +101,7 @@ export class OnlineBar {
         spans.append(
           ...visits.map((visit) => {
             const span = document.createElement("span");
-            span.textContent = visitSpan(visit);
+            span.textContent = visitSpan(visit, now);
             return span;
           }),
         );
@@ -106,6 +114,8 @@ export class OnlineBar {
     );
     this.visitStatus.textContent = "まだ誰も来ていません";
     this.visitStatus.hidden = visitors.length > 0;
+    // 町にいる自分が一覧にいないのは、自分が記録を切っているとき。わけを書く。
+    this.visitSelfNote.hidden = !(you !== null && this.rows.some((row) => row.you) && !visitors.some((v) => v.memberId === you));
   }
 
   // 1 行に入らない名前を隠し、隠した人数を「ほか 2 人」と出す。
