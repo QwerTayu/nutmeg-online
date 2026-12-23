@@ -1,4 +1,4 @@
-// 町の物。どれも足元の真ん中が原点で、1 ボクセル = タイルの 1/16。
+// 町の物。どれも足元の真ん中が原点で、1 マス = 23 ボクセル。
 import { Grid, hash } from "./grid.js";
 
 const q = n => Math.round(n * 4) / 4;
@@ -52,10 +52,6 @@ function opening(g, cx, y0, w, h, z, depth, inside, frame = "cream") {
 }
 const planks = (x, y) => `timber:${mod(x, 4) === 0 ? 0.5 : hash(Math.floor(x / 4), 3) > 0.5 ? 2 : 1.6}`;
 const iron = "slate:0.5";
-function window_(g, cx, y0, z, lit) {
-  opening(g, cx, y0, 8, 13, z, 3, (x, y) => (Math.floor(x) === 0 || y === 5 ? "timber:1" : lit ? `glow:${y > 5 ? 1 : 0}` : x + y > 6 ? "sea:2" : "sea:1"));
-  g.box(cx - 6, y0 - 2, z + 1, cx + 5, y0 - 1, z + 2, (x, y) => `cream:${y === y0 - 1 ? 2.5 : 1.25}`);
-}
 // 瓦 1 枚の色。列ごとに半分ずらし、下の縁を明るくする
 const tile = (u, r, lip, seed = 0, mat = "red") => {
   const n = Math.floor((u + mod(r, 2) * 3) / 6), v = [1.5, 1.75, 2, 2, 2.25, 2.5][Math.floor(hash(n, r, seed) * 6)];
@@ -173,7 +169,7 @@ export function belfry(stage) {
   return g;
 }
 
-// 速報の掲示板。文字の面（62×34）は scenes.js で貼る。
+// 速報の掲示板。文字の面（62×34）は news.js で作る。
 export function board() {
   const g = new Grid(-46, 0, -13, 45, 82, 16);
   for (const x of [-36, 29]) {
@@ -181,8 +177,8 @@ export function board() {
     g.box(x, 6, -4, x + 6, 66, 2, (a, y) => `timber:${a === x || a === x + 6 ? 0.75 : hash(a, y >> 4) > 0.6 ? 1.5 : 1.15}`);
     for (const y of [14, 58]) g.box(x - 1, y, -5, x + 7, y + 2, 3, (a, b) => `slate:${b === y + 2 ? 2 : 1}`);
   }
-  // 額縁と、奥まった石板
-  g.box(-34, 20, -3, 33, 58, 1, "board:0").box(-35, 18, -3, 34, 21, 4, (x, y) => `timber:${y === 21 ? 2.5 : mod(x, 17) === 0 ? 0.75 : 1.75}`).box(-35, 56, -3, 34, 59, 4, (x, y) => `timber:${y === 59 ? 2.5 : 1.5}`);
+  // 額縁と、奥まった板の面
+  g.box(-34, 20, -3, 33, 58, 1, "timber:1.5").box(-35, 18, -3, 34, 21, 4, (x, y) => `timber:${y === 21 ? 2.5 : mod(x, 17) === 0 ? 0.75 : 1.75}`).box(-35, 56, -3, 34, 59, 4, (x, y) => `timber:${y === 59 ? 2.5 : 1.5}`);
   for (const x of [-35, 31]) g.box(x, 22, -3, x + 3, 55, 4, (a) => `timber:${a === x ? 2.25 : 1.5}`);
   for (const x of [-36, 29]) for (const y of [17, 54]) g.box(x, y, 3, x + 6, y + 6, 5, (a, b) => (a > x + 2 && a < x + 4 && b > y + 2 && b < y + 4 ? "gold:2" : (x < 0 ? a - x : x + 6 - a) + (y < 30 ? b - y : y + 6 - b) > 8 ? null : "gold:1"));
   // 小さな瓦屋根
@@ -197,43 +193,6 @@ export function board() {
     g.box(x, y, 4, x + w, y + h, 4, (a, b) => (b === y && a > x + w - 3 ? null : b < y + h - 2 && mod(b, 3) === 0 && a > x + 1 && a < x + w - 1 - hash(b, x) * 4 ? "leather:1.5" : c)); g.set(x + (w >> 1), y + h, 5, "red:3");
   }
   g.box(-33, 12, -1, 28, 13, 3, "timber:1");
-  return g;
-}
-
-// 工房の 1 段目。石の腰、漆喰、木の骨組み、片側に寄せた煙突。
-// home は、丘の家に使う看板のない形。roof は瓦の素材、shut は鎧戸の素材、loft は天窓、stack は煙突の位置。
-export function workshop({ roof = "red", home = false, shut = "sea", loft = true, stack = 0 } = {}) {
-  const g = new Grid(-58, 0, -42, 57, 108, 50), X = 46, Z = 28;
-  masonry(g, -X - 1, 0, -Z - 1, X, 15, Z, "stone", { w: 12 });
-  const wall = (u, y, s) => { const p = hash(u >> 3, y >> 2, s), bare = y < 24 + hash(u >> 2, s) * 6 && hash(u >> 4, s, 4) > 0.62; return bare ? brick("hide", u, y, { w: 8, h: 4, seed: s, base: 1.25 }) ?? "stone:0.75" : `cream:${q(2.25 + (p > 0.8 ? 0.25 : p < 0.15 ? -0.25 : 0) - (y > 46 ? 0.5 : 0))}`; };
-  g.box(-X, 16, -Z, X - 1, 50, Z - 1, (x, y, z) => (z === Z - 1 || z === -Z ? wall(x + 100, y, 1) : x === -X || x === X - 1 ? wall(z + 100, y, 2) : "cream:1"));
-  for (let i = 0; i <= Z; i++) g.box(-X, 51 + i, -Z + i, X - 1, 51 + i, Z - 1 - i, (x, y, z) => wall(z + 100, y + 20, 3));
-  const beam = (x0, y0, z0, x1, y1, z1) => g.box(x0, y0, z0, x1, y1, z1, (x, y, z) => `timber:${y === y1 ? 1.5 : hash((x + z) >> 3, y >> 3) > 0.6 ? 1.15 : 0.9}`);
-  for (const z of [Z, -Z - 1]) { beam(-X - 1, 16, z, X, 18, z); beam(-X - 1, 47, z, X, 50, z); for (const x of [-X - 1, -18, 14, X - 3]) beam(x, 16, z, x + 4, 50, z); }
-  for (const x of [X, -X - 1]) { beam(x, 16, -Z, x, 18, Z - 1); beam(x, 48, -Z, x, 51, Z - 1); for (const z of [-Z - 1, -2, Z - 3]) beam(x, 16, z, x, 50, z + 3); beam(x, 52, -2, x, 72, 1); for (let i = 0; i < 18; i++) { beam(x, 52 + i, -20 + i, x, 54 + i, -18 + i); beam(x, 52 + i, 17 - i, x, 54 + i, 19 - i); } }
-  for (let i = 0; i < 24; i++) beam(-X + 4 + i, 19 + i, Z, -X + 7 + i, 20 + i, Z);
-  // 扉は左右 2 枚。上に庇
-  opening(g, -2, 0, 24, 36, Z, 4, (x, y) => (y === 8 || y === 26 ? iron : Math.abs(x) < 1 ? "timber:0.25" : Math.abs(Math.abs(x) - 3) < 1 && y > 15 && y < 19 ? "gold:2" : planks(Math.floor(x) + 40)));
-  g.box(-16, 0, Z + 1, 12, 2, Z + 7, (x, y) => `cream:${y === 2 ? 2.25 : 1.25}`);
-  // 窓。鎧戸は片方だけ半開き
-  g.box(23, 24, Z, 38, 41, Z + 1, "timber:1.25").box(25, 26, Z, 36, 39, Z + 1, (x, y) => (x === 30 || x === 31 || y === 32 ? "timber:1.5" : `glow:${y > 32 ? 1.25 : 0.25}`)).cut(25, 26, Z + 1, 36, 39, Z + 1);
-  g.box(39, 24, Z + 1, 45, 41, Z + 1, (x, y) => `${shut}:${mod(y, 3) === 0 ? 0.75 : 1.5}`).box(21, 24, Z + 1, 22, 41, Z + 8, (x, y) => `${shut}:${mod(y, 3) === 0 ? 0.75 : 1.5}`);
-  g.box(23, 19, Z + 1, 38, 23, Z + 5, (x, y) => `timber:${y === 23 ? 0.5 : 1.75}`);
-  for (let i = 0; i < 8; i++) { const x = 23 + i * 2, h = 1 + Math.floor(hash(i, 40) * 3); g.box(x, 24, Z + 3, x + 1, 23 + h, Z + 4, `grass:${1 + hash(i, 41)}`); if (i % 3 !== 1) g.box(x, 24 + h, Z + 3, x + 1, 25 + h, Z + 4, i % 2 ? "red:3" : "gold:2"); }
-  // 大きな切妻屋根。軒を深く出す
-  for (let r = 0; r < 12; r++) { const y = 45 + r * 3, e = Z + 7 - r * 3;
-    for (const s of [-1, 1]) g.box(-X - 7, y, s > 0 ? e - 4 : -e - 1, X + 6, y + 2, s > 0 ? e : -e + 3, (x, b) => (x < -X - 5 || x > X + 4 ? `timber:${b === y + 2 ? 2 : 1}` : tile(x + 90, r, b === y, s + 3, roof))); }
-  g.box(-X - 7, 80, -3, X + 6, 83, 2, (x, y) => `${roof}:${y === 83 ? 2.75 : mod(x, 10) === 0 ? 0.75 : 1.75}`);
-  // 天窓
-  if (loft) g.box(20, 58, 8, 36, 74, 26, (x, y, z) => (z === 26 ? (x > 23 && x < 33 && y > 61 && y < 70 ? (x === 28 || y === 66 ? "timber:1" : "sea:1.5") : x < 22 || x > 34 || y > 71 ? "timber:1" : "cream:2") : "cream:1.5"));
-  for (let i = 0; loft && i < 6; i++) g.box(17 + i * 2, 74 + i * 2, 4, 39 - i * 2, 75 + i * 2, 29, (x, y, z) => tile(z + 60, i, false, 9, roof));
-  masonry(g, -36 + stack, 50, -18, -23 + stack, 98, -5, "slate", { quoin: "slate", w: 7 });
-  g.box(-38 + stack, 96, -20, -21 + stack, 98, -3, (x, y) => `slate:${y === 98 ? 3 : 2}`).box(-33 + stack, 99, -15, -26 + stack, 104, -8, (x, y) => `hide:${y > 102 ? 2 : 1}`).cut(-31 + stack, 100, -13, -28 + stack, 104, -10);
-  if (home) return g;
-  // 袖看板。槌の絵
-  g.box(-28, 44, Z + 1, -27, 46, Z + 17, iron).box(-28, 28, Z + 4, -27, 42, Z + 16, (x, y, z) => (y === 28 || y === 42 || z === Z + 4 || z === Z + 16 ? "gold:1" : "timber:1.25"));
-  for (const x of [-29, -26]) g.box(x, 30, Z + 9, x, 36, Z + 10, "hide:2.5").box(x, 36, Z + 7, x, 39, Z + 13, "steel:1.5");
-  ivy(g, X, 10, 2, 46, Z + 1); for (let i = 0; i < 30; i++) for (let y = 2; y < 52 - i; y++) if (hash(i >> 1, y >> 1, 31) > 0.38) g.set(X + 1, y, Z - i, `grass:${q(0.75 + hash(i >> 1, y >> 1, 32) * 1.5)}`);
   return g;
 }
 

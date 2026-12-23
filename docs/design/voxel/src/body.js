@@ -30,17 +30,25 @@ export function baseBody() {
 }
 
 // 頭は 10×9×9。目の高さは下から 3〜4 段目に置き、額と髪の量で幼さを出す。
-export function head(p, { brow = 1, beard = false } = {}) {
+// 目の形。上の 2 行が目、w は白目、I と i は瞳、l は上のまぶた
+const EYES = {
+  round: ["..wI..Iw..", "..wi..iw.."],
+  bright: ["..Iw..wI..", "..Ii..iI.."],
+  calm: ["..ll..ll..", "..wi..iw.."],
+  smile: ["..ll..ll..", ".l......l."],
+};
+export function head(p, { brow = 1, beard = "none", eyes = "round" } = {}) {
   const h = (p.head = new Vox());
   h.box(-5, 0, -4, 4, 8, 4, (x, y) => (y === 0 ? "skin:1" : y >= 6 ? "skin:3" : "skin:2"));
   h.paint("front", -5, 5, 4, [
     "..bb..bb..",
-    "..wI..Iw..",
-    "..wi..iw..",
+    ...EYES[eyes],
     ".c..nn..c.",
     "....mm....",
-  ], { b: `hair:${brow}`, w: "white:0", I: "iris:0", i: "iris:1", n: "skin:1", c: "blush:0", m: "mouth:0" });
-  if (beard) {
+  ], { b: `hair:${brow}`, w: "white:0", I: "iris:0", i: "iris:1", n: "skin:1", c: "blush:0", m: "mouth:0", l: "lash:0" });
+  if (beard === "stubble") h.paint("front", -5, 1, 5, [".bb....bb.", "..bbbbbb.."], { b: "hair:1" });
+  if (beard === "mustache") h.paint("front", -5, 2, 5, ["..cc..cc..", ".bb....bb."], { b: "hair:1", c: "hair:2" });
+  if (beard === "full") {
     h.paint("front", -5, 2, 5, ["b..cccc..b", "bbc....cbb", "bbbccccbbb", ".bbbbbbbb."], { b: "hair:1", c: "hair:3" });
     h.box(-6, 0, 1, -6, 4, 4, "hair:1").box(5, 0, 1, 5, 4, 4, "hair:1");
     h.box(-4, -1, 3, 3, -1, 5, "hair:1").box(-2, -2, 3, 1, -2, 5, "hair:2");
@@ -90,6 +98,37 @@ export const HAIR = {
   },
 };
 
+Object.assign(HAIR, {
+  buzz(h) {
+    h.box(-5, 9, -4, 4, 9, 4, (x, y, z) => `hair:${(x + z) & 2 ? 1 : 2}`).box(-5, 4, -5, 4, 8, -5, "hair:1").box(-6, 5, -4, -6, 8, 1, "hair:1").box(5, 5, -4, 5, 8, 1, "hair:1");
+    h.paint("front", -5, 8, 5, ["bbbbbbbbbb", "b........b"], { b: "hair:1" });
+  },
+  tail(h) {
+    // 高い位置で 1 つに結ぶ。毛先は左へ流す
+    h.box(-5, 9, -4, 4, 9, 4, strand).box(-6, 4, -4, -6, 9, 3, strand).box(5, 4, -4, 5, 9, 3, strand).box(-5, 3, -5, 4, 9, -5, strand);
+    h.paint("front", -5, 9, 5, ["bbbbabbbbb", "bbba..abbb", "ba......ab"], { a: "hair:1", b: "hair:2" });
+    h.box(-2, 8, -7, 1, 11, -6, "red:2").box(-2, 9, -9, 2, 12, -8, "hair:3");
+    [[8, 0], [6, 0], [4, 1], [2, 1], [0, 2], [-2, 3]].forEach(([y, dx], i) => h.box(-2 + dx, y, -10 + (i > 3 ? 1 : 0), 1 + dx - (i > 4 ? 1 : 0), y + 1, -8, `hair:${[3, 2, 2, 1, 2, 1][i]}`));
+  },
+  curly(h) {
+    // 2 マスの巻き毛の塊を、頭のまわりへ互い違いに付ける
+    const curl = (x, y, z) => { const v = ((x >> 1) * 5 + (y >> 1) * 3 + (z >> 1) * 7) & 7; return `hair:${v < 2 ? 1 : v > 5 ? 3 : 2}`; };
+    h.box(-6, 9, -5, 5, 10, 4, curl).box(-4, 11, -4, 3, 11, 3, curl).box(-7, 2, -4, -6, 9, 3, curl).box(5, 2, -4, 6, 9, 3, curl).box(-5, 1, -6, 4, 9, -5, curl).box(-3, 2, -7, 2, 8, -7, curl);
+    for (const [x, y, w] of [[-6, 8, 3], [-3, 9, 2], [-1, 8, 3], [2, 9, 2], [4, 8, 2]]) h.box(x, y, 5, x + w - 1, y + 2, 6, curl);
+    h.box(-7, 5, 4, -6, 8, 5, curl).box(5, 6, 4, 6, 9, 5, curl);
+  },
+  long(h) {
+    h.box(-5, 9, -4, 4, 9, 4, strand).box(-6, -3, -4, -6, 9, 3, strand).box(5, -3, -4, 5, 9, 3, strand).box(-5, -5, -5, 4, 9, -5, strand).box(-4, -7, -6, 3, 6, -6, strand);
+    h.paint("front", -5, 9, 5, ["bbbabbbbbb", "bba..abbbb", "ba.....abb", "b.......ab"], { a: "hair:1", b: "hair:2" });
+    h.box(-6, -2, 4, -6, 6, 4, "hair:2").box(5, -3, 4, 5, 7, 4, "hair:2").del(-6, -3, -4).del(5, -3, 3).box(6, 3, 1, 6, 5, 3, "sea:3").set(6, 4, 2, "gold:2");
+  },
+  bun(h) {
+    h.box(-5, 9, -4, 4, 9, 4, strand).box(-6, 4, -4, -6, 9, 3, strand).box(5, 4, -4, 5, 9, 3, strand).box(-5, 2, -5, 4, 9, -5, strand);
+    h.paint("front", -5, 9, 5, ["bbbbbbabbb", "bbbbba.abb", "abba....ab"], { a: "hair:1", b: "hair:2" });
+    h.box(-3, 10, -5, 2, 13, -1, (x, y, z) => ((x === -3 || x === 2) && (y === 13 || z === -5) ? null : `hair:${y === 13 ? 3 : (x + y) & 1 ? 2 : 1}`)).box(-5, 11, -3, 4, 11, -3, "timber:2");
+  },
+});
+
 export const SPECIES = {
   human() {},
   elf(p) {
@@ -119,6 +158,15 @@ export const SPECIES = {
     const t = (p.tail = new Vox());
     const path = [[0, 0], [0, -1], [-1, -2], [-1, -3], [0, -4], [1, -5], [2, -5], [3, -5], [4, -5], [5, -4]];
     path.forEach(([y, z], i) => t.box(-1, y, z - 1, 0, y + 1, z, i > 7 ? "cream:3" : i % 3 === 2 ? "hair:1" : "hair:2"));
+  },
+  dog(p) {
+    // 垂れ耳。根元は頭の上、先は頬の横へ落とす
+    for (const [n, s] of [["earL", 1], ["earR", -1]]) {
+      const e = (p[n] = new Vox()), at = (i, y, z, c) => e.set(s > 0 ? i : -i - 1, y, z, c);
+      for (let z = -2; z <= 1; z++) { at(4, 10, z, "hair:2"); at(5, 10, z, "hair:3"); at(6, 10, z, "hair:3"); for (let y = 4; y < 10; y++) if (!(y === 4 && (z === -2 || z === 1))) { at(6, y, z, `hair:${y < 6 ? 0 : 1}`); if (y > 4 && y < 9) at(7, y, z, `hair:${y > 7 ? 2 : 1}`); } }
+    }
+    const t = (p.tail = new Vox());
+    [[0, 0], [1, -1], [2, -2], [4, -3], [6, -3], [8, -2]].forEach(([y, z], i) => t.box(-1, y, z - 1, 0, y + 2, z, i > 3 ? "cream:3" : i & 1 ? "hair:3" : "hair:2"));
   },
   rabbit(p) {
     for (const [n, x, bend] of [["earL", 1, false], ["earR", -4, true]]) {

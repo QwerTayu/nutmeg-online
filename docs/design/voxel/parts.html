@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>部品のボクセル見本</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="sample.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="ボクセルの町と住人。横ドラッグまたは左右キーで回転"></canvas>
+<p id="wait">読み込み中</p>
+<form onsubmit="return false">
+<fieldset><legend>場面</legend><div id="place"></div></fieldset>
+<fieldset><legend>人物</legend><div id="who"></div></fieldset>
+<fieldset><legend>衣装</legend><div id="outfit"></div></fieldset>
+<fieldset><legend>動作</legend><div id="motion"></div></fieldset>
+<fieldset><legend>視点</legend><div id="cam"></div></fieldset>
+<fieldset><legend>時刻</legend><div id="time"></div></fieldset>
+<nav><a href="index.html">港町</a><a href="create.html">住人を作る</a></nav>
+</form>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>

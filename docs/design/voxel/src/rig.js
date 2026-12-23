@@ -1,7 +1,7 @@
 // 部品を three.js の階層に組み、隣のマスから計算した遮蔽を頂点色に焼き込む。
 import * as THREE from "three";
 import { baseBody, head, HAIR, SPECIES, JOINTS, PARENT } from "./body.js";
-import { OUTFITS, HATS } from "./outfits.js";
+import { OUTFITS, HATS, MAIN } from "./outfits.js";
 import { RAMPS, SKINS, HAIRS } from "./palette.js";
 
 const FACES = [
@@ -54,19 +54,22 @@ export const material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 export function build(spec) {
   const p = baseBody();
-  head(p, { beard: spec.beard });
+  head(p, { beard: spec.beard, eyes: spec.eyes });
   HAIR[spec.hair](p.head);
   OUTFITS[spec.outfit](p);
   HATS[spec.hat](p.head);
   SPECIES[spec.species](p);
 
-  const ramps = { ...RAMPS, skin: SKINS[spec.skin], hair: HAIRS[spec.hairColor] };
+  // かぶり物の色は染めない。染めるのは、衣装の主な布だけ
+  if (spec.dye && spec.dye !== MAIN[spec.outfit]) for (const [n, v] of Object.entries(p)) if (n !== "head") for (const [k, c] of v.cells) if (c.startsWith(MAIN[spec.outfit] + ":")) v.cells.set(k, "dye:" + c.split(":")[1]);
+  const ramps = { ...RAMPS, skin: SKINS[spec.skin], hair: HAIRS[spec.hairColor], dye: RAMPS[spec.dye] };
   const skin = ramps.skin.map(h => new THREE.Color(h));
-  const iris = l => new THREE.Color(ramps[spec.eye][l]);
+  const iris = l => new THREE.Color(RAMPS[spec.eye][l]);
   const cache = new Map([
     ["white:0", new THREE.Color("#f6f0e2")], ["iris:0", iris(0).lerp(iris(1), 0.5)], ["iris:1", iris(2)],
     ["blush:0", skin[2].clone().lerp(new THREE.Color("#c25547"), 0.32)],
     ["mouth:0", skin[0].clone().lerp(new THREE.Color("#7d3038"), 0.45)],
+    ["lash:0", skin[0].clone().lerp(new THREE.Color("#1e1c2a"), 0.6)],
     ["inner:0", skin[2].clone().lerp(new THREE.Color("#d972a6"), 0.22)],
   ]);
   const color = name => {
@@ -95,7 +98,7 @@ export function build(spec) {
     if (n.startsWith("ear")) m.position.z = -0.5;
     // 関節で重なる袖や裾の面が、同じ平面に並んでちらつくのを避ける
     if (/^(fore|shin)/.test(n)) m.scale.setScalar(0.975);
-    if (spec.species === "cat" && spec.hat === "cap" && n.startsWith("ear")) m.position.y = 2;
+    if (spec.species === "cat" && ["cap", "straw"].includes(spec.hat) && n.startsWith("ear")) m.position.y = 2;
     faces += m.geometry.index.count / 6;
     node(n).add(m);
   }

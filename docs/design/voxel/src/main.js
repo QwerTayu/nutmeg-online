@@ -39,7 +39,7 @@ function frame(now) {
   const w = canvas.clientWidth, h = canvas.clientHeight, r = Math.min(devicePixelRatio, 2);
   if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) { renderer.setPixelRatio(r); renderer.setSize(w, h, false); }
   camera.aspect = w / h;
-  const P = place, town = st.cam === "town" && !["parts", "stages"].includes(st.place), solo = actors.length === 1;
+  const P = place, town = st.cam === "town" && !["parts", "stages", "shops"].includes(st.place), solo = actors.length === 1;
   for (const a of actors) {
     a.root.position.set(a.x, 0, a.z); a.root.rotation.y = a.face + (P.spin ? 0 : st.turn);
     const [rx, rz, mz] = P.loop ?? [42, 17, -2];
@@ -53,8 +53,8 @@ function frame(now) {
   camera.fov = town ? 40 : P.fov ?? 26;
   const tan = Math.tan((camera.fov * Math.PI) / 360);
   const wide = town ? 0 : P.wide ?? (solo ? 34 : 104), tall = P.tall ?? (solo ? 50 : 54);
-  // 町の距離: 1 マス（16）が 48 CSS px になる高さ
-  const d = town ? (h / 48) * 16 / (2 * tan) : Math.max(tall / (2 * tan), wide / (2 * tan * camera.aspect));
+  // 町の距離: 1 マス（23）が 48 CSS px になる高さ
+  const d = town ? (h / 48) * 23 / (2 * tan) : Math.max(tall / (2 * tan), wide / (2 * tan * camera.aspect));
   const el = town ? 0.62 : P.el ?? 0.3, ty = town ? 6 : P.ty ?? 18, turn = P.spin ? st.turn : 0;
   const sag = town ? 0 : st.pad ?? 0;
   camera.position.set(-Math.sin(turn) * Math.cos(el) * d, ty + Math.sin(el) * d, Math.cos(turn) * Math.cos(el) * d); camera.lookAt(0, ty - sag * d * tan * 2, 0);
@@ -66,7 +66,7 @@ function go() {
   for (const b of Object.values(built)) b.visible = false;
   place = PLACES[st.place]; built[st.place] ??= scene.add(place.make()).children.at(-1); built[st.place].visible = true;
   st.turn = 0; light.reach(place.light); light.set(st.time);
-  for (const [id, on] of [["who", !place.spots || place.spots.length > 1], ["outfit", !place.spots || place.spots.length > 1], ["motion", !place.spots || place.spots.length > 1], ["cam", !["parts", "stages"].includes(st.place)]]) $(id).parentElement.hidden = !on;
+  for (const [id, on] of [["who", !place.spots || place.spots.length > 1], ["outfit", !place.spots || place.spots.length > 1], ["motion", !place.spots || place.spots.length > 1], ["cam", !["parts", "stages", "shops"].includes(st.place)]]) $(id).parentElement.hidden = !on;
 }
 function set(g, v) {
   st[g] = v; press(g, v);
@@ -75,7 +75,7 @@ function set(g, v) {
   if (g === "who" || g === "outfit") cast();
 }
 const row = (id, g, list) => ($(id).innerHTML = list.map(([v, l]) => `<button type="button" data-g="${g}" data-v="${v}">${l}</button>`).join(""));
-row("place", "place", [["dock", "住人"], ["plaza", "広場"], ["parts", "地面と小物"], ["stages", "鐘楼の段階"]]);
+row("place", "place", [["dock", "住人"], ["parts", "地面と小物"], ["stages", "鐘楼の段階"], ["shops", "工房の段"]]);
 row("who", "who", [["all", "全員"], ...CAST.map(c => [c.id, c.label])]);
 row("outfit", "outfit", [["", "各自の衣装"], ["deckhand", "荷役"], ["navigator", "航海士"], ["smith", "職人"], ["merchant", "商人"]]);
 row("motion", "motion", [["idle", "待機"], ["walk", "歩行"], ["wave", "挨拶"]]);
