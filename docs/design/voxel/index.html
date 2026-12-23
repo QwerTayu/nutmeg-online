@@ -2,8 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<title>町の住人のボクセル見本</title>
-<meta name="claude:search" content="Interactive 3D viewer of four voxel townspeople on a harbor dock: a human deckhand, an elf navigator, a cat smith and a rabbit merchant. Drag to turn them, swap outfits, and switch between idle, walk and wave, close and town distance, day and dusk. A voxel character sample for a browser town game.">
+<title>町のボクセル見本</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root{color-scheme:dark}
@@ -16,6 +15,7 @@ canvas:active{cursor:grabbing}
 form{display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:center;padding:12px 16px 16px}
 fieldset{border:0;margin:0;padding:0;display:flex;align-items:center;max-width:100%}
 legend{float:left;padding:0 10px 0 0;font-size:14px;color:#dfd6c3;white-space:nowrap}
+fieldset[hidden]{display:none}
 fieldset div{display:flex;overflow-x:auto;background:#1e1c2a;border-radius:14px;padding:4px}
 button{flex:none;font:inherit;font-size:15px;color:inherit;background:none;border:0;border-radius:10px;min-height:44px;padding:0 13px;cursor:pointer}
 button[aria-pressed=true]{background:#f2c14e;color:#1e1c2a;font-weight:600}
@@ -24,9 +24,10 @@ button[aria-pressed=true]{background:#f2c14e;color:#1e1c2a;font-weight:600}
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
 </head>
 <body>
-<canvas id="view" tabindex="0" aria-label="ボクセルの住人 4 人。横ドラッグまたは左右キーで回転"></canvas>
+<canvas id="view" tabindex="0" aria-label="ボクセルの町と住人。横ドラッグまたは左右キーで回転"></canvas>
 <p id="wait">読み込み中</p>
 <form onsubmit="return false">
+<fieldset><legend>場面</legend><div id="place"></div></fieldset>
 <fieldset><legend>人物</legend><div id="who"></div></fieldset>
 <fieldset><legend>衣装</legend><div id="outfit"></div></fieldset>
 <fieldset><legend>動作</legend><div id="motion"></div></fieldset>

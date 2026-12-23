@@ -30,7 +30,7 @@ export function baseBody() {
 }
 
 // 頭は 10×9×9。目の高さは下から 3〜4 段目に置き、額と髪の量で幼さを出す。
-export function head(p, { eye = "sea", brow = 1, beard = false } = {}) {
+export function head(p, { brow = 1, beard = false } = {}) {
   const h = (p.head = new Vox());
   h.box(-5, 0, -4, 4, 8, 4, (x, y) => (y === 0 ? "skin:1" : y >= 6 ? "skin:3" : "skin:2"));
   h.paint("front", -5, 5, 4, [

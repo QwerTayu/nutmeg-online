@@ -5,11 +5,12 @@ import { mesh, material } from "./rig.js";
 import { RAMPS } from "./palette.js";
 
 const color = name => { const [m, l] = name.split(":"); return new THREE.Color(RAMPS[m][l]); };
-const put = (scene, vox, x, y, z, ry = 0) => {
+export const place = (scene, vox, x, y, z, ry = 0) => {
   const m = new THREE.Mesh(mesh(vox, color), material);
   m.position.set(x, y, z); m.rotation.y = ry; m.castShadow = m.receiveShadow = true;
   scene.add(m); return m;
 };
+const put = place;
 
 function deck() {
   // 板は幅 6。継ぎ目をずらし、隙間は 1 マス下げる。128×72 の 1 枚を、上下左右につながる形にして並べる。
@@ -23,13 +24,13 @@ function deck() {
   }
   return v;
 }
-function crate(n, lid) {
+export function crate(n, lid) {
   return new Vox().box(0, 0, 0, n, n, n, (x, y, z) => {
     const e = [x, y, z].filter(a => a <= 1 || a >= n - 1).length;
     return e >= 2 ? `leather:${y === n ? 3 : 2}` : y >= n - 1 ? (x % 4 === 3 ? "leather:0" : "leather:2") : null;
   }).box(1, 1, 1, n - 1, n - 1, n - 1, (x, y, z) => (y % 4 === 3 ? "leather:0" : "leather:1")).box(3, 5, n, 6, 8, n, lid);
 }
-function barrel() {
+export function barrel() {
   const v = new Vox();
   for (let y = 0; y < 16; y++) {
     const r = y < 2 || y > 13 ? 5 : 6;
@@ -47,13 +48,13 @@ function lamp() {
   for (const x of [4, 9]) for (const z of [-3, 2]) v.box(x, 35, z, x, 41, z, "slate:1");
   return v;
 }
-function bollard() {
+export function bollard() {
   const v = new Vox().box(-3, 0, -3, 2, 6, 2, "slate:1").box(-4, 7, -4, 3, 9, 3, (x, y) => `slate:${y === 9 ? 3 : 2}`);
-  v.shell(-4, 2, -4, 3, 4, 3, (x, y, z) => `rope:${(x + z + y) & 1 ? 1 : 2}`).box(4, 0, 0, 9, 0, 1, "rope:1").box(8, 0, 2, 9, 0, 9, "rope:2");
+  v.shell(-4, 2, -4, 3, 4, 3, (x, y, z) => `rope:${(x + z + y) & 1 ? 1 : 2}`).box(3, 0, 3, 3, 2, 4, "rope:1").box(4, 0, 0, 9, 0, 1, "rope:1").box(3, 0, 0, 4, 1, 4, "rope:1").box(8, 0, 2, 9, 0, 9, "rope:2");
   return v;
 }
 
-// 対岸の港町。霧で薄れる遠景なので、1 マスを 4 倍にして形だけ見せる。
+// 対岸の港町。霧で薄れる遠景なので、1 マスを 3 倍にして形だけ見せる。
 function town(scene) {
   const house = (w, h, wall, roof, tower) => {
     const v = new Vox().box(0, 0, 0, w, h, 6, (x, y) => (y % 5 === 3 && x % 4 === 2 && y > 2 ? "navy:2" : wall));
@@ -67,7 +68,9 @@ function town(scene) {
   const quay = put(scene, new Vox().box(0, 0, 0, 190, 3, 1, (x, y) => (y === 3 ? "slate:3" : "slate:2")), -290, -16, -326); quay.scale.setScalar(3); quay.castShadow = false;
 }
 
-export function stage(scene) {
+// 住人を並べる船着場
+export function dock() {
+  const scene = new THREE.Group();
   const plank = put(scene, deck(), -64, 0, -40);
   for (let i = -2; i <= 2; i++) for (let j = 0; j < 3; j++) if (i || j) { const c = plank.clone(); c.position.set(-64 + i * 128, 0, -40 + j * 72); scene.add(c); }
   put(scene, crate(17, "red:2"), -66, 0, -36, 0.06);
@@ -80,10 +83,14 @@ export function stage(scene) {
   const flame = new THREE.Mesh(new THREE.BoxGeometry(4, 6, 4), new THREE.MeshBasicMaterial({ color: "#ffd98a" }));
   flame.position.set(0, 38.5, -36); scene.add(flame);
   const bulb = new THREE.PointLight("#ffb45e", 0, 130, 1.4);
-  bulb.position.set(0, 35, -28); scene.add(bulb);
+  bulb.position.set(0, 35, -28); bulb.userData.power = 1; scene.add(bulb);
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), new THREE.MeshLambertMaterial({ color: "#4d94b8" }));
   sea.rotation.x = -Math.PI / 2; sea.position.y = -14; scene.add(sea);
+  return scene;
+}
 
+// 光と空。どの場面でも同じものを使う
+export function sky(scene) {
   const hemi = new THREE.HemisphereLight("#bcd6ff", "#6a4a4a", 1);
   const key = new THREE.DirectionalLight("#ffe2b0", 1);
   key.position.set(-70, 78, 95); key.castShadow = true;
@@ -92,17 +99,23 @@ export function stage(scene) {
   const rim = new THREE.DirectionalLight("#7fc4ff", 1); rim.position.set(60, 40, -80);
   scene.add(hemi, key, rim);
   const looks = {
-    day: { bg: "#8fc3d6", sea: "#4d94b8", hemi: 2.15, sky: "#cfe4ff", gnd: "#8a6a5c", key: 2.9, keyC: "#ffe9c4", rim: 0.7, bulb: 0 },
-    dusk: { bg: "#2a3350", sea: "#2f4468", hemi: 1.25, sky: "#8ea2e6", gnd: "#4d3a4a", key: 1.75, keyC: "#ffb27a", rim: 1.5, bulb: 900 },
+    day: { bg: "#8fc3d6", hemi: 2.15, sky: "#cfe4ff", gnd: "#8a6a5c", key: 2.9, keyC: "#ffe9c4", rim: 0.7, bulb: 0 },
+    dusk: { bg: "#2a3350", hemi: 1.25, sky: "#8ea2e6", gnd: "#4d3a4a", key: 1.75, keyC: "#ffb27a", rim: 1.5, bulb: 900 },
   };
   let l = looks.day;
   const set = k => {
     l = looks[k];
     scene.background = new THREE.Color(l.bg); scene.fog = new THREE.Fog(l.bg, 210, 620);
-    sea.material.color.set(l.sea); hemi.color.set(l.sky); hemi.groundColor.set(l.gnd); hemi.intensity = l.hemi;
-    key.intensity = l.key; key.color.set(l.keyC); rim.intensity = l.rim; bulb.intensity = l.bulb;
+    hemi.color.set(l.sky); hemi.groundColor.set(l.gnd); hemi.intensity = l.hemi;
+    key.intensity = l.key; key.color.set(l.keyC); rim.intensity = l.rim;
+    scene.traverse(o => { if (o.userData.power) o.intensity = l.bulb * o.userData.power; });
   };
   // 霧は見る人からの距離でなく、舞台から奥への距離で決める
   const haze = d => { scene.fog.near = d + 40; scene.fog.far = d + 620; };
-  return { set, haze };
+  // 影を落とす範囲を、場面の広さに合わせる
+  const reach = r => {
+    Object.assign(key.shadow.camera, { left: -r, right: r, top: r * 0.85, bottom: -r * 0.85, near: 10, far: r * 5 });
+    key.position.set(-70, 78, 95).normalize().multiplyScalar(r * 2.2); key.shadow.normalBias = 0.35 * Math.max(1, r / 95); key.shadow.camera.updateProjectionMatrix();
+  };
+  return { set, haze, reach };
 }

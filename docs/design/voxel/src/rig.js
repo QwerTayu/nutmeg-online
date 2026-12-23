@@ -54,7 +54,7 @@ export const material = new THREE.MeshLambertMaterial({ vertexColors: true });
 
 export function build(spec) {
   const p = baseBody();
-  head(p, { eye: spec.eye, beard: spec.beard });
+  head(p, { beard: spec.beard });
   HAIR[spec.hair](p.head);
   OUTFITS[spec.outfit](p);
   HATS[spec.hat](p.head);
