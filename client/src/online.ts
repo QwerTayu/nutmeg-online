@@ -25,6 +25,15 @@ export function onlineRows(members: Iterable<Presence>, you: MemberId | null, no
   );
 }
 
+// 町にいる人（ボットを除く）の顔ぶれを表す文字。人が入ったり出たりしたときだけ変わる（歩いて区画が変わっても変わらない）。
+export function membersKey(rows: readonly OnlineRow[]): string {
+  return rows
+    .filter((row) => !row.bot)
+    .map((row) => row.memberId)
+    .sort()
+    .join(",");
+}
+
 // 1 行に並べる名前のうち、前から何人分を出せるか。widths は名前ごとの幅、available は並べられる幅、
 // more は、出せなかった人数（「ほか 2 人」）を出す幅。全員が入れば全員を出し、入らなければ「ほか」の分を空けて入るだけ出す。
 export function namesThatFit(widths: readonly number[], available: number, more: number): number {

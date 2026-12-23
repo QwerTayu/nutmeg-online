@@ -1,6 +1,6 @@
 import { type MapId, type MemberId, type Presence, type Tile, type Town, type TownMap, standingAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
-import { namesThatFit, onlineRows } from "./online";
+import { type OnlineRow, membersKey, namesThatFit, onlineRows } from "./online";
 
 // 10×10 の町。左の 5 列が広場、右の 5 列が通り。通りの 9,9 が、3×3 の店の扉で、店の中の 1,1 に入る。
 const MAP: TownMap = {
@@ -109,5 +109,32 @@ describe("namesThatFit", () => {
 
   test("can show no name at all when even the first one does not fit beside the marker", () => {
     expect(namesThatFit([200, 60], 120, 50)).toBe(0);
+  });
+});
+
+describe("membersKey", () => {
+  const row = (memberId: string, area: string, bot = false): OnlineRow => ({
+    memberId: memberId as MemberId,
+    name: memberId,
+    ...(bot ? { bot: true as const } : {}),
+    hue: 0,
+    you: false,
+    area,
+  });
+
+  test("does not change when someone only walks to another area", () => {
+    expect(membersKey([row("a", "広場"), row("b", "通り")])).toBe(membersKey([row("a", "通り"), row("b", "広場")]));
+  });
+
+  test("does not depend on the order of the rows", () => {
+    expect(membersKey([row("a", "広場"), row("b", "広場")])).toBe(membersKey([row("b", "広場"), row("a", "広場")]));
+  });
+
+  test("changes when someone comes or leaves", () => {
+    expect(membersKey([row("a", "広場")])).not.toBe(membersKey([row("a", "広場"), row("b", "広場")]));
+  });
+
+  test("ignores bots, which come and go on their own", () => {
+    expect(membersKey([row("a", "広場"), row("bot-1", "広場", true)])).toBe(membersKey([row("a", "広場")]));
   });
 });
