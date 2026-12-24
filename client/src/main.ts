@@ -27,7 +27,7 @@ const status = document.getElementById("status");
 const logout = document.getElementById("logout");
 if (login === null || status === null || logout === null) throw new Error("index.html に #login・#status・#logout がない");
 
-const enter = (): void => {
+const enter = async (): Promise<void> => {
   new Menu().show();
   const online = new OnlineBar(() => town.send({ t: "history" }));
   const toast = new Toast();
@@ -46,9 +46,21 @@ const enter = (): void => {
     onHeadline: (news) => toast.show(news.text),
     onHistory: (visitors) => online.showHistory(visitors, town.you),
   });
+  // 町にいる人の一覧は、町を描くたびに作り直す。歩いている人の区画は、メッセージが来なくても時刻とともに変わる。
+  online.show([]);
+  const showOnline = (): void => {
+    const rows = onlineRows(town.members.values(), town.you, town.serverNow(), town.layout);
+    online.show(rows, town.voice?.speakers);
+  };
+  const parent = element("game", HTMLDivElement);
+  // URL に ?town3d=1 を付けたときだけ、町を three.js の 3D で描く（段階 24 の途中。PLAN.md）。three.js は、そのときだけ読み込む。
+  if (new URLSearchParams(location.search).get("town3d") === "1") {
+    const { Town3D } = await import("./town3d");
+    new Town3D(parent, town, showOnline);
+    return;
+  }
   // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
   // canvas の大きさは Phaser に任せず、ここで決める（Phaser の RESIZE は、中の細かさを CSS px のままにするため）。
-  const parent = element("game", HTMLDivElement);
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
@@ -56,12 +68,7 @@ const enter = (): void => {
     scale: { mode: Phaser.Scale.NONE },
     scene: new TownScene(town),
   });
-  // 町にいる人の一覧は、町を描くたびに作り直す。歩いている人の区画は、メッセージが来なくても時刻とともに変わる。
-  online.show([]);
-  game.events.on(Phaser.Core.Events.POST_STEP, () => {
-    const rows = onlineRows(town.members.values(), town.you, town.serverNow(), town.layout);
-    online.show(rows, town.voice?.speakers);
-  });
+  game.events.on(Phaser.Core.Events.POST_STEP, showOnline);
   const fit = (): void => fitCanvas(game, parent);
   fit();
   window.addEventListener("resize", fit);
@@ -97,7 +104,7 @@ if (me?.ok) {
     element("my-name", HTMLElement).textContent = profile.name;
     element("my-login", HTMLElement).textContent = "@" + profile.login;
     await welcome();
-    enter();
+    await enter();
   } catch {
     element("startup-error", HTMLElement).textContent = "設定を読み込めません。読み直してください";
   }

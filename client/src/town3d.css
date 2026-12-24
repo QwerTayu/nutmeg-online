@@ -1,0 +1,24 @@
+/* 3D の町の、左右に回すボタン（client/src/town3d.ts）。右下の小さい地図と同じ高さの、左下に置く。 */
+#turn {
+  position: fixed;
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+}
+#turn[hidden] { display: none; }
+#turn button {
+  width: var(--nm-size-touch);
+  height: var(--nm-size-touch);
+  box-sizing: border-box;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  /* 建物の中の暗い床の上でも見えるよう、右下の小さい地図と同じ縁を付ける。 */
+  border: 2px solid var(--nm-role-surface-raised);
+  border-radius: var(--nm-radius-control);
+  background: var(--nm-role-surface-overlay);
+  color: var(--nm-role-text);
+  box-shadow: var(--nm-shadow-lift);
+}
+#turn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

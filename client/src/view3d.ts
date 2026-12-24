@@ -1,0 +1,63 @@
+import { type Point, type Tile, WORLD_SCALE } from "@nutmeg/shared";
+import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+
+// 3D の町の大きさと、カメラの決め方。どれも DOM を使わない計算だけを置く（client/src/town3d.ts が使う）。
+// 3D の町の長さの単位はボクセル。地図の 1 マスは VOXELS ボクセル（ADR.md の 2026-12-20 の行）。
+// 地図の x は 3D の x、地図の y は 3D の z にそのまま置き、マップの左上の角を 3D の原点にする。上は 3D の y。
+
+export const VOXELS = WORLD_SCALE.voxelsPerTile;
+// カメラの縦の画角（度）。強めの遠近にする。見本の「町の距離」（docs/design/voxel/src/main.js）と同じ値。
+export const FOV = 40;
+// 見下ろす角度（ラジアン、水平から）。見本の「町の距離」と同じ値。
+export const ELEVATION = 0.62;
+// 注視点で、1 マスが画面に何 CSS px で見えるか。見本の「町の距離」と同じ値。
+export const TILE_CSS_PX = 48;
+// 注視点の高さ（ボクセル）。自分の足元より少し上を見る。見本の「町の距離」と同じ値。
+export const FOCUS_HEIGHT = 6;
+// 回すボタン 1 回で回す角度。
+export const TURN = Math.PI / 4;
+
+// 画面の高さが heightCss（CSS px）のとき、注視点のところで 1 マスが TILE_CSS_PX に見える、カメラから注視点までの距離（ボクセル）。
+// 注視点の距離で画面の縦に映る長さは 2 * 距離 * tan(画角 / 2) で、それが heightCss / TILE_CSS_PX マスになる。
+export function cameraDistance(heightCss: number, fov = FOV): number {
+  return ((heightCss / TILE_CSS_PX) * VOXELS) / (2 * Math.tan((fov * Math.PI) / 360));
+}
+
+// 注視点から見た、カメラの位置。yaw が 0 のときは、南（地図の y が大きい側）から北を向いて見下ろす。
+// yaw が増えると、カメラは真上から見て時計回りに回る（yaw が 90 度なら、西から東を向く）。
+export function cameraOffset(yaw: number, distance: number, elevation = ELEVATION): Vector3 {
+  const flat = Math.cos(elevation) * distance;
+  return new Vector3(-Math.sin(yaw) * flat, Math.sin(elevation) * distance, Math.cos(yaw) * flat);
+}
+
+// 地図の上の点（マスの番号の小数。整数がマスの真ん中）の、3D の位置。高さは y で渡す。
+export function worldOf(point: Point, y = 0): Vector3 {
+  return new Vector3((point.x + 0.5) * VOXELS, y, (point.y + 0.5) * VOXELS);
+}
+
+// 地面の上の 3D の点が、どのマスにあるか。
+export function tileAtWorld(x: number, z: number): Tile {
+  return { x: Math.floor(x / VOXELS), y: Math.floor(z / VOXELS) };
+}
+
+const ground = new Plane(new Vector3(0, 1, 0), 0);
+const caster = new Raycaster();
+
+// 画面の点（-1〜1 の正規化した座標。x は右、y は上が正）から地面へ光線を出し、当たったマスを返す。空を指したときは null。
+export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number): Tile | null {
+  caster.setFromCamera(new Vector2(ndcX, ndcY), camera);
+  const hit = caster.ray.intersectPlane(ground, new Vector3());
+  return hit === null ? null : tileAtWorld(hit.x, hit.z);
+}
+
+// 画面の上で見た向き（キーとジョイスティックの 8 方向。x は右、y は下が正）を、カメラを turns 回（45 度ずつ）回した分だけ回し、
+// 地図の上の 8 方向にする。yaw が 0 なら、そのまま。
+export function turnStep(step: Tile, turns: number): Tile {
+  const angle = turns * TURN;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  // 斜めを 45 度回すと長さ √2 の縦か横に、縦横を回すと成分が 0.71 の斜めになる。どちらも四捨五入で 8 方向に戻る。
+  const x = Math.round(step.x * cos - step.y * sin);
+  const y = Math.round(step.x * sin + step.y * cos);
+  return { x: x || 0, y: y || 0 };
+}
