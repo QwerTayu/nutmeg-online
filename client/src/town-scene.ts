@@ -519,7 +519,7 @@ export class TownScene extends Phaser.Scene {
     const width = this.here.width;
     const fit = shop || this.here.id === "tavern" ? Math.min(1, canvas.width / ((width + 1) * TILE_CSS_PX)) : 1;
     const { followOffsetY, bounds } = framing(
-      coveredByBars(this.game.canvas.getBoundingClientRect()),
+      coveredByBars(canvas),
       { width: width * TILE_PX, height: this.here.height * TILE_PX },
       fit * TILE_CSS_PX / TILE_PX,
       { width: canvas.width, height: canvas.height },
