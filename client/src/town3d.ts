@@ -82,6 +82,8 @@ export class Town3D {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 4, 9000);
   private readonly sea: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  // 屋外の霧。建物の中では外す（drawGround）。
+  private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
   private readonly markerShape = new CylinderGeometry(
     MARKER_RADIUS * VOXELS, MARKER_RADIUS * VOXELS, WORLD_SCALE.personTiles * VOXELS, 20,
@@ -113,9 +115,7 @@ export class Town3D {
     this.renderer.domElement.classList.add("town3d");
     parent.append(this.renderer.domElement);
 
-    const sky = new Color(DAY.mid);
-    this.scene.background = sky;
-    this.scene.fog = new Fog(new Color(DAY.low).lerp(sky, 0.45), DAY.near, DAY.far);
+    this.scene.background = new Color(DAY.mid);
     const hemi = new HemisphereLight(DAY.skyC, DAY.gnd, DAY.hemi);
     const key = new DirectionalLight(DAY.keyC, DAY.key);
     key.position.set(...DAY.sun);
@@ -161,7 +161,14 @@ export class Town3D {
         const region = regionAt(mapOf(this.town.layout, me.map), tile);
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
-      const town3d = { turns: () => this.turns, yaw: () => this.yaw, info: () => this.renderer.info.render };
+      const town3d = {
+        turns: () => this.turns,
+        yaw: () => this.yaw,
+        info: () => this.renderer.info.render,
+        // 今かかっている霧（なければ null）と、カメラから注視点（自分の足元の少し上）までの距離。
+        fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
+        focusDistance: () => this.camera.position.distanceTo(this.focus),
+      };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
     this.renderer.setAnimationLoop(time => this.frame(time));
@@ -242,8 +249,11 @@ export class Town3D {
     this.ground = new Mesh(new PlaneGeometry(width * VOXELS, height * VOXELS).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: texture }));
     this.ground.position.set((width * VOXELS) / 2, 0, (height * VOXELS) / 2);
     this.scene.add(this.ground);
-    this.sea.visible = this.here.id === OUTDOOR.id;
-    (this.scene.background as Color).set(this.here.id === OUTDOOR.id ? DAY.mid : roleHex("surface-well"));
+    // 建物の中は、屋外の海と空の色の霧を外し、暗い背景にする。
+    const outdoor = this.here.id === OUTDOOR.id;
+    this.sea.visible = outdoor;
+    this.scene.fog = outdoor ? this.fog : null;
+    (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
   }
 
   // 人の仮の印を、今いるマスに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人の印は消す。

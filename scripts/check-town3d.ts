@@ -1,6 +1,9 @@
+import type { Tile } from "@nutmeg/shared";
+import { mapOf } from "../shared/src/town-map.ts";
 import { Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
+import { OUTDOOR, TOWN } from "./town.ts";
 
 // 段階 24 の途中の 3D の町（URL に ?town3d=1）を、ヘッドレスの Chrome で確かめる。サーバーと画面（Vite）を動かしてから打つ。
 // マスが画面のどこに描かれるか・自分がどこにいるかは、画面が開発中だけ置く window.tileOnScreen・whereAmI・town3d から読む（client/src/town3d.ts）。
@@ -53,8 +56,53 @@ async function touchStick(port: number): Promise<void> {
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
+const where = (page: Page) => page.evaluate<{ map: string; tile: Tile } | null>("window.whereAmI()");
+
+// 自分が map の tile に立つまで待つ。
+const standsAt = (page: Page, map: string, tile: Tile, timeoutMs = 30000) =>
+  page.waitFor(`(() => { const w = window.whereAmI(); return w?.map === ${JSON.stringify(map)} && w.tile.x === ${tile.x} && w.tile.y === ${tile.y}; })()`, timeoutMs);
+
+// 全体マップで屋外の tile を押し、歩き終わるまで待つ。建物を押すと、扉の前まで歩く。歩き終えたマスを返す。
+async function walkOnMap(page: Page, me: string, tile: Tile): Promise<Tile> {
+  await page.click("#minimap");
+  const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector("#chart canvas").getBoundingClientRect();
+    return { x: r.left + r.width * (${tile.x} + .5) / ${OUTDOOR.width}, y: r.top + r.height * (${tile.y} + .5) / ${OUTDOOR.height} };
+  })()`);
+  await page.tap(at);
+  const moved = await page.next("moved", 3000, (m) => m.memberId === me);
+  const end = moved?.motion.path.at(-1);
+  check(end !== undefined && (await standsAt(page, OUTDOOR.id, end, 60000)), `全体マップで (${tile.x}, ${tile.y}) を押して歩く`);
+  await sleep(300);
+  return end;
+}
+
+// 3D の画面に描かれた tile をクリックして、そこへ歩き出す。
+async function clickTile(page: Page, me: string, tile: Tile): Promise<void> {
+  await page.tap(await page.evaluate<{ x: number; y: number }>(`window.tileOnScreen(${JSON.stringify(tile)})`));
+  check((await page.next("moved", 3000, (m) => m.memberId === me)) !== undefined, `マス (${tile.x}, ${tile.y}) をクリックして歩く`);
+}
+
+// 建物の中では、屋外の昼の霧をかけない（暗い床と自分が、空の色で霞まない）。外に出ると戻す。
+async function tavern(page: Page, me: string): Promise<void> {
+  const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
+  const exit = mapOf(TOWN, door.to.map).doors.find((d) => d.to.map === OUTDOOR.id)!;
+  check((await page.evaluate("window.town3d.fog()")) !== null, "屋外では霧がかかる");
+  await walkOnMap(page, me, door.tile);
+  await clickTile(page, me, door.tile);
+  check(await standsAt(page, "tavern", door.to.tile), "扉をくぐって酒場に入る", await where(page));
+  await sleep(300);
+  check((await page.evaluate("window.town3d.fog()")) === null, "酒場の中では霧をかけない", await page.evaluate("window.town3d.fog()"));
+  await clickTile(page, me, exit.tile);
+  check(await standsAt(page, OUTDOOR.id, exit.to.tile), "酒場を出る", await where(page));
+  await sleep(300);
+  check((await page.evaluate("window.town3d.fog()")) !== null, "外に出ると霧が戻る");
+}
+
 await withChrome("check-town3d", async (port) => {
   await touchStick(port);
+  const { page, me } = await enter(port, "旅人");
+  await tavern(page, me);
 }, WEBGL_FLAGS);
 console.log("すべて ok");
 process.exit(0);
