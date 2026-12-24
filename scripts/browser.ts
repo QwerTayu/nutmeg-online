@@ -12,6 +12,8 @@ export const TIMEOUT_MS = 5000;
 // 船で着いてから、船着場に降りるまで（client/src/ship.ts の SAIL_MS と STEP_MS）より長く。
 const ARRIVAL_MS = 8000;
 const TAP_TRIES = 5;
+// ページを読み込んで、load が来るまで。Vite の開発サーバーは、初めて読むときに依存をまとめるので長めに取る。
+const LOAD_MS = 30_000;
 
 export type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 export type Point = { x: number; y: number };
@@ -154,12 +156,17 @@ export class Page {
     return result.result.value;
   }
 
-  // action を打ち、それで始まったページの読み込みが終わるまで待つ。
+  // action を打ち、それで始まったページの読み込みが終わるまで待つ。LOAD_MS のうちに読み込みが終わらなければ（action で
+  // 読み込みが始まらなかったときも）、止まったままにせず投げる。
   async loading(action: () => Promise<unknown>): Promise<void> {
     const loaded = new Promise<void>((resolve) => this.listeners.set("Page.loadEventFired", resolve));
-    await action();
-    await loaded;
-    this.listeners.delete("Page.loadEventFired");
+    try {
+      await action();
+      const done = await Promise.race([loaded.then(() => true), sleep(LOAD_MS).then(() => false)]);
+      if (!done) throw new Error(`${LOAD_MS / 1000} 秒待っても、ページの読み込みが終わらない`);
+    } finally {
+      this.listeners.delete("Page.loadEventFired");
+    }
   }
 
   // action を打ったあと、timeoutMs 以内にページが読み直されたか。
