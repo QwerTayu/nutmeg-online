@@ -11,6 +11,7 @@ import { lamp, belfry } from "./pieces.js";
 import * as B from "./buildings.js";
 import * as R from "./rooms.js";
 import * as E from "./extras.js";
+import { amphitheater } from "./amphitheater.js";
 
 const $ = id => document.getElementById(id), canvas = $("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -21,11 +22,11 @@ const put = (to, o, x = 0, y = 0, z = 0, ry = 0) => { o.position.set(x, y, z); o
 // 部屋を、真ん中が原点になるように置き、灯りを足す
 function room(r) {
   const out = new THREE.Group(), body = put(new THREE.Group(), r.g, -r.w / 2, 0, -r.d / 2); out.add(body); r.g.updateMatrixWorld(true);
-  for (const [x, y, z, power, always] of r.lights) { const p = new THREE.PointLight("#ffb45e", 0, 330, 1.1); p.position.set(x, y, z); p.userData.time = l => { p.intensity = power * (always ? 30 + l.lamp * 90 : 12 + l.lamp * 150); }; r.g.add(p); }
+  for (const [x, y, z, power, always, reach = 330] of r.lights) { const p = new THREE.PointLight("#ffb45e", 0, reach, 1.1); p.position.set(x, y, z); p.userData.time = l => { p.intensity = power * (always ? 30 + l.lamp * 90 : 12 + l.lamp * 150); }; r.g.add(p); }
   // にじみは、壁の灯りなら壁に付ける。壁を隠すと一緒に消える
   const by = new Map(); for (const [o, ...p] of r.fire) by.set(o, [...(by.get(o) ?? []), p]);
   for (const [o, pts] of by) o.add(halos(pts, { size: 34, pool: 30, floor: 0.4 }));
-  return Object.assign(out, { walls: r.walls, people: r.people.map(([x, y, a]) => [x * 23 - r.w / 2, y * 23 - r.d / 2, a]), w: r.w, h: r.h ?? 62, wide: r.w + 50, deep: r.d, tall: r.d * 0.62 + 75, ty: 16, el: 0.62, fov: 30, ticks: r.ticks, smoke: r.smoke });
+  return Object.assign(out, { walls: r.walls, people: r.people.map(([x, y, a]) => [x * 23 - r.w / 2, y * 23 - r.d / 2, a]), w: r.w, h: r.h ?? 62, fit: r.fit?.map(([x, z]) => [x - r.w / 2, z - r.d / 2]), wide: r.w + 50, deep: r.d, tall: r.d * 0.62 + 75, ty: 16, el: 0.62, fov: 30, ticks: r.ticks, smoke: r.smoke });
 }
 function yard(rows, fill, o) {
   const g = new THREE.Group(), w = rows[0].length * 23, d = rows.length * 23; put(g, solidify(ground(rows)), -w / 2, 0, -d / 2); g.ticks = []; g.lamps = []; fill(g);
@@ -42,6 +43,8 @@ const PLACES = NEXT ? { ...NEXT.rooms, ...NEXT.yards } : {
   shop2: ["工房（店 2 段から）", () => room(R.workshop({ stage: 2, members: 6, color: "red" }))],
   shop14: ["工房（14 人）", () => room(R.workshop({ stage: 3, members: 14, color: "plum" }))],
   shed: ["作業小屋", () => room(R.workshop({ kind: "TM", stage: 1, members: 5, color: "green" }))],
+  arena: ["円形闘技場", () => room(amphitheater())],
+  arenaFair: ["闘技場（発表会）", () => room(amphitheater({ fair: true }))],
   rising: ["建つ途中", () => yard(rows("p", 26, 9), g => {
     put(g, solidify(E.rising(B.house({ w: 56, d: 46, floors: 3, mat: "rose", shut: "sage", seed: 3, roof: "hip" }), 0.22)), -210, 0, -20);
     put(g, solidify(E.rising(B.library(), 0.45)), -45, 0, -30); put(g, solidify(E.rising(B.lighthouse(), 0.6)), 165, 0, -30);
@@ -59,7 +62,7 @@ const PLACES = NEXT ? { ...NEXT.rooms, ...NEXT.yards } : {
     [["cat", ["hide", "cream"], -34, 14, 0.5], ["cat", ["dark", "cream"], -12, -6, -0.2], ["dog", ["leather", "cream"], 14, 12, -0.4], ["dog", ["cream", "rope"], 38, -2, -0.8]].forEach(([k, c, x, z, a], i) => { const p = put(g, E.pet(k, c), x, 0, z, a); g.ticks.push(t => p.tick(t + i * 1.7, i === 2)); });
   }, { wide: 118, tall: 66, ty: 15, el: 0.3, people: [[-46, -22, 0.4]] })],
 };
-const INS = NEXT ? Object.keys(NEXT.rooms) : ["office", "tavern", "shop1", "shop2", "shop14", "shed"];
+const INS = NEXT ? Object.keys(NEXT.rooms) : ["office", "tavern", "shop1", "shop2", "shop14", "shed", "arena", "arenaFair"];
 const start = location.hash.slice(1), st = { view: PLACES[start] ? start : INS[1], time: "dusk", crowd: "2", turn: 0, freeze: null }, made = {}, focus = new THREE.Vector3();
 let P, dragX = 0; const actors = CAST.map(c => build(c)); actors.forEach(a => { a.root.traverse(o => (o.frustumCulled = false)); scene.add(a.root); });
 
@@ -74,13 +77,14 @@ function frame(now) {
   P.ticks?.forEach(f => f(t)); actors.forEach((o, i) => pose(o, i === 1 && Math.floor(t / 3) % 3 === 0 ? "wave" : "idle", t, i));
   renderer.render(scene, camera);
 }
-// 部屋の箱の 8 つの角が、ちょうど画面に収まる距離と中心を探す
+// 部屋の箱の 8 つの角が、ちょうど画面に収まる距離と中心を探す。丸い部屋は、角の代わりに P.fit の点（床の上の [x, z]）を使う
 const corner = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3();
 function fit(eye, d, tan) {
   camera.updateProjectionMatrix();
+  const feet = P.fit ?? [[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([x, z]) => [(x * P.w) / 2, (z * P.deep) / 2]);
   for (let k = 0; k < 6; k++) {
     let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
-    for (const x of [-1, 1]) for (const y of [-4, P.h + 4]) for (const z of [-1, 1]) { corner.set((x * P.w) / 2, y, (z * P.deep) / 2).project(camera); x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); }
+    for (const [x, z] of feet) for (const y of [-4, P.h + 4]) { corner.set(x, y, z).project(camera); x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); }
     right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1);
     focus.addScaledVector(right, ((x0 + x1) / 2) * tan * camera.aspect * d).addScaledVector(up, ((y0 + y1) / 2) * tan * d);
     d *= Math.max(x1 - x0, y1 - y0) / 1.86; eye(d);
