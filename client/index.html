@@ -15,6 +15,8 @@
     <meta name="apple-mobile-web-app-title" content="nutmeg-online" />
     <link rel="stylesheet" href="/src/design-tokens.css" />
     <link rel="stylesheet" href="/src/panels.css" />
+    <!-- 右下の地図と全体マップ。JS から読み込むと、3D の町と分け合う JS と一緒に別の CSS に分かれ、index の CSS より前に読まれる。ここに置いて読む順を決める。 -->
+    <link rel="stylesheet" href="/src/minimap.css" />
     <style>
       html,
       body {
