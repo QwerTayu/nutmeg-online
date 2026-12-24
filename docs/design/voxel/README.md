@@ -2,7 +2,11 @@
 
 町を 3D にする段階 24（`PLAN.md`）に向けた、町・住人・住人を作る画面の見本。`client/` には入れていない。見て決めるためのもの。
 
+![住人を作る画面の操作](preview-create.gif)
+
 ![住人を作る画面](preview-create.png)
+
+![町を回して見る](preview-town.gif)
 
 ![町の全景](preview-town.jpg)
 
