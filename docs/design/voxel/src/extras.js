@@ -47,6 +47,12 @@ export function closed() {
   const out = new THREE.Group(), g = new Grid(-12, 0, 0, 12, 20, 3);
   g.box(-11, 0, 0, 10, 11, 1, (x, y) => (x === -11 || x === 10 || y === 0 || y === 11 ? "timber:2.25" : "timber:1.25")); for (let i = 0; i < 8; i++) for (const s of [-1, 1]) g.set(s * (8 - i), 12 + i, 0, "rope:2"); out.add(solidify(g)); const l = label(["休業中"], 19, 9, { size: 62 }); l.position.set(0, 6, 2.2); out.add(l); return out;
 }
+// 煙。spots（[x, y, z] の並び）から昇り、いる人の数（crowd）で濃くなる。人がいなければ出ない
+export function smoke(spots) {
+  const N = 240, puff = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: "#e8e4e0", transparent: true, opacity: 0.22, depthWrite: false }), N), m = new THREE.Matrix4(); puff.frustumCulled = false; puff.crowd = 0;
+  puff.tick = t => { const on = Math.min(N, puff.crowd * 60); puff.count = on; for (let i = 0; i < on; i++) { const a = (t * (0.05 + hash(i, 2) * 0.03) + hash(i)) % 1, s = (1.5 + a * 6) * Math.min(1, (1 - a) * 4, a * 8), [x, y, z] = spots[i % spots.length]; puff.setMatrixAt(i, m.makeScale(s, s * 0.8, s).setPosition(x + Math.sin(a * 5 + i) * (6 + a * 18) + a * 14, y + a * 58, z + Math.cos(a * 4 + i * 2) * (5 + a * 14))); } puff.instanceMatrix.needsUpdate = true; };
+  return puff;
+}
 // 屋外の喫煙所。石の囲いと灰の壺だけにし、腰掛けは置かない（WORLD_CONCEPT.md）
 export function smoking() {
   const out = new THREE.Group(), R = 50, g = new Grid(-R - 8, 0, -R - 8, R + 8, 66, R + 8);
@@ -57,9 +63,8 @@ export function smoking() {
   urn(0, -12); urn(-24, 8); urn(24, 8);
   // 煙管の看板
   g.box(-1, 1, -R + 9, 1, 46, -R + 11, "timber:1.25").box(-15, 40, -R + 9, 15, 62, -R + 11, (x, y) => (Math.abs(x) > 13 || y < 42 || y > 60 ? "timber:2.25" : "timber:1")); g.box(-9, 48, -R + 12, 5, 49, -R + 12, "gold:2").box(5, 48, -R + 12, 9, 53, -R + 12, "hide:2").box(6, 54, -R + 12, 8, 54, -R + 12, "glow:1"); for (const [x, y] of [[6, 56], [7, 57], [7, 58], [6, 59]]) g.set(x, y, -R + 12, "cream:2.5");
-  out.add(solidify(g)); const N = 240, puff = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: "#e8e4e0", transparent: true, opacity: 0.22, depthWrite: false }), N), m = new THREE.Matrix4(); puff.frustumCulled = false; out.add(puff); out.crowd = 0;
-  // 煙は、いる人の数で濃くなる。人がいなければ出ない
-  out.tick = t => { const on = Math.min(N, out.crowd * 60); puff.count = on; for (let i = 0; i < on; i++) { const k = i % 3, a = (t * (0.05 + hash(i, 2) * 0.03) + hash(i)) % 1, s = (1.5 + a * 6) * Math.min(1, (1 - a) * 4, a * 8), [x, z] = [[0, -12], [-24, 8], [24, 8]][k]; puff.setMatrixAt(i, m.makeScale(s, s * 0.8, s).setPosition(x + Math.sin(a * 5 + i) * (6 + a * 18) + a * 14, 24 + a * 58, z + Math.cos(a * 4 + i * 2) * (5 + a * 14))); } puff.instanceMatrix.needsUpdate = true; };
+  out.add(solidify(g)); const puff = smoke([[0, 24, -12], [-24, 24, 8], [24, 24, 8]]); out.add(puff); out.crowd = 0;
+  out.tick = t => { puff.crowd = out.crowd; puff.tick(t); };
   return out;
 }
 // 祭りのサイトを見られる場所。2 本の帆柱に張った帆幕に、画面の写しを出す。画面の中身は見本

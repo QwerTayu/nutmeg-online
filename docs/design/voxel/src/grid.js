@@ -51,6 +51,8 @@ export function color(name) {
 
 const FACES = [[0, 1, 1, 2], [0, -1, 2, 1], [1, 1, 2, 0], [1, -1, 0, 2], [2, 1, 0, 1], [2, -1, 1, 0]]; // 軸, 向き, u, v
 const AO = [0.5, 0.7, 0.86, 1];
+// 陰の付いた頂点の色を書く。影は黒でなく、青紫へ寄せる
+export const shade = (a, i, c, ao) => { const o = AO[ao]; a[i] = c.r * o; a[i + 1] = c.g * (o * 0.98 + 0.02 * o * o); a[i + 2] = c.b * (o + (1 - o) * 0.22); };
 
 const KINDS = ["", "glow", "pane"];
 const kindOf = n => (n.startsWith("glow") ? 1 : n.startsWith("pane") ? 2 : 0);
@@ -58,7 +60,7 @@ function geometry(grid, kind) {
   if (kind && !grid.names.some(n => n && kindOf(n) === kind)) return null;
   const glow = kind > 0;
   const pos = [], nor = [], col = [], idx = [], { size, min, data, names } = grid;
-  const lit = names.map(n => (n ? kindOf(n) : -1));
+  const lit = names.map(n => (n ? kindOf(n) : -1)), green = names.map(n => (n?.startsWith("grass") ? Number(n.split(":")[1]) : -1)), leaf = [];
   // 外側に 1 マスの空きを足した有無の表。隣を添字の足し算だけで調べる
   const [w0, h0, d0] = size, PW = w0 + 2, PD = d0 + 2, step = [1, PW * PD, PW], own = [1, w0 * d0, w0];
   // 種類ごとに、その種類がある断面だけを覚えておき、空の断面は飛ばす
@@ -93,6 +95,7 @@ function geometry(grid, kind) {
         if (a[0] === a[3] && a[1] === a[2]) grow: while (j + h < V) { for (let k = 0; k < w; k++) if (mask[(j + h) * U + i + k] !== m) break grow; h++; }
         for (let y = 0; y < h; y++) mask.fill(0, (j + y) * U + i, (j + y) * U + i + w);
         const base = pos.length / 3, c = color(names[m >> 8]);
+        if (green[m >> 8] >= 0) leaf.push([base, green[m >> 8], m & 255]);
         [[0, 0], [1, 0], [1, 1], [0, 1]].forEach(([x, y], k) => {
           const p = [0, 0, 0]; p[ax] = s + (dir > 0 ? 1 : 0); p[u] = i + x * w; p[v] = j + y * h;
           pos.push(p[0] + min[0], p[1] + min[1], p[2] + min[2]);
@@ -111,7 +114,24 @@ function geometry(grid, kind) {
   g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
   g.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
+  if (leaf.length) g.userData.leaf = leaf;
   return g;
+}
+// 草の色の面（grass）だけを塗り直す。f(段, x, y, z) が色の名前を返す。f を渡さなければ、元の色へ戻す
+export function dye(geo, f) {
+  const l = geo.userData.leaf, a = geo.attributes.color, p = geo.attributes.position.array;
+  if (!l) return geo;
+  const was = (geo.userData.was ??= l.map(([b]) => a.array.slice(b * 3, b * 3 + 12)));
+  l.forEach(([b, level, ao], i) => {
+    if (!f) return a.array.set(was[i], b * 3);
+    const c = color(f(level, p[b * 3], p[b * 3 + 1], p[b * 3 + 2])); for (let k = 0; k < 4; k++) shade(a.array, (b + k) * 3, c, (ao >> (k * 2)) & 3);
+  });
+  a.needsUpdate = true; return geo;
+}
+// 形を共有し、色だけを別に持つ写し。同じ物を何本も置く木に使う
+export function twin(geo) {
+  const g = new THREE.BufferGeometry(); g.setIndex(geo.index); for (const k of ["position", "normal"]) g.setAttribute(k, geo.attributes[k]);
+  g.setAttribute("color", geo.attributes.color.clone()); g.userData.leaf = geo.userData.leaf; return g;
 }
 
 const lambert = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -131,7 +151,7 @@ export function solidify(grid) {
     m.castShadow = m.receiveShadow = kind === 0;
     g.faces += geo.index.count / 6; g.add(m);
   }
-  grid.full = grid.at3 = null;
+  grid.full = grid.at3 = null; g.userData.warm = grid.warm;
   return g;
 }
 

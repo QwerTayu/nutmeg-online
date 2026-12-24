@@ -183,6 +183,7 @@ export function dome(g, cx, cz, r, y, h, mat = "bronze") {
   }
 }
 export function chimney(g, x, z, y0, y1) {
+  (g.warm ??= []).push([x + 4, z + 4]); // 冬に、まわりの雪が溶ける所
   g.box(x, y0, z, x + 7, y1, z + 7, (a, y, c) => brick("hide", a + c, y, { w: 7, h: 4, base: 1.4 }) ?? "hide:0.5");
   g.box(x - 1, y1 - 8, z - 1, x + 8, y1 - 7, z + 8, "lime:2").box(x - 2, y1 - 1, z - 2, x + 9, y1, z + 9, "lime:2.25").box(x - 1, y1 + 1, z - 1, x + 8, y1 + 3, z + 8, "red:1.75").box(x + 1, y1 + 4, z + 1, x + 6, y1 + 4, z + 6, "red:2.5");
 }
