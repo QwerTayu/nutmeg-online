@@ -5,11 +5,14 @@ import { findPath } from "../client/src/path.ts";
 import { regionAt, tilesIn } from "../shared/src/town-map.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
 import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, tappable, withChrome } from "./browser.ts";
-import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
+import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
+// 何本か同時に走らせても、町にいる人数や吹き出しが混ざらないように、走らせるたびに新しい町（dev-session.ts の freshTown）で確かめる。
+// 画面は Cookie で、B は Peer.connect の town で、その町に入る。
+const town = freshTown();
 // 吹き出しとスタンプが出ている町を PNG にして書く場所。入れたときだけ書く。
 const TALK_SCREENSHOT = process.env.TALK_SCREENSHOT;
 // 吹き出しとスタンプが消える時刻の、見込みからのずれの幅。画面を 30 ms ごとに読む。
@@ -72,6 +75,8 @@ const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
 
 async function run(port: number): Promise<void> {
   const page = await Page.open(port);
+  // 町の Cookie はログアウトでは消えないので、最初に 1 回入れれば、別のタブもログインし直したあとも同じ町に入る。
+  await page.send("Network.setCookie", { name: DEV_TOWN_COOKIE, value: town, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
   check(await page.waitFor(LOGIN_ONLY), "ログインの Cookie がなければ、「GitHub でログイン」のボタンだけが出る");
   await homeScreen(page);
@@ -389,7 +394,7 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   check(fontPx >= 16, "吹き出しを打つ欄の文字は 16 px 以上（iOS の Safari が寄せて拡大しない）", fontPx);
 
   const bId = freshMemberId();
-  const b = await Peer.connect(PAGE_URL.replace(/^http/, "ws"), "テスト B", bId);
+  const b = await Peer.connect(PAGE_URL.replace(/^http/, "ws"), "テスト B", bId, { town });
   const bFrom = (await b.next("snapshot")).members.find((member) => member.memberId === bId)?.motion.path[0];
   if (bFrom === undefined) throw new Error("B の snapshot に B がいない");
   // 自分の丸から 2〜3 マス横（画面の端の近く）の、画面に映るマス。互いの吹き出しが重ならないように、なるべく 2 段上か下にする。
