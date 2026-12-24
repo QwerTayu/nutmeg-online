@@ -35,6 +35,8 @@ input:is([type=checkbox],[type=radio]) { accent-color:var(--nm-role-accent); }
 #login, #welcome #enter { background:var(--nm-role-accent); color:var(--nm-role-text-on-accent); }
 #welcome #enter, #push-sheet #push-close { margin-top:var(--nm-space-3); }
 /* 背の低い画面で中身を送っている間も、押すボタンは下の端に残す。影は、ボタンの下の余白に文が透けるのを隠す。 */
+/* 保存に失敗したわけを見える所まで送るとき（menu.ts・push.ts）、固定したボタンの裏に入らないようにする。 */
+:is(#welcome,#push-sheet) p { scroll-margin-bottom:calc(var(--nm-size-primary) + var(--nm-space-4)); }
 #welcome #enter, #push-sheet #push-close { position:sticky; bottom:0; box-shadow:0 var(--nm-space-4) 0 var(--nm-role-surface-panel); }
 
 #online, #menu-button {

@@ -48,6 +48,7 @@ export async function welcome(): Promise<void> {
       if (!saved?.ok) {
         error.textContent = saved?.status === 401 ? ERRORS[401] : ERRORS.other;
         error.hidden = false;
+        error.scrollIntoView({ block: "nearest" });
         button.disabled = activity.disabled = visits.disabled = false;
         return;
       }
