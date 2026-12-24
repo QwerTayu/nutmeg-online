@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>建物の中と町の追加物のボクセル見本</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<link rel="stylesheet" href="sample.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="ボクセルの部屋。横ドラッグまたは左右キーで回転"></canvas>
+<p id="wait">部屋を組み立てています</p>
+<form onsubmit="return false">
+<fieldset><legend>室内</legend><div id="places"></div></fieldset>
+<fieldset><legend>屋外</legend><div id="outs"></div></fieldset>
+<fieldset id="crowdBox"><legend>煙</legend><div id="crowd"></div></fieldset>
+<fieldset><legend>時刻</legend><div id="times"></div></fieldset>
+<nav><a href="index.html">港町</a><a href="parts.html">部品</a><a href="system.html">見本帳</a></nav>
+</form>
+<script type="module" src="src/inside.js"></script>
+</body>
+</html>
