@@ -64,14 +64,18 @@ async function walk(page: Page, other: Page) {
   }
   // 遅れを入れて歩いた直後は、全体マップの自分の点が次の目的地に重なる。
   await destination(30, 36);
+  // スティックを倒し始めるマス。右上に歩いてから右に曲がり、離すまで歩き続けられるように、右上に 2 マス歩いても右が長く開いた
+  // 段（y 36・37）にいるマスにする。y 35 は x 24 から壁なので、y 36 から始めると、右に曲がった道が約 0.3 秒で壁に着き、
+  // 画面が遅れると離す前に止まってしまう（止まっていれば、離しても move は出ない）。
+  const from = { x: 21, y: 38 };
   for (const center of [[195, 422], [48, 660]] as const) {
     if (center[0] === 195) {
-      await destination(21, 36);
+      await destination(from.x, from.y);
     } else {
       // 全体マップでは自分の点が出発地点に重なる。
-      await page.tap(await page.evaluate<{ x: number; y: number }>("window.tileOnScreen({x:21,y:36})"));
+      await page.tap(await page.evaluate<{ x: number; y: number }>(`window.tileOnScreen(${JSON.stringify(from)})`));
       const goal = (await motion()).at(-1)!;
-      check(goal.x === 21 && goal.y === 36, "マウスのクリックで出発地点に戻る");
+      check(goal.x === from.x && goal.y === from.y, "マウスのクリックで出発地点に戻る");
       await verifyStop(page, other, goal);
     }
     [x, y] = center;
