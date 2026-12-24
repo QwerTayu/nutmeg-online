@@ -241,6 +241,8 @@ export class Town3D {
 
   // カメラを、自分（注視点）を追う位置に置く。自分は、上と下の欄に隠れない範囲の真ん中に見せる（Phaser の画面の framing と同じ考え）。
   private aim({ width, height }: Size): void {
+    // 親が一時的に 0×0 になったとき（隠したときなど）は、縦横比が NaN になるので、カメラを動かさない。
+    if (width === 0 || height === 0) return;
     const covered = (this.covered ??= coveredByBars(this.renderer.domElement.getBoundingClientRect()));
     this.camera.aspect = width / height;
     this.camera.position.copy(this.focus).add(cameraOffset(this.yaw, cameraDistance(height)));
