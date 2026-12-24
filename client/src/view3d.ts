@@ -23,6 +23,17 @@ export function cameraDistance(heightCss: number, fov = FOV): number {
   return ((heightCss / TILE_CSS_PX) * VOXELS) / (2 * Math.tan((fov * Math.PI) / 360));
 }
 
+// 時刻の光の霧の始まりと終わり（tokens.json の daylight の near・far）は、見本で 390×844 の画面の町の距離
+// （注視点までおよそ 556 ボクセル）に合わせて決めた値。
+export const FOG_SCREEN_HEIGHT = 844;
+
+// カメラから注視点までが distance のときの、霧の始まりと終わり（ボクセル）。画面が高いほどカメラは遠くなるので、
+// 霧もカメラの距離に比例して遠ざける。どの高さの画面でも、霧は画面の同じあたりからかかり、注視点より奥から始まる。
+export function fogRange(distance: number, fog: { readonly near: number; readonly far: number }): { near: number; far: number } {
+  const scale = distance / cameraDistance(FOG_SCREEN_HEIGHT);
+  return { near: fog.near * scale, far: fog.far * scale };
+}
+
 // 注視点から見た、カメラの位置。yaw が 0 のときは、南（地図の y が大きい側）から北を向いて見下ろす。
 // yaw が増えると、カメラは真上から見て時計回りに回る（yaw が 90 度なら、西から東を向く）。
 export function cameraOffset(yaw: number, distance: number, elevation = ELEVATION): Vector3 {

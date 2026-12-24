@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { PerspectiveCamera, Vector3 } from "three";
-import { FOCUS_HEIGHT, FOV, TILE_CSS_PX, VOXELS, cameraDistance, cameraOffset, tileAtScreen, turnStep, worldOf } from "./view3d";
+import { FOCUS_HEIGHT, FOV, TILE_CSS_PX, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 
 // 縦持ちのスマホ（390×844 CSS px）で、上の段が 100 px、下の吹き出しの欄が 90 px 隠すときのカメラ。town3d.ts の aim と同じ置き方。
 const SCREEN = { width: 390, height: 844 };
@@ -117,6 +117,26 @@ describe("turnStep", () => {
       const best = steps.reduce((a, b) => (off(step, b) < off(step, a) ? b : a));
       expect(turnStep(step, turns)).toEqual(best);
       expect(off(step, best)).toBeLessThan(Math.PI / 8);
+    }
+  });
+});
+
+describe("fogRange", () => {
+  const day = { near: 700, far: 5200 };
+
+  test("390×844 の画面では、見本の霧の値のまま", () => {
+    const fog = fogRange(cameraDistance(844), day);
+    expect(fog.near).toBeCloseTo(700);
+    expect(fog.far).toBeCloseTo(5200);
+  });
+
+  test("どの高さの画面でも、霧は注視点（自分の足元）より奥から始まる", () => {
+    // 霧をカメラの距離に合わせないと、高さが約 1063 CSS px を超えたところで、霧の始まり（700）が注視点より手前になる。
+    for (const height of [400, 844, 1080, 1440, 2160]) {
+      const distance = cameraDistance(height);
+      const fog = fogRange(distance, day);
+      expect(fog.near).toBeGreaterThan(distance);
+      expect(fog.far).toBeGreaterThan(fog.near);
     }
   });
 });

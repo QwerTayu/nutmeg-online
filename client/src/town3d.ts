@@ -46,7 +46,7 @@ import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
 import { avatarHue } from "./online";
 import { deviceRatio } from "./scale";
-import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, tileAtScreen, turnStep, worldOf } from "./view3d";
+import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面（段階 24 の 1 つ目の PR の土台）。URL に ?town3d=1 を付けたときだけ、Phaser の町の画面の代わりに使う（client/src/main.ts）。
@@ -82,7 +82,7 @@ export class Town3D {
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 4, 9000);
   private readonly sea: Mesh<PlaneGeometry, MeshBasicMaterial>;
-  // 屋外の霧。建物の中では外す（drawGround）。
+  // 屋外の霧。建物の中では外す（drawGround）。始まりと終わりは、カメラの距離に合わせる（aim）。
   private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
   private readonly markerShape = new CylinderGeometry(
@@ -244,8 +244,10 @@ export class Town3D {
     // 親が一時的に 0×0 になったとき（隠したときなど）は、縦横比が NaN になるので、カメラを動かさない。
     if (width === 0 || height === 0) return;
     const covered = (this.covered ??= coveredByBars(this.renderer.domElement.getBoundingClientRect()));
+    const distance = cameraDistance(height);
+    Object.assign(this.fog, fogRange(distance, DAY));
     this.camera.aspect = width / height;
-    this.camera.position.copy(this.focus).add(cameraOffset(this.yaw, cameraDistance(height)));
+    this.camera.position.copy(this.focus).add(cameraOffset(this.yaw, distance));
     this.camera.lookAt(this.focus);
     // 注視点は、絵の真ん中に写る。絵を (上 - 下) / 2 だけ上にずらして切り出すと、注視点が隠れない範囲の真ん中に来る。
     this.camera.setViewOffset(width, height, 0, -(covered.top - covered.bottom) / 2, width, height);

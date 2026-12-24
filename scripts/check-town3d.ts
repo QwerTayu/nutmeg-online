@@ -159,6 +159,18 @@ async function paletteHidesTurn(page: Page): Promise<void> {
   check((await page.waitFor('document.getElementById("palette").hidden')) && (await turnShown()), "パレットを閉じると、回すボタンが戻る");
 }
 
+// 画面が高いほどカメラは遠くなる。屋外の霧は、どの高さの画面でも、自分の足元より奥から始める。
+async function fogBeyondFeet(page: Page): Promise<void> {
+  for (const height of [844, 1440]) {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height, deviceScaleFactor: 3, mobile: true });
+    await sleep(500);
+    const seen = await page.evaluate<{ fog: { near: number; far: number }; focus: number }>("({ fog: window.town3d.fog(), focus: window.town3d.focusDistance() })");
+    check(seen.fog.near > seen.focus, `高さ ${height} の画面でも、霧は自分の足元より奥から始まる`, seen);
+  }
+  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  await sleep(500);
+}
+
 // 回したあと、回す前の向きに描き終えるまで待つ。
 const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
 
@@ -208,6 +220,7 @@ await withChrome("check-town3d", async (port) => {
   const { page, me } = await enter(port, "旅人");
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
+  await fogBeyondFeet(page);
   await turnWhileHeld(page, me);
   await tavern(page, me);
 }, WEBGL_FLAGS);
