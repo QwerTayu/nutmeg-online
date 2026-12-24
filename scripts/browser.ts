@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ServerMessage, StampId, Tile } from "@nutmeg/shared";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
+import { within } from "./peer.ts";
 
 // 確かめるスクリプトが、ヘッドレスの Chrome で画面を開き、DevTools から操作して読むための道具。
 
@@ -159,23 +160,19 @@ export class Page {
   // action を打ち、それで始まったページの読み込みが終わるまで待つ。LOAD_MS のうちに読み込みが終わらなければ（action で
   // 読み込みが始まらなかったときも）、止まったままにせず投げる。
   async loading(action: () => Promise<unknown>): Promise<void> {
-    const loaded = new Promise<void>((resolve) => this.listeners.set("Page.loadEventFired", resolve));
+    if (!(await this.reloads(action, LOAD_MS))) throw new Error(`${LOAD_MS / 1000} 秒待っても、ページの読み込みが終わらない`);
+  }
+
+  // action を打ったあと、timeoutMs 以内にページが読み直されたか。待ちの上限のタイマーは、決まったら消す（peer.ts の within）。
+  // 残すと、確かめが終わっても node が上限まで終わらない。action が投げても、load を待つのをやめる。
+  async reloads(action: () => Promise<unknown>, timeoutMs: number): Promise<boolean> {
+    const loaded = new Promise<true>((resolve) => this.listeners.set("Page.loadEventFired", () => resolve(true)));
     try {
       await action();
-      const done = await Promise.race([loaded.then(() => true), sleep(LOAD_MS).then(() => false)]);
-      if (!done) throw new Error(`${LOAD_MS / 1000} 秒待っても、ページの読み込みが終わらない`);
+      return (await within(loaded, timeoutMs)) ?? false;
     } finally {
       this.listeners.delete("Page.loadEventFired");
     }
-  }
-
-  // action を打ったあと、timeoutMs 以内にページが読み直されたか。
-  async reloads(action: () => Promise<unknown>, timeoutMs: number): Promise<boolean> {
-    const loaded = new Promise<boolean>((resolve) => this.listeners.set("Page.loadEventFired", () => resolve(true)));
-    await action();
-    const done = await Promise.race([loaded, sleep(timeoutMs).then(() => false)]);
-    this.listeners.delete("Page.loadEventFired");
-    return done;
   }
 
   async waitFor(expression: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {
