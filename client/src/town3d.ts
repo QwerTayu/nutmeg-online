@@ -196,7 +196,8 @@ export class Town3D {
   }
 
   private frame(time: number): void {
-    const seconds = Math.min(0.1, (time - this.lastFrame) / 1000);
+    // 前のフレームからの秒。最初のフレームの時刻は、constructor で読んだ時刻より少し前のことがあるので、0 より小さくしない。
+    const seconds = Math.max(0, Math.min(0.1, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     const now = this.town.serverNow();
     if (this.continueAt && now >= this.continueAt.time) this.walkByKey(this.continueAt.step);
