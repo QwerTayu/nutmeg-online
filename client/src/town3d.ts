@@ -46,7 +46,7 @@ import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
 import { avatarHue } from "./online";
 import { deviceRatio } from "./scale";
-import { FOCUS_HEIGHT, FOV, VOXELS, cameraDistance, cameraOffset, tileAtScreen, turnStep, worldOf } from "./view3d";
+import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面（段階 24 の 1 つ目の PR の土台）。URL に ?town3d=1 を付けたときだけ、Phaser の町の画面の代わりに使う（client/src/main.ts）。
@@ -218,7 +218,7 @@ export class Town3D {
     this.placeMarkers(now);
     if (me !== undefined) this.focus.copy(worldOf(positionAt(me.motion, now), FOCUS_HEIGHT));
 
-    const goal = this.turns * (Math.PI / 4);
+    const goal = this.turns * TURN;
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
     this.aim(size);
