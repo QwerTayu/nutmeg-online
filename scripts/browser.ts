@@ -149,6 +149,15 @@ export class Page {
     });
   }
 
+  // 画面の大きさを変え、ページがその大きさになるまで待つ。Emulation.setDeviceMetricsOverride は、ページの大きさが
+  // 変わる前に返ることがある（込んだ機械では、返ってから数秒、前の大きさのままだった）。待たずに位置を測ると、
+  // 前の大きさで測った位置を押してしまい、ボタンに当たらない。
+  async resize(metrics: { width: number; height: number; deviceScaleFactor: number; mobile: boolean }): Promise<void> {
+    await this.send("Emulation.setDeviceMetricsOverride", metrics);
+    const applied = `innerWidth === ${metrics.width} && innerHeight === ${metrics.height} && devicePixelRatio === ${metrics.deviceScaleFactor}`;
+    if (!(await this.waitFor(applied))) throw new Error(`${TIMEOUT_MS / 1000} 秒待っても、画面が ${metrics.width}×${metrics.height} にならない`);
+  }
+
   // expression が Promise を返すときは、決まるのを待ってその値を返す。
   async evaluate<T>(expression: string): Promise<T> {
     const result = (await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as {
