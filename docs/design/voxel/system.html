@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>港町のデザインシステム</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="ui.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--nm-role-surface-well);color:var(--nm-role-text);font:var(--nm-font-body)/1.7 var(--nm-font-family)}
+main,header{max-width:1120px;margin:auto;padding:0 20px}
+header{padding-top:40px}
+h1{font-size:32px;line-height:1.3;margin:0 0 8px}
+h2{font-size:24px;line-height:1.3;margin:72px 0 8px}
+h3{font-size:var(--nm-font-body);margin:28px 0 10px}
+p{margin:0 0 16px;max-width:44em}
+a{color:var(--nm-role-focus)}
+code{font-size:.9em}
+nav{display:flex;flex-wrap:wrap;gap:0 20px}
+nav a{min-height:44px;display:flex;align-items:center}
+canvas{display:block;width:100%}
+.times{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.times figure,.scale{margin:0}
+.times canvas,.scale canvas{border-radius:var(--nm-radius-panel)}
+figcaption{padding-top:6px;color:var(--nm-role-text-muted);font-size:var(--nm-font-label)}
+.mats{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:20px 14px}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);height:20px;border-radius:6px;overflow:hidden;position:relative}
+.steps::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgb(246 240 226/.18)}
+.name{font-size:var(--nm-font-label);line-height:1.4;padding-top:6px}
+.name code{display:block;color:var(--nm-role-text-muted)}
+.roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 24px}
+.role{display:flex;align-items:center;gap:12px;font-size:var(--nm-font-label);line-height:1.4;min-height:52px}
+.role i{flex:none;width:36px;height:36px;border-radius:var(--nm-radius-small);box-shadow:inset 0 0 0 1px rgb(246 240 226/.18)}
+.role code{display:block;color:var(--nm-role-text-muted)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;font-size:var(--nm-font-label);width:100%;min-width:460px}
+th,td{text-align:left;padding:8px 16px 8px 0;border-bottom:1px solid var(--nm-role-surface-raised)}
+th{color:var(--nm-role-text-muted);font-weight:400}
+td.a{padding:0 16px 0 0;width:136px}td.a span{display:grid;place-items:center;height:40px;border-radius:var(--nm-radius-small);margin:4px 0}
+.ui{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
+.ui .nm-panel{display:grid;gap:12px}
+.over{border-radius:var(--nm-radius-panel);padding:24px 16px;display:grid;gap:16px;justify-items:center;background-size:cover;background-position:center}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.type{display:grid;gap:4px}
+.type div{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px}
+.type code{color:var(--nm-role-text-muted);width:9em;flex:none;font-size:var(--nm-font-label)}
+.shapes{display:flex;flex-wrap:wrap;gap:20px;font-size:var(--nm-font-label)}
+.shapes i{display:block;width:88px;height:64px;background:var(--nm-role-surface-raised);margin-bottom:6px}
+.shapes code{color:var(--nm-role-text-muted);display:block}
+footer{height:80px}
+@media (max-width:560px){.times{grid-template-columns:1fr}h2{margin-top:56px}}
+</style>
+</head>
+<body>
+<header>
+<h1>港町のデザインシステム</h1>
+<p>町・住人・画面の部品で使う、色と素材と寸法の見本帳です。値は <code>docs/design/tokens.json</code> から作るので、この表と実物はずれません。決まりの文は <code>docs/design/DIRECTION.md</code> にあります。</p>
+<nav><a href="index.html">港町</a><a href="create.html">住人を作る</a><a href="parts.html">部品</a></nav>
+</header>
+<main>
+<h2>時刻と光</h2>
+<p>形は変えず、空・光・海・灯りの色だけを替えます。昼は白い石と赤い瓦、夜は窓の灯りが主役です。</p>
+<div class="times" id="times"></div>
+<h2>大きさ</h2>
+<p>1 マスは 23 ボクセル、住人の背は、耳と帽子を除いて 1.4 マスです。町も住人も同じ大きさのボクセルで作ります。横線は 1 マスごとです。</p>
+<figure class="scale"><div class="scroll"><canvas id="scale" style="min-width:680px"></canvas></div></figure>
+<h2>素材</h2>
+<p>色は素材ごとに暗い方から 4 段。単色で塗らず、石・漆喰・瓦・板の並びに合わせて、塊で段を変えます。</p>
+<div id="mats"></div>
+<h2>画面の色</h2>
+<p>部品は、色の名前でなく用途で選びます。</p>
+<div class="roles" id="roles"></div>
+<h3>文字と地の明るさの比</h3>
+<div class="scroll"><table id="pairs"><thead><tr><th>見え方</th><th>文字</th><th>地</th><th>比（4.5 以上）</th></tr></thead><tbody></tbody></table></div>
+<h2>文字と形</h2>
+<div class="type" id="type"></div>
+<h3>角の丸み</h3>
+<div class="shapes" id="radius"></div>
+<h2>画面の部品</h2>
+<p>角の丸い濃い板に、主な操作だけを金で示します。金のボタンは 1 つの画面に 1 つまでです。</p>
+<div class="ui">
+<section class="nm-panel" aria-label="ボタンと切り替え">
+<div class="nm-tabs" id="tabs"><button type="button" aria-pressed="true">いま</button><button type="button" aria-pressed="false">今日来た人</button></div>
+<div class="row"><button class="nm-button" type="button">元に戻す</button><button class="nm-button" type="button" data-kind="quiet">あとで</button><button class="nm-button" type="button" disabled>送れません</button></div>
+<button class="nm-button" type="button" data-kind="primary">この姿で上陸する</button>
+</section>
+<section class="nm-panel" aria-label="入力と設定">
+<label class="nm-switch">吹き出しを読み上げる<input type="checkbox" role="switch" checked></label>
+<label class="nm-switch">押している間だけ話す<input type="checkbox" role="switch"></label>
+<label class="nm-field">町での名前<input value="octocat" autocomplete="off"></label>
+<label class="nm-field">合い言葉<input aria-invalid="true" aria-describedby="err" value="minato" autocomplete="off"></label>
+<p class="nm-error" id="err">合い言葉が違います。もう一度入れてください。</p>
+</section>
+<section class="over" id="over" aria-label="町に重ねる部品">
+<div class="nm-toast"><span class="nm-state">町につながりました</span></div>
+<div class="nm-bubble">荷を降ろしたら広場に行きます</div>
+<div class="row"><span class="nm-nameplate"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="4" fill="currentColor"/><path d="M4 24c0-5.500 3.500-8.500 8-8.500s8 3 8 8.500" fill="currentColor"/></svg>hubot</span><span class="nm-nameplate" data-self><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9.5" r="4" fill="currentColor"/><path d="M4 24c0-5.500 3.500-8.500 8-8.500s8 3 8 8.500" fill="currentColor"/></svg>octocat</span></div>
+<div class="row"><button class="nm-icon-button" type="button" aria-label="マイク" aria-pressed="true" data-live><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="nm-icon-button" type="button" aria-label="スピーカー" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9v6h4l5 4V5L8 9ZM17 9a4 4 0 0 1 0 6M3 3l18 18"/></svg></button></div>
+</section>
+</div>
+</main>
+<footer></footer>
+<script type="module" src="src/system.js"></script>
+</body>
+</html>

@@ -1,13 +1,7 @@
 // 空・海・光・灯り。時刻は 4 つで、色と光の向きだけを替える（形は作り直さない）。
 import * as THREE from "three";
 import { lamps } from "./grid.js";
-
-export const TIMES = {
-  morning: { top: "#6fa9d6", mid: "#c9dbe0", low: "#ffe2c4", sun: [0.82, 0.42, 0.5], sunC: "#fff3d6", key: 2.7, keyC: "#ffdcae", hemi: 1.55, skyC: "#c9dcff", gnd: "#a5806c", rim: 0.45, rimC: "#a8c8ff", pane: 0.12, lamp: 0.25, sea: ["#58a5bd", "#9adbd6"], near: 500, far: 4200 },
-  day: { top: "#3f8fc9", mid: "#8cc8e0", low: "#d3eef0", sun: [-0.52, 0.78, 0.62], sunC: "#fffbe8", key: 3.1, keyC: "#ffefcf", hemi: 1.75, skyC: "#cfe6ff", gnd: "#a08672", rim: 0.5, rimC: "#9fd0ff", pane: 0, lamp: 0, sea: ["#3f8db5", "#7fd6d2"], near: 700, far: 5200 },
-  dusk: { top: "#4f6aa8", mid: "#e39a86", low: "#ffc58a", sun: [-0.86, 0.3, 0.5], sunC: "#ffe0a0", key: 2.7, keyC: "#ff9d5c", hemi: 1.25, skyC: "#b3b4e6", gnd: "#8a5a4e", rim: 0.55, rimC: "#8fa4ff", pane: 0.75, lamp: 0.8, sea: ["#3d6b98", "#7fb0b4"], near: 450, far: 3800 },
-  night: { top: "#0e1430", mid: "#25335f", low: "#4a5f8e", sun: [0.5, 0.66, 0.5], sunC: "#e8efff", key: 1.15, keyC: "#9db9ff", hemi: 0.95, skyC: "#8ba3e6", gnd: "#2d2b4a", rim: 0.4, rimC: "#5d86ff", pane: 1.15, lamp: 1, sea: ["#1d2f58", "#34588a"], near: 420, far: 3600 },
-};
+import { TIMES } from "./palette.js";
 
 export function air(scene) {
   const u = { top: { value: new THREE.Color() }, mid: { value: new THREE.Color() }, low: { value: new THREE.Color() }, sun: { value: new THREE.Vector3() }, sunC: { value: new THREE.Color() }, night: { value: 0 } };

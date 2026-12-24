@@ -1,140 +1,185 @@
 import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// デザイントークンを、パレットの JSON（docs/design/options/a-16-db32/palette.json）から作る。
-// 出力は 2 つ。shared/src/design-tokens.ts（Phaser と DOM の両方から使う定数）と、client/src/design-tokens.css（CSS 変数）。
-// 色の値は JSON が正で、出力は手で直さない。色の用途は、このファイルの ROLES に書く。
-// 大きさ（タイルの基準・拡大率）と文字は、町の描き方の決め直し（ADR.md）を待つので、ここには置かない。
+// デザイントークンを docs/design/tokens.json から作る。値と用途は JSON が正で、出力は手で直さない。
+// 出力は 4 つ:
+//   shared/src/design-tokens.ts      色・用途・素材の段・大きさの定数（町の描画と DOM の両方から使う）
+//   client/src/design-tokens.css     DOM の CSS 変数
+//   docs/design/voxel/tokens.css     同じ CSS 変数（見本はフォルダだけで配れるようにするため、写しを置く）
+//   docs/design/voxel/src/palette.js 見本の素材の段と、時刻ごとの光
 // `node make-design-tokens.ts --check` は、出力が今の JSON と合っているかだけを見る（書き換えない）。
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const PALETTE_JSON = join(ROOT, "docs/design/options/a-16-db32/palette.json");
-const OUT_TS = join(ROOT, "shared/src/design-tokens.ts");
-const OUT_CSS = join(ROOT, "client/src/design-tokens.css");
+const SOURCE = join(ROOT, "docs/design/tokens.json");
 
-type PaletteColor = { readonly name: string; readonly hex: string };
+type Ramps = Record<string, string[]>;
+type Tokens = {
+  color: Record<string, string>;
+  role: Record<string, string>;
+  overlay: { color: string; alpha: number };
+  radius: Record<string, number>;
+  space: Record<string, number>;
+  font: Record<string, number>;
+  "font-family": string;
+  size: Record<string, number>;
+  motion: Record<string, number>;
+  shadow: Record<string, { y: number; blur: number; alpha: number }>;
+  world: Record<string, number>;
+  material: Ramps;
+  skin: Ramps;
+  hair: Ramps;
+  daylight: Record<string, Record<string, unknown>>;
+};
 
-// 色の用途。左が用途の名前、右がパレットの色の名前。テーマを替えるときは、右だけを替える。
-// reserved-1〜6 は、プレイヤー担当が使う（未定）ので、用途を割り当てない。
-const ROLES = {
-  "surface-panel": "ink-dark",
-  "surface-panel-border": "ink-deep",
-  "bevel-hi-dark": "ink-light",
-  "bevel-lo-dark": "ink-mid",
-  "button-bevel-hi": "cream-light",
-  "button-bevel-lo": "sand-base",
-  "button-bevel-lo-deep": "earth-shade",
-  "disabled-bg": "ink-mid",
-  "disabled-text": "ink-light",
-  "input-bg": "cream-light",
-  "input-text": "ink-deep",
-  "text-on-dark": "cream-light",
-  "text-on-light": "ink-deep",
-  "text-muted": "ink-light",
-  "bubble-bg": "cream-light",
-  "bubble-border": "ink-deep",
-  "bubble-shadow": "cream-mid",
-  "nameplate-bg": "ink-deep",
-  "nameplate-text": "cream-light",
-  "nameplate-self-border": "accent-gold",
-  "monitor-bg": "crt-bg",
-  "monitor-text": "crt-text",
-  "ground-shadow": "ink-deep",
-  accent: "accent-gold",
-  danger: "alert-red",
-} as const;
+const HEADER = "自動生成: scripts/make-design-tokens.ts が docs/design/tokens.json から作る。手で直さない。";
+const HEX = /^#[0-9a-f]{6}$/;
 
-const HEADER = "自動生成: scripts/make-design-tokens.ts が docs/design/options/a-16-db32/palette.json から作る。手で直さない。";
+const tokens = JSON.parse(readFileSync(SOURCE, "utf8")) as Tokens;
 
-function readPalette(): PaletteColor[] {
-  const json: unknown = JSON.parse(readFileSync(PALETTE_JSON, "utf8"));
-  if (typeof json !== "object" || json === null || !("colors" in json) || !Array.isArray(json.colors)) {
-    throw new Error("palette.json の形が違う: colors の配列が無い");
-  }
-  const colors: PaletteColor[] = json.colors.map((c: unknown) => {
-    if (typeof c !== "object" || c === null || !("name" in c) || !("hex" in c) || typeof c.name !== "string" || typeof c.hex !== "string") {
-      throw new Error("palette.json の色の形が違う: name と hex の文字が要る");
-    }
-    return { name: c.name, hex: c.hex.toLowerCase() };
-  });
-  const names = new Set<string>();
-  for (const { name, hex } of colors) {
-    if (!/^#[0-9a-f]{6}$/.test(hex)) throw new Error(`色 ${name} の値 ${hex} が #rrggbb でない`);
-    if (hex === "#000000" || hex === "#ffffff") throw new Error(`色 ${name} が純黒か純白（DIRECTION.md で禁止）`);
-    if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`色の名前 ${name} は、小文字とハイフンと数字だけにする`);
-    if (names.has(name)) throw new Error(`色の名前 ${name} が重なっている`);
-    names.add(name);
-  }
-  for (const [role, color] of Object.entries(ROLES)) {
-    if (!names.has(color)) throw new Error(`用途 ${role} の色 ${color} が、パレットに無い`);
-  }
-  return colors;
+function checkHex(where: string, hex: string): void {
+  if (!HEX.test(hex)) throw new Error(`${where} の値 ${hex} が、小文字の #rrggbb でない`);
+  if (hex === "#000000" || hex === "#ffffff") throw new Error(`${where} が純黒か純白（DIRECTION.md で禁止）`);
 }
 
-function makeTs(colors: readonly PaletteColor[]): string {
-  const lines: string[] = [];
-  lines.push(`// ${HEADER}`);
-  lines.push("");
-  lines.push("/** パレットの色。名前が #rrggbb の値になる。 */");
-  lines.push("export const PALETTE = {");
-  for (const { name, hex } of colors) lines.push(`  ${JSON.stringify(name)}: ${JSON.stringify(hex)},`);
-  lines.push("} as const;");
-  lines.push("");
-  lines.push("export type PaletteName = keyof typeof PALETTE;");
-  lines.push("");
-  lines.push("/** 色の用途。値はパレットの色の名前。テーマを替えるときは、値だけを替える。 */");
-  lines.push("export const COLOR_ROLES = {");
-  for (const [role, color] of Object.entries(ROLES)) lines.push(`  ${JSON.stringify(role)}: ${JSON.stringify(color)},`);
-  lines.push("} as const satisfies Record<string, PaletteName>;");
-  lines.push("");
-  lines.push("export type ColorRole = keyof typeof COLOR_ROLES;");
-  lines.push("");
-  lines.push("/** パレットの色の #rrggbb。 */");
-  lines.push("export function colorHex(name: PaletteName): string {");
-  lines.push("  return PALETTE[name];");
-  lines.push("}");
-  lines.push("");
-  lines.push("/** パレットの色の 0xRRGGBB の数。Phaser の色の引数に渡す。 */");
-  lines.push("export function colorNumber(name: PaletteName): number {");
-  lines.push("  return Number.parseInt(PALETTE[name].slice(1), 16);");
-  lines.push("}");
-  lines.push("");
-  lines.push("/** 用途の色の #rrggbb。 */");
-  lines.push("export function roleHex(role: ColorRole): string {");
-  lines.push("  return PALETTE[COLOR_ROLES[role]];");
-  lines.push("}");
-  lines.push("");
-  lines.push("/** 用途の色の 0xRRGGBB の数。 */");
-  lines.push("export function roleNumber(role: ColorRole): number {");
-  lines.push("  return colorNumber(COLOR_ROLES[role]);");
-  lines.push("}");
-  lines.push("");
-  lines.push("");
-  return lines.join("\n");
+/** 色の名前を #rrggbb にする。素材の段だけは、名前のない色を #rrggbb で直に書ける。 */
+function resolve(where: string, value: string, allowHex = false): string {
+  if (allowHex && value.startsWith("#")) {
+    checkHex(where, value);
+    return value;
+  }
+  const hex = tokens.color[value];
+  if (hex === undefined) throw new Error(`${where} の色 ${value} が、color に無い`);
+  return hex;
 }
 
-function makeCss(colors: readonly PaletteColor[]): string {
-  const lines: string[] = [];
-  lines.push(`/* ${HEADER} */`);
-  lines.push("");
-  lines.push(":root {");
-  lines.push("  /* パレット */");
-  for (const { name, hex } of colors) lines.push(`  --nm-color-${name}: ${hex};`);
-  lines.push("");
-  lines.push("  /* 色の用途 */");
-  for (const [role, color] of Object.entries(ROLES)) lines.push(`  --nm-role-${role}: var(--nm-color-${color});`);
-  lines.push("");
-  lines.push("}");
-  lines.push("");
-  return lines.join("\n");
+function resolveRamps(kind: string, ramps: Ramps): Ramps {
+  return Object.fromEntries(
+    Object.entries(ramps).map(([name, steps]) => {
+      if (steps.length !== 4) throw new Error(`${kind} の ${name} が 4 段でない`);
+      return [name, steps.map((step) => resolve(`${kind} の ${name}`, step, true))];
+    }),
+  );
 }
 
-const colors = readPalette();
+for (const [name, hex] of Object.entries(tokens.color)) {
+  if (!/^[a-z][a-z0-9-]*$/.test(name)) throw new Error(`色の名前 ${name} は、小文字とハイフンと数字だけにする`);
+  checkHex(`色 ${name}`, hex);
+}
+for (const [role, color] of Object.entries(tokens.role)) resolve(`用途 ${role}`, color);
+const materials = resolveRamps("素材", tokens.material);
+const skins = resolveRamps("肌", tokens.skin);
+const hairs = resolveRamps("髪", tokens.hair);
+
+/** 名前と値の組を、1 行ずつの object の中身にする。 */
+function entries(values: Record<string, unknown>): string[] {
+  return Object.entries(values).map(([name, value]) => `  ${JSON.stringify(name)}: ${Array.isArray(value) ? `[${value.map((v) => JSON.stringify(v)).join(", ")}]` : JSON.stringify(value)},`);
+}
+
+function makeTs(): string {
+  const ramps = (comment: string, name: string, values: Ramps): string[] => [`/** ${comment} */`, `export const ${name} = {`, ...entries(values), "} as const satisfies Record<string, Ramp>;", ""];
+  return [
+    `// ${HEADER}`,
+    "",
+    "/** 名前のある色。 */",
+    "export const PALETTE = {",
+    ...entries(tokens.color),
+    "} as const;",
+    "",
+    "export type PaletteName = keyof typeof PALETTE;",
+    "",
+    "/** 色の用途。値は PALETTE の名前。画面の部品は、色の名前でなく用途で選ぶ。 */",
+    "export const COLOR_ROLES = {",
+    ...entries(tokens.role),
+    "} as const satisfies Record<string, PaletteName>;",
+    "",
+    "export type ColorRole = keyof typeof COLOR_ROLES;",
+    "",
+    "/** 暗い → 明るい の 4 段。 */",
+    "export type Ramp = readonly [string, string, string, string];",
+    "",
+    ...ramps("ボクセルの素材。", "MATERIAL_RAMPS", materials),
+    ...ramps("住人の肌。", "SKIN_RAMPS", skins),
+    ...ramps("住人の髪。", "HAIR_RAMPS", hairs),
+    "/** 町の大きさの約束。voxelsPerTile は 1 マスのボクセルの数、personTiles は人の背のマスの数。 */",
+    "export const WORLD_SCALE = {",
+    ...entries(tokens.world),
+    "} as const;",
+    "",
+    "/** 色の #rrggbb。 */",
+    "export function colorHex(name: PaletteName): string {",
+    "  return PALETTE[name];",
+    "}",
+    "",
+    "/** 色の 0xRRGGBB の数。描画のライブラリの色の引数に渡す。 */",
+    "export function colorNumber(name: PaletteName): number {",
+    "  return Number.parseInt(PALETTE[name].slice(1), 16);",
+    "}",
+    "",
+    "/** 用途の色の #rrggbb。 */",
+    "export function roleHex(role: ColorRole): string {",
+    "  return PALETTE[COLOR_ROLES[role]];",
+    "}",
+    "",
+    "/** 用途の色の 0xRRGGBB の数。 */",
+    "export function roleNumber(role: ColorRole): number {",
+    "  return colorNumber(COLOR_ROLES[role]);",
+    "}",
+    "",
+  ].join("\n");
+}
+
+function makeCss(): string {
+  const channels = (color: string): string => {
+    const n = Number.parseInt(resolve("半透明の色", color).slice(1), 16);
+    return `${n >> 16} ${(n >> 8) & 255} ${n & 255}`;
+  };
+  const group = (title: string, prefix: string, values: Record<string, string | number>, unit = ""): string[] => [
+    "",
+    `  /* ${title} */`,
+    ...Object.entries(values).map(([name, value]) => `  --nm-${prefix}-${name}: ${value}${unit};`),
+  ];
+  const { overlay } = tokens;
+  return [
+    `/* ${HEADER} */`,
+    "",
+    ":root {",
+    ...group("色", "color", tokens.color).slice(1),
+    ...group("色の用途", "role", Object.fromEntries(Object.entries(tokens.role).map(([role, color]) => [role, `var(--nm-color-${color})`]))),
+    `  --nm-role-surface-overlay: rgb(${channels(overlay.color)} / ${overlay.alpha});`,
+    ...group("角の丸み", "radius", tokens.radius, "px"),
+    ...group("間隔", "space", tokens.space, "px"),
+    ...group("文字", "font", tokens.font, "px"),
+    `  --nm-font-family: ${tokens["font-family"]};`,
+    ...group("押せる大きさ", "size", tokens.size, "px"),
+    ...group("動きの長さ", "motion", tokens.motion, "ms"),
+    ...group("影", "shadow", Object.fromEntries(Object.entries(tokens.shadow).map(([name, s]) => [name, `0 ${s.y}px ${s.blur}px rgb(${channels("ink-deep")} / ${s.alpha})`]))),
+    "}",
+    "",
+  ].join("\n");
+}
+
+function makeSample(): string {
+  const table = (name: string, values: Record<string, unknown>): string[] => [`export const ${name} = {`, ...entries(values), "};"];
+  return [
+    `// ${HEADER}`,
+    "// 色の段は、暗い → 明るい の 4 段。",
+    ...table("RAMPS", materials),
+    ...table("SKINS", skins),
+    ...table("HAIRS", hairs),
+    "// 時刻ごとの光。空の上・中・下、太陽の向きと色、主の光、空と地面の照り返し、縁の光、窓と街灯、海、霧の始まりと終わり。",
+    ...table("TIMES", tokens.daylight),
+    "",
+  ].join("\n");
+}
+
+const css = makeCss();
 const outputs: readonly (readonly [string, string])[] = [
-  [OUT_TS, makeTs(colors)],
-  [OUT_CSS, makeCss(colors)],
-];
+  ["shared/src/design-tokens.ts", makeTs()],
+  ["client/src/design-tokens.css", css],
+  ["docs/design/voxel/tokens.css", css],
+  ["docs/design/voxel/src/palette.js", makeSample()],
+].map(([path, text]) => [join(ROOT, path!), text!] as const);
 
 if (process.argv.includes("--check")) {
   let stale = false;
@@ -146,15 +191,15 @@ if (process.argv.includes("--check")) {
       // 無いなら古い扱い。
     }
     if (current !== text) {
-      console.error(`古い: ${path}（pnpm design:tokens で作り直す）`);
+      console.error(`古い: ${relative(ROOT, path)}（pnpm design:tokens で作り直す）`);
       stale = true;
     }
   }
   if (stale) process.exit(1);
-  console.log(`合っている: ${outputs.length} ファイル（${colors.length} 色）`);
+  console.log(`合っている: ${outputs.length} ファイル（${Object.keys(tokens.color).length} 色、素材 ${Object.keys(materials).length}）`);
 } else {
   for (const [path, text] of outputs) {
     writeFileSync(path, text);
-    console.log(`書いた: ${path}`);
+    console.log(`書いた: ${relative(ROOT, path)}`);
   }
 }

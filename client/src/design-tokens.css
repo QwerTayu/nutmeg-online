@@ -1,7 +1,7 @@
-/* 自動生成: scripts/make-design-tokens.ts が docs/design/options/a-16-db32/palette.json から作る。手で直さない。 */
+/* 自動生成: scripts/make-design-tokens.ts が docs/design/tokens.json から作る。手で直さない。 */
 
 :root {
-  /* パレット */
+  /* 色 */
   --nm-color-ink-deep: #1e1c2a;
   --nm-color-ink-dark: #2e2c3f;
   --nm-color-ink-mid: #4a4861;
@@ -24,42 +24,74 @@
   --nm-color-water-base: #4d94b8;
   --nm-color-slate-base: #52607d;
   --nm-color-slate-shade: #353d54;
-  --nm-color-crt-bg: #152922;
-  --nm-color-crt-text: #a6edb4;
+  --nm-color-pine-deep: #152922;
+  --nm-color-mint: #a6edb4;
   --nm-color-accent-gold: #f2c14e;
   --nm-color-alert-red: #e05a5a;
-  --nm-color-reserved-1: #e06666;
-  --nm-color-reserved-2: #e89c4a;
-  --nm-color-reserved-3: #5cb88a;
-  --nm-color-reserved-4: #56a3d1;
-  --nm-color-reserved-5: #8d7bd4;
-  --nm-color-reserved-6: #d972a6;
+  --nm-color-coral: #e06666;
+  --nm-color-lamp: #e89c4a;
+  --nm-color-jade: #5cb88a;
+  --nm-color-azure: #56a3d1;
+  --nm-color-violet: #8d7bd4;
+  --nm-color-blossom: #d972a6;
+  --nm-color-coral-soft: #f09a8c;
+  --nm-color-board-wood: #d9b07a;
+  --nm-color-board-ink: #2a1d1c;
 
   /* 色の用途 */
   --nm-role-surface-panel: var(--nm-color-ink-dark);
-  --nm-role-surface-panel-border: var(--nm-color-ink-deep);
-  --nm-role-bevel-hi-dark: var(--nm-color-ink-light);
-  --nm-role-bevel-lo-dark: var(--nm-color-ink-mid);
-  --nm-role-button-bevel-hi: var(--nm-color-cream-light);
-  --nm-role-button-bevel-lo: var(--nm-color-sand-base);
-  --nm-role-button-bevel-lo-deep: var(--nm-color-earth-shade);
-  --nm-role-disabled-bg: var(--nm-color-ink-mid);
-  --nm-role-disabled-text: var(--nm-color-ink-light);
-  --nm-role-input-bg: var(--nm-color-cream-light);
-  --nm-role-input-text: var(--nm-color-ink-deep);
-  --nm-role-text-on-dark: var(--nm-color-cream-light);
-  --nm-role-text-on-light: var(--nm-color-ink-deep);
-  --nm-role-text-muted: var(--nm-color-ink-light);
+  --nm-role-surface-well: var(--nm-color-ink-deep);
+  --nm-role-surface-raised: var(--nm-color-ink-mid);
+  --nm-role-text: var(--nm-color-cream-light);
+  --nm-role-text-muted: var(--nm-color-cream-mid);
+  --nm-role-text-disabled: var(--nm-color-ink-light);
+  --nm-role-accent: var(--nm-color-accent-gold);
+  --nm-role-text-on-accent: var(--nm-color-ink-deep);
+  --nm-role-focus: var(--nm-color-sky-hi);
+  --nm-role-positive: var(--nm-color-jade);
+  --nm-role-danger: var(--nm-color-alert-red);
+  --nm-role-danger-text: var(--nm-color-coral-soft);
   --nm-role-bubble-bg: var(--nm-color-cream-light);
-  --nm-role-bubble-border: var(--nm-color-ink-deep);
-  --nm-role-bubble-shadow: var(--nm-color-cream-mid);
+  --nm-role-bubble-text: var(--nm-color-ink-deep);
   --nm-role-nameplate-bg: var(--nm-color-ink-deep);
   --nm-role-nameplate-text: var(--nm-color-cream-light);
-  --nm-role-nameplate-self-border: var(--nm-color-accent-gold);
-  --nm-role-monitor-bg: var(--nm-color-crt-bg);
-  --nm-role-monitor-text: var(--nm-color-crt-text);
-  --nm-role-ground-shadow: var(--nm-color-ink-deep);
-  --nm-role-accent: var(--nm-color-accent-gold);
-  --nm-role-danger: var(--nm-color-alert-red);
+  --nm-role-nameplate-self: var(--nm-color-accent-gold);
+  --nm-role-board-bg: var(--nm-color-board-wood);
+  --nm-role-board-text: var(--nm-color-board-ink);
+  --nm-role-board-mark: var(--nm-color-roof-shade);
+  --nm-role-surface-overlay: rgb(30 28 42 / 0.88);
 
+  /* 角の丸み */
+  --nm-radius-small: 8px;
+  --nm-radius-control: 12px;
+  --nm-radius-panel: 16px;
+  --nm-radius-sheet: 22px;
+  --nm-radius-round: 999px;
+
+  /* 間隔 */
+  --nm-space-1: 4px;
+  --nm-space-2: 8px;
+  --nm-space-3: 12px;
+  --nm-space-4: 16px;
+  --nm-space-5: 24px;
+
+  /* 文字 */
+  --nm-font-caption: 12px;
+  --nm-font-label: 14px;
+  --nm-font-body: 16px;
+  --nm-font-title: 20px;
+  --nm-font-family: system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif;
+
+  /* 押せる大きさ */
+  --nm-size-touch: 44px;
+  --nm-size-primary: 52px;
+
+  /* 動きの長さ */
+  --nm-motion-press: 120ms;
+  --nm-motion-panel: 200ms;
+  --nm-motion-scene: 500ms;
+
+  /* 影 */
+  --nm-shadow-lift: 0 4px 16px rgb(30 28 42 / 0.3);
+  --nm-shadow-sheet: 0 12px 40px rgb(30 28 42 / 0.5);
 }
