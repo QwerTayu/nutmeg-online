@@ -1,4 +1,5 @@
 import {
+  DAYLIGHT,
   type MemberId,
   OUTDOOR,
   type Placed,
@@ -52,20 +53,8 @@ import "./town3d.css";
 // 描くのは、マップの地面（マスごとの色の平らな面）と、人の仮の印（色の付いた円柱）だけ。ボクセルの住人・建物は、あとの PR で入れる。
 // 歩けるマス・道の探し方・サーバーとの同期・扉の出入りは、Phaser の画面（client/src/town-scene.ts）と同じ関数を使う。
 
-// 空と光は、見本の昼（docs/design/voxel/src/palette.js の TIMES.day）の値。
-const DAY = {
-  mid: "#8cc8e0",
-  low: "#d3eef0",
-  sun: [-0.52, 0.78, 0.62] as const,
-  key: 3.1,
-  keyC: "#ffefcf",
-  hemi: 1.75,
-  skyC: "#cfe6ff",
-  gnd: "#a08672",
-  sea: "#3f8db5",
-  near: 700,
-  far: 5200,
-};
+// 空と光は、昼の光（docs/design/tokens.json の daylight.day。見本と同じ値）。
+const DAY = DAYLIGHT.day;
 // 3D の canvas の細かさの上限（端末の px と CSS px の比）。見本と同じく 2 倍までにして、描く手間を抑える。
 const MAX_PIXEL_RATIO = 2;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
@@ -133,7 +122,7 @@ export class Town3D {
     key.position.set(...DAY.sun);
     this.scene.add(hemi, key);
     // 屋外の町のまわりは海にする。地面より少し下に置き、地面の縁と重ならないようにする。
-    this.sea = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: DAY.sea }));
+    this.sea = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: DAY.sea[0] }));
     this.sea.position.set((OUTDOOR.width * VOXELS) / 2, -1, (OUTDOOR.height * VOXELS) / 2);
     this.ring.position.y = 0.5;
     this.scene.add(this.sea, this.ring);

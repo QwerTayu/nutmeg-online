@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 // デザイントークンを docs/design/tokens.json から作る。値と用途は JSON が正で、出力は手で直さない。
 // 出力は 4 つ:
-//   shared/src/design-tokens.ts      色・用途・素材の段・大きさの定数（町の描画と DOM の両方から使う）
+//   shared/src/design-tokens.ts      色・用途・素材の段・大きさ・時刻ごとの光の定数（町の描画と DOM の両方から使う）
 //   client/src/design-tokens.css     DOM の CSS 変数
 //   docs/design/voxel/tokens.css     同じ CSS 変数（見本はフォルダだけで配れるようにするため、写しを置く）
 //   docs/design/voxel/src/palette.js 見本の素材の段と、時刻ごとの光
@@ -104,6 +104,11 @@ function makeTs(): string {
     "/** 町の大きさの約束。voxelsPerTile は 1 マスのボクセルの数、personTiles は人の背のマスの数。 */",
     "export const WORLD_SCALE = {",
     ...entries(tokens.world),
+    "} as const;",
+    "",
+    "/** 時刻ごとの光。空の上・中・下、太陽の向きと色、主の光、空と地面の照り返し、縁の光、窓と街灯、海、霧の始まりと終わり（見本の TIMES と同じ）。 */",
+    "export const DAYLIGHT = {",
+    ...entries(tokens.daylight),
     "} as const;",
     "",
     "/** 色の #rrggbb。 */",
