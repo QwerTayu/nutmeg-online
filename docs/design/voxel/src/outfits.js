@@ -150,6 +150,16 @@ export const HATS = {
       h.box(x, 7, 5, x + 3, 10, 7, (_, y) => `gold:${y === 10 ? 2 : 1}`).box(x + 1, 8, 7, x + 2, 9, 7, "sea:1").set(x + (x < 0 ? 1 : 2), 9, 7, "sea:3");
     }
   },
+  straw(h) {
+    // 麦わら。編み目は 2 マスごとに段を変え、つばの右を少し反らす
+    const w = (x, y, z) => `rope:${((x + 40) >> 1) + ((z + 40) >> 1) & 1 ? 1 : 2}`;
+    h.box(-10, 8, -9, 9, 8, 9, (x, y, z) => (Math.hypot(x + 0.5, z) > 10.2 || (Math.abs(x + 0.5) < 5 && Math.abs(z) < 5) ? null : w(x, y, z))).box(8, 9, -4, 9, 9, 4, "rope:2");
+    h.box(-6, 9, -5, 5, 11, 5, (x, y, z) => (y < 11 && Math.abs(x + 0.5) > 5 || y < 11 && Math.abs(z) === 5 ? (y === 9 ? "red:2" : "red:1") : w(x, y, z))).box(-5, 12, -4, 4, 13, 4, (x, y, z) => (y === 13 && (Math.abs(x + 0.5) > 4 || Math.abs(z) === 4) ? null : w(x, y, z)));
+  },
+  bandana(h) {
+    h.shell(-6, 7, -5, 5, 9, 5, (x, y, z) => `sea:${y === 7 ? 1 : (x + z + 40) % 5 === 0 ? 3 : 2}`).box(-6, 10, -5, 5, 10, 5, (x, y, z) => `sea:${(x * 3 + z + 60) % 7 === 0 ? 3 : 2}`).box(-4, 11, -4, 3, 11, 3, "sea:2");
+    h.box(-2, 6, -7, 1, 8, -6, "sea:1").box(-4, 3, -7, -3, 6, -7, "sea:2").box(1, 2, -7, 2, 6, -7, "sea:3");
+  },
   circlet(h) {
     // 髪の表面に沿わせる。外へ出すと帽子のつばに見える
     h.box(-6, 7, -4, -6, 7, 3, "gold:2").box(5, 7, -4, 5, 7, 3, "gold:2").box(-5, 7, -5, 4, 7, -5, "gold:2").box(-5, 7, 5, 4, 7, 5, "gold:2");
@@ -157,8 +167,11 @@ export const HATS = {
   },
 };
 
+// 染める色が変わる布。ほかの色は、どの衣装でも共通の革や金具
+export const MAIN = { deckhand: "sea", navigator: "navy", smith: "green", merchant: "red" };
+
 export const CAST = [
-  { id: "deckhand", label: "人間の荷役", species: "human", outfit: "deckhand", hat: "cap", hair: "short", hairColor: "grizzle", skin: "deep", eye: "leather", beard: true },
+  { id: "deckhand", label: "人間の荷役", species: "human", outfit: "deckhand", hat: "cap", hair: "short", hairColor: "grizzle", skin: "deep", eye: "leather", beard: "full" },
   { id: "navigator", label: "エルフの航海士", species: "elf", outfit: "navigator", hat: "circlet", hair: "braid", hairColor: "flax", skin: "fair", eye: "sea" },
   { id: "smith", label: "猫の職人", species: "cat", outfit: "smith", hat: "goggles", hair: "shaggy", hairColor: "ginger", skin: "tan", eye: "green" },
   { id: "merchant", label: "兎の商人", species: "rabbit", outfit: "merchant", hat: "none", hair: "bob", hairColor: "milk", skin: "rose", eye: "leather" },

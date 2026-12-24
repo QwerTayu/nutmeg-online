@@ -23,6 +23,15 @@ export const RAMPS = {
   water: ["#353d54", "#4d94b8", "#8fd3e8", "#f6f0e2"],
   board: ["#152922", "#284d3a", "#427545", "#a6edb4"],
   violet: ["#4a4861", "#8d7bd4", "#d972a6", "#f6f0e2"],
+  // 漆喰の色。港町の家並みは、壁の色で家を見分ける（32 色の赤・砂・緑・青を、日に焼けた明るさまで寄せた）
+  rose: ["#8a4b45", "#c07a68", "#dfa38c", "#f0c9b2"],
+  ochre: ["#946b48", "#cf9a5a", "#e6be82", "#f4dcae"],
+  sage: ["#4a6a5c", "#86a08a", "#b3c4a6", "#dbe4c8"],
+  mist: ["#52607d", "#829db3", "#b0c9d2", "#dbe8e6"],
+  lime: ["#8b7d74", "#bfb09c", "#e2d8c4", "#faf4e6"],
+  bronze: ["#284d3a", "#3f7d6c", "#6fae95", "#a6d6bd"],
+  plum: ["#3d3352", "#64527f", "#8a76a8", "#bfaed2"],
+  pane: ["#353d54", "#466583", "#5f93b0", "#8fc3d6"],
   glow: ["#e89c4a", "#f2c14e", "#ffd98a", "#f6f0e2"],
 };
 export const SKINS = {
@@ -30,11 +39,16 @@ export const SKINS = {
   tan: ["#8a5340", "#b0714f", "#cf9068", "#e4ae84"],
   fair: ["#b3765f", "#d69c7e", "#efc3a0", "#fadcbd"],
   rose: ["#a8655a", "#cf8b77", "#eab096", "#f8cfb4"],
+  umber: ["#2e1c20", "#472c2a", "#633f35", "#7f5545"],
+  olive: ["#7a5538", "#a87c50", "#c99c6b", "#e0ba8a"],
 };
 export const HAIRS = {
   ink: ["#1a1722", "#28232f", "#3b3341", "#574a55"],
   flax: ["#8c6a45", "#b8925a", "#dcbf80", "#f1dfae"],
   ginger: ["#6b2f27", "#9c4a2f", "#c96d3b", "#e59a5a"],
   grizzle: ["#4a4652", "#6f6a76", "#9a949b", "#c4bdba"],
+  chestnut: ["#3a2224", "#5a3430", "#7d4c3c", "#a56d4f"],
+  tide: ["#28405c", "#3b6484", "#5590ad", "#8cc4d3"],
+  coral: ["#7d3f4c", "#b0606a", "#d98a88", "#f2b9ab"],
   milk: ["#94807a", "#bfae9f", "#e0d3c0", "#f6f0e2"],
 };

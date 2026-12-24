@@ -1,5 +1,6 @@
 // 町の大きな物のための、寸法を先に決めるボクセルの格子。同じ色と陰の面は 1 枚に結合する。
 // 色は "素材:段"。段は 2.5 のような中間も使え、隣の段と混ぜる。素材 "glow" は光を受けず自分で光る。
+// 素材 "pane" は窓。昼は空を映す硝子で、日が落ちると中の灯りで光る（明るさは lamps() で変える）。
 import * as THREE from "three";
 import { RAMPS } from "./palette.js";
 
@@ -40,7 +41,7 @@ export class Grid {
 }
 
 const tint = new Map();
-function color(name) {
+export function color(name) {
   if (!tint.has(name)) {
     const [m, s] = name.split(":"), ramp = RAMPS[m], l = Math.max(0, Math.min(3, Number(s))), i = Math.min(2, Math.floor(l));
     tint.set(name, new THREE.Color(ramp[i]).lerp(new THREE.Color(ramp[i + 1]), l - i));
@@ -51,23 +52,31 @@ function color(name) {
 const FACES = [[0, 1, 1, 2], [0, -1, 2, 1], [1, 1, 2, 0], [1, -1, 0, 2], [2, 1, 0, 1], [2, -1, 1, 0]]; // 軸, 向き, u, v
 const AO = [0.5, 0.7, 0.86, 1];
 
-function geometry(grid, glow) {
-  if (glow && !grid.names.some(n => n?.startsWith("glow"))) return null;
+const KINDS = ["", "glow", "pane"];
+const kindOf = n => (n.startsWith("glow") ? 1 : n.startsWith("pane") ? 2 : 0);
+function geometry(grid, kind) {
+  if (kind && !grid.names.some(n => n && kindOf(n) === kind)) return null;
+  const glow = kind > 0;
   const pos = [], nor = [], col = [], idx = [], { size, min, data, names } = grid;
-  const lit = names.map(n => !!n && n.startsWith("glow"));
+  const lit = names.map(n => (n ? kindOf(n) : -1));
   // 外側に 1 マスの空きを足した有無の表。隣を添字の足し算だけで調べる
-  const [w0, h0, d0] = size, PW = w0 + 2, PD = d0 + 2, full = new Uint8Array(PW * PD * (h0 + 2)), step = [1, PW * PD, PW], own = [1, w0 * d0, w0];
-  for (let y = 0; y < h0; y++) for (let z = 0; z < d0; z++) for (let x = 0; x < w0; x++) if (data[(y * d0 + z) * w0 + x]) full[((y + 1) * PD + z + 1) * PW + x + 1] = 1;
+  const [w0, h0, d0] = size, PW = w0 + 2, PD = d0 + 2, step = [1, PW * PD, PW], own = [1, w0 * d0, w0];
+  // 種類ごとに、その種類がある断面だけを覚えておき、空の断面は飛ばす
+  if (!grid.full) {
+    const f = (grid.full = new Uint8Array(PW * PD * (h0 + 2))), at = (grid.at3 = KINDS.map(() => size.map(n => new Uint8Array(n))));
+    for (let y = 0; y < h0; y++) for (let z = 0; z < d0; z++) for (let x = 0; x < w0; x++) { const id = data[(y * d0 + z) * w0 + x]; if (!id) continue; f[((y + 1) * PD + z + 1) * PW + x + 1] = 1; const a = at[lit[id]]; a[0][x] = a[1][y] = a[2][z] = 1; }
+  }
+  const full = grid.full, has = grid.at3[kind];
   const origin = PW * PD + PW + 1, ao = (a, b, c) => (a && b ? 0 : 3 - a - b - c);
   for (const [ax, dir, u, v] of FACES) {
     const U = size[u], V = size[v], mask = new Int32Array(U * V), pu = step[u], pv = step[v];
     for (let s = 0; s < size[ax]; s++) {
-      if (ax === 1 && dir < 0 && s === 0) continue; // 地面に着く底は描かない
+      if (!has[ax][s] || (ax === 1 && dir < 0 && s === 0)) continue; // 地面に着く底は描かない
       let any = false;
-      for (let j = 0; j < V; j++) for (let i = 0; i < U; i++) {
+      for (let j = 0; j < V; j++) if (!has[v][j]) mask.fill(0, j * U, (j + 1) * U); else for (let i = 0; i < U; i++) {
         const id = data[s * own[ax] + i * own[u] + j * own[v]], k = j * U + i;
         mask[k] = 0;
-        if (!id || lit[id] !== glow) continue;
+        if (!id || lit[id] !== kind) continue;
         const p = origin + (s + dir) * step[ax] + i * pu + j * pv;
         if (full[p]) continue;
         const E = full[p + pu], W = full[p - pu], N = full[p + pv], S = full[p - pv];
@@ -107,17 +116,33 @@ function geometry(grid, glow) {
 
 const lambert = new THREE.MeshLambertMaterial({ vertexColors: true });
 const basic = new THREE.MeshBasicMaterial({ vertexColors: true });
+const pane = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: "#ffb257", emissiveIntensity: 0 });
+const MATERIALS = [lambert, basic, pane];
+export const lamps = v => { pane.emissiveIntensity = v; };
 
 // 格子 1 つを、置ける形にする。faces は結合したあとの四角形の数。
 export function solidify(grid) {
   const g = new THREE.Group();
   g.faces = 0;
-  for (const glow of [false, true]) {
-    const geo = geometry(grid, glow);
+  for (const kind of KINDS.keys()) {
+    const geo = geometry(grid, kind);
     if (!geo) continue;
-    const m = new THREE.Mesh(geo, glow ? basic : lambert);
-    m.castShadow = !glow; m.receiveShadow = !glow;
+    const m = new THREE.Mesh(geo, MATERIALS[kind]);
+    m.castShadow = m.receiveShadow = kind === 0;
     g.faces += geo.index.count / 6; g.add(m);
   }
+  grid.full = grid.at3 = null;
   return g;
+}
+
+// 同じ物をたくさん置く。at は [x, y, z, 向き, 大きさ] の並び。描く回数は、置いた数によらない
+export function many(group, at) {
+  const out = new THREE.Group(), m = new THREE.Matrix4(), r = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  out.faces = (group.faces ?? 0) * at.length;
+  for (const c of group.children) {
+    const i = new THREE.InstancedMesh(c.geometry, c.material, at.length);
+    at.forEach(([x, y, z, ry = 0, s = 1], k) => i.setMatrixAt(k, m.compose(new THREE.Vector3(x, y, z), r.setFromAxisAngle(up, ry), new THREE.Vector3(s, s, s))));
+    i.castShadow = c.castShadow; i.receiveShadow = c.receiveShadow; i.frustumCulled = false; out.add(i);
+  }
+  return out;
 }

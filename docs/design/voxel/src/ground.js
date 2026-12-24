@@ -1,12 +1,14 @@
-// 地面。1 文字 = 1 タイル（16 ボクセル）の配置図から作る。
+// 地面。1 文字 = 1 マス（23 ボクセル）の配置図から作る。色の決まり（paint）は、町全体の world.js でも使う。
 import { Grid, hash } from "./grid.js";
 import { brick } from "./pieces.js";
+
+const T = 23;
 
 const q = n => Math.round(n * 4) / 4, mod = (a, n) => ((a % n) + n) % n;
 // 種類ごとの高さ。歩けるところの段差は 1 マスまで
 const HIGH = { g: 1, h: 1, r: 0, s: 0, p: 0, f: 0, k: 0, w: -7 };
 
-const paint = {
+export const paint = {
   g(x, z) { const a = hash(x >> 3, z >> 3, 1), b = hash(x >> 1, z >> 2, 2); return `grass:${q(1.75 + (a > 0.7 ? 0.25 : a < 0.25 ? -0.25 : 0) + (b > 0.93 ? 0.5 : b < 0.05 ? -0.5 : 0))}`; },
   r(x, z) { const a = hash(x >> 3, z >> 2, 3), b = hash(x >> 2, z >> 1, 4); return `soil:${q(1.5 + (a > 0.6 ? 0.25 : a < 0.2 ? -0.25 : 0) + (b > 0.94 ? 0.75 : 0))}`; },
   h(x, z) { const a = hash(x >> 2, z >> 2, 5); return `soil:${a > 0.8 ? 0.5 : a > 0.55 ? 1.25 : 1}`; },
@@ -25,9 +27,9 @@ const paint = {
 };
 const GAP = { p: "stone:1", k: "slate:0.75", f: "timber:0.25" };
 
-export function ground(rows, { tufts = 1, rose } = {}) {
-  const W = rows[0].length * 16, D = rows.length * 16, g = new Grid(0, -10, 0, W - 1, 6, D - 1);
-  const type = (x, z) => rows[Math.min(rows.length - 1, Math.max(0, z >> 4))][Math.min(rows[0].length - 1, Math.max(0, x >> 4))];
+export function ground(rows, { tufts = 1} = {}) {
+  const W = rows[0].length * T, D = rows.length * T, g = new Grid(0, -10, 0, W - 1, 6, D - 1);
+  const type = (x, z) => rows[Math.min(rows.length - 1, Math.max(0, Math.floor(z / T)))][Math.min(rows[0].length - 1, Math.max(0, Math.floor(x / T)))];
   // 草と土の境だけ、4 マスの塊で入り組ませる。石と水の縁はまっすぐ
   const soft = "grsh";
   const kind = (x, z) => {
@@ -41,7 +43,7 @@ export function ground(rows, { tufts = 1, rose } = {}) {
   const at = (x, z) => map[Math.min(D - 1, Math.max(0, z)) * W + Math.min(W - 1, Math.max(0, x))];
   for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
     const k = at(x, z), y = HIGH[k] - 1;
-    let c = rose?.(x, z) ?? paint[k](x, z);
+    let c = paint[k](x, z);
     const near = r => [at(x + r, z), at(x - r, z), at(x, z + r), at(x, z - r)];
     if (k !== "w" && near(1).includes("w")) { // 岸壁
       for (let b = -10; b < y; b++) g.set(x, b, z, brick("slate", x + z, b + 60, { w: 14, h: 5, base: 1.25 }) ?? "slate:0.25");
