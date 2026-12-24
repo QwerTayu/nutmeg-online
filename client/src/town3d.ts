@@ -110,6 +110,7 @@ export class Town3D {
     this.town = town;
     this.onFrame = onFrame;
     this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer.domElement.classList.add("town3d");
     parent.append(this.renderer.domElement);
 
     const sky = new Color(DAY.mid);

@@ -1,3 +1,8 @@
+/* 3D の町の canvas（client/src/town3d.ts）。指でなぞる操作は、ブラウザに渡さずジョイスティックにする（client/src/stick.ts）。
+   ないと、ブラウザがなぞる操作を受け取り、指を離す前に pointercancel が来てジョイスティックが止まる。
+   Phaser の canvas には付けない（Phaser は touchmove を自分で止めている）。 */
+#game canvas.town3d { touch-action: none; }
+
 /* 3D の町の、左右に回すボタン（client/src/town3d.ts）。右下の小さい地図と同じ高さの、左下に置く。 */
 #turn {
   position: fixed;

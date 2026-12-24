@@ -19,6 +19,7 @@
     "check:voice": "node scripts/check-voice.ts",
     "check:stick": "node scripts/check-stick.ts",
     "check:keys": "node scripts/check-keys.ts",
+    "check:town3d": "node scripts/check-town3d.ts",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
     "check:stale": "pnpm --filter @nutmeg/scripts check:stale",
     "check:rejoin": "pnpm --filter @nutmeg/scripts check:rejoin",
