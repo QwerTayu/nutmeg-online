@@ -105,6 +105,33 @@ async function clickTile(page: Page, me: string, tile: Tile): Promise<void> {
   check((await page.next("moved", 3000, (m) => m.memberId === me)) !== undefined, `マス (${tile.x}, ${tile.y}) をクリックして歩く`);
 }
 
+// 回したあと、回す前の向きに描き終えるまで待つ。
+const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
+
+// キーを押したまま回すと、押している画面の向き（ここでは右）に合わせて、地図の上の歩く向きを引き直す。
+async function turnWhileHeld(page: Page, me: string): Promise<void> {
+  const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await key("keyDown");
+  check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "右のキーで歩き出す");
+  await sleep(300);
+  await page.click("#turn-right");
+  const turned = await page.next("moved", 1500, (m) => m.memberId === me);
+  // 画面が送った道（サーバーが返す道は、今いる区間の後ろの頂点から始まる）。
+  const sent = page.lastMovePath;
+  await key("keyUp");
+  check(turned !== undefined && sent !== undefined, "キーを押したまま右に回すと、歩く道を送り直す");
+  check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "離すと止まる");
+  check(await settled(page), "45 度回り終える");
+  const [from, to] = sent;
+  const screen = await page.evaluate<{ dx: number; dy: number }>(
+    `(() => { const a = window.tileOnScreen(${JSON.stringify(from)}); const b = window.tileOnScreen(${JSON.stringify(to)}); return { dx: b.x - a.x, dy: b.y - a.y }; })()`,
+  );
+  const degrees = (Math.atan2(screen.dy, screen.dx) * 180) / Math.PI;
+  check(Math.abs(degrees) < 25, "送り直した道は、回したあとの画面で右へ進む", { from, to, degrees });
+  await page.click("#turn-left");
+  check(await settled(page), "左に回して戻す");
+}
+
 // 建物の中では、屋外の昼の霧をかけない（暗い床と自分が、空の色で霞まない）。外に出ると戻す。
 async function tavern(page: Page, me: string): Promise<void> {
   const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
@@ -125,6 +152,7 @@ await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await touchStick(port);
   const { page, me } = await enter(port, "旅人");
+  await turnWhileHeld(page, me);
   await tavern(page, me);
 }, WEBGL_FLAGS);
 console.log("すべて ok");

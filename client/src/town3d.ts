@@ -109,6 +109,8 @@ export class Town3D {
   // 回すボタンで決めた向き（45 度の何回分か）と、今見せている向き（ラジアン。決めた向きへ少しずつ近づける）。
   private turns = 0;
   private yaw = 0;
+  // キーかジョイスティックで押している向き（画面の上で見た向き）。押していなければ undefined。回したら、地図の上の向きを引き直す。
+  private held: Tile | undefined;
   private lastFrame = performance.now();
   private readonly focus = new Vector3();
   private continueAt?: { step: Tile; time: number } | undefined;
@@ -137,7 +139,10 @@ export class Town3D {
     this.scene.add(this.sea, this.ring);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
-    listenForWalk(step => this.walkByKey(step && turnStep(step, this.turns)), () => false);
+    listenForWalk(step => {
+      this.held = step;
+      this.walkByKey(step && turnStep(step, this.turns));
+    }, () => false);
     // マウスのクリックで、そのマスへ歩く。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
     this.renderer.domElement.addEventListener("pointerdown", event => {
       if (event.pointerType === "touch" || event.button !== 0) return;
@@ -152,8 +157,8 @@ export class Town3D {
     // 「右に回す」は、カメラが自分の右へ回り込む向き。画面の上では、町が時計回りに回る。
     const turn = element("turn", HTMLDivElement);
     turn.hidden = false;
-    element("turn-left", HTMLButtonElement).addEventListener("click", () => { this.turns += 1; });
-    element("turn-right", HTMLButtonElement).addEventListener("click", () => { this.turns -= 1; });
+    element("turn-left", HTMLButtonElement).addEventListener("click", () => this.turn(1));
+    element("turn-right", HTMLButtonElement).addEventListener("click", () => this.turn(-1));
 
     // 確かめるときに、マスが画面のどこに描かれるか、自分がどのマップのどのマスにいるかを読む。開発中だけ置く。
     if (import.meta.env.DEV) {
@@ -182,6 +187,12 @@ export class Town3D {
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
     this.renderer.setAnimationLoop(time => this.frame(time));
+  }
+
+  // カメラを 45 度の by 回分だけ回す。キーやジョイスティックを押したままなら、押している画面の向きに合わせて歩き直す。
+  private turn(by: number): void {
+    this.turns += by;
+    if (this.held !== undefined) this.walkByKey(turnStep(this.held, this.turns));
   }
 
   private frame(time: number): void {
