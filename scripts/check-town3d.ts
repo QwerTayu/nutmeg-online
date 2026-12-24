@@ -12,6 +12,13 @@ import { OUTDOOR, TOWN } from "./town.ts";
 // 2D の画面を確かめるスクリプト（check:stick など）には付けない。付けると、2 つ目のタブが返らないことがあった。
 const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"];
 const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
+// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中）。
+const shots = process.env.TOWN3D_SHOTS;
+
+// 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。
+async function shot(page: Page, name: string): Promise<void> {
+  if (shots !== undefined) await page.screenshot(`${shots}/${name}.png`);
+}
 
 // 仮のメンバーとして、新しい町の ?town3d=1 を開き、町に入るまで待つ。
 async function open(page: Page, name: string, touch = false): Promise<string> {
@@ -198,6 +205,19 @@ async function turnWhileHeld(page: Page, me: string): Promise<void> {
   check(await settled(page), "左に回して戻す");
 }
 
+// 全体マップで広場まで歩き、右に 90 度回して、元に戻す。
+async function plaza(page: Page, me: string): Promise<void> {
+  const tile = await walkOnMap(page, me, { x: 20, y: 21 });
+  check((await page.evaluate<{ area: string }>("window.whereAmI()")).area === "広場", "広場に着く", tile);
+  await shot(page, "plaza");
+  for (let i = 0; i < 2; i++) await page.click("#turn-right");
+  check((await settled(page)) && (await page.evaluate<number>("window.town3d.turns()")) === -2, "右に 2 回押すと、90 度回る");
+  check((await centered(page)).ok, "回したあとも、自分は真ん中に映る", await centered(page));
+  await shot(page, "plaza-right-90");
+  for (let i = 0; i < 2; i++) await page.click("#turn-left");
+  check(await settled(page), "左に 2 回押して戻す");
+}
+
 // 建物の中では、屋外の昼の霧をかけない（暗い床と自分が、空の色で霞まない）。外に出ると戻す。
 async function tavern(page: Page, me: string): Promise<void> {
   const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
@@ -208,6 +228,7 @@ async function tavern(page: Page, me: string): Promise<void> {
   check(await standsAt(page, "tavern", door.to.tile), "扉をくぐって酒場に入る", await where(page));
   await sleep(300);
   check((await page.evaluate("window.town3d.fog()")) === null, "酒場の中では霧をかけない", await page.evaluate("window.town3d.fog()"));
+  await shot(page, "tavern");
   await clickTile(page, me, exit.tile);
   check(await standsAt(page, OUTDOOR.id, exit.to.tile), "酒場を出る", await where(page));
   await sleep(300);
@@ -222,6 +243,7 @@ await withChrome("check-town3d", async (port) => {
   await paletteHidesTurn(page);
   await fogBeyondFeet(page);
   await turnWhileHeld(page, me);
+  await plaza(page, me);
   await tavern(page, me);
 }, WEBGL_FLAGS);
 console.log("すべて ok");
