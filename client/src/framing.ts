@@ -33,3 +33,12 @@ export function framing(covered: Covered, map: Size, cssPerTownPx: number, scree
     },
   };
 }
+
+// 町の canvas の上と下に、HTML の欄が重なっている高さ（CSS px）。上は、つながり具合と「メニュー」の段と、町にいる人の段。
+export function coveredByBars(canvas: DOMRect): Covered {
+  const rect = (id: string) => document.getElementById(id)?.getBoundingClientRect();
+  const topRow = Math.max(...["status", "menu-button", "online"].map((id) => rect(id)?.bottom ?? canvas.top));
+  const talk = document.getElementById("talk");
+  const talkTop = talk === null || talk.hidden ? canvas.bottom : talk.getBoundingClientRect().top;
+  return { top: Math.max(0, topRow - canvas.top), bottom: Math.max(0, canvas.bottom - talkTop) };
+}
