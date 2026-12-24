@@ -6,6 +6,8 @@ import {
   type MapId,
   type MemberId,
   OUTDOOR,
+  roleHex,
+  roleNumber,
   routePoint,
   walkEndsAt,
   type Placed,
@@ -309,7 +311,7 @@ export class TownScene extends Phaser.Scene {
       // 名前は、同じ人がつなぎ直すと（joined・snapshot）変わることがある。setText は、同じ文なら描き直さない。
       avatar.label.setText(presence.name).setPosition(centerX, origin.y + y * TILE_PX - 2);
       const on = this.town.voice?.speakers.some(s => s.memberId === memberId);
-      avatar.mic.setPosition(avatar.label.getLeftCenter().x - 6, avatar.label.getCenter().y).setFillStyle(on ? 0x22cc66 : 0xee4444);
+      avatar.mic.setPosition(avatar.label.getLeftCenter().x - 6, avatar.label.getCenter().y).setFillStyle(roleNumber(on ? "positive" : "danger"));
       const bubble = avatar.bubble.prepare(this.town.said.get(memberId), centerX, now, view);
       const stamp = avatar.stamp.prepare(this.town.stamped.get(memberId), centerX, now);
       const extents = [bubble, stamp].filter((extent): extent is Extent => extent !== null);
@@ -403,7 +405,8 @@ export class TownScene extends Phaser.Scene {
   private enter(map: TownMap): void {
     this.here = map;
     this.frame();
-    this.cameras.main.fadeIn(ENTER_FADE_MS, 0x1d, 0x22, 0x30);
+    const { red, green, blue } = Phaser.Display.Color.ValueToColor(roleHex("surface-well"));
+    this.cameras.main.fadeIn(ENTER_FADE_MS, red, green, blue);
   }
 
   // マップを 1 枚描く。地面のタイルと、区画の名前と、建物の区画（建っていれば建物の名前、まだなら建設予定地の囲いと札）。
@@ -543,11 +546,18 @@ export class TownScene extends Phaser.Scene {
     const isYou = presence.memberId === this.town.you;
     const body = this.add.circle(0, 0, TILE_PX * 0.38, colorOf(presence.memberId)).setDepth(1);
     if (isYou) {
-      body.setStrokeStyle(RING_PX, 0xffffff);
+      body.setStrokeStyle(RING_PX, roleNumber("nameplate-text"));
       this.cameras.main.startFollow(body, true, 1, 1, 0, this.followOffsetY);
     }
     const label = this.add
-      .text(0, 0, presence.name, { fontFamily: "sans-serif", fontSize: "12px", color: "#ffffff", resolution: canvasPxPerTownPx() })
+      .text(0, 0, presence.name, {
+        fontFamily: "sans-serif",
+        fontSize: "12px",
+        color: roleHex(isYou ? "nameplate-self" : "nameplate-text"),
+        stroke: roleHex("nameplate-bg"),
+        strokeThickness: 3,
+        resolution: canvasPxPerTownPx(),
+      })
       .setOrigin(0.5, 1)
       .setDepth(1);
     const mic = this.add.circle(0, 0, 4).setDepth(3);

@@ -90,16 +90,12 @@ ADR.md の 2026-12-21 の行（角の丸い濃い板・白いアイコン・端�
 
 ## 9. client への適用
 
-今の `client/` は、まだこのトークンを読んでいない。画面の部品への適用は次の PR、町の 3D は PLAN.md の段階 24 で行う。
-
-| 今の変数（`client/src/panels.css`） | 替える先 |
+| 場所 | 状態 |
 |---|---|
-| `--panel` | `--nm-role-surface-overlay` |
-| `--sheet` | `--nm-role-surface-panel` |
-| `--btn`、`--line` | `--nm-role-surface-raised` |
-| `--text` / `--sub` | `--nm-role-text` / `--nm-role-text-muted` |
-| `--accent` | `--nm-role-accent` |
-| `--green` | `--nm-role-positive` |
-| `--red` | 文字とアイコンは `--nm-role-danger-text`、印は `--nm-role-danger` |
-| `--small` / `--control`、`--round` / `--corner` | `--nm-radius-small` / `--nm-radius-control` / `--nm-radius-panel` |
-| `--lift` / `--shadow` | `--nm-shadow-lift` / `--nm-shadow-sheet` |
+| 画面の部品（`client/index.html`・`client/src/panels.css`・`client/src/minimap.css`） | トークンの用途だけで書いてある |
+| 名札・吹き出し・画面の地の色（`town-scene.ts`・`talk-view.ts`・`main.ts`） | 色だけトークンにした。形と文字の大きさは、HTML に替える段階 24 で合わせる |
+| 町の絵（地面・建物・小物・室内・鐘楼・モニター・地図の地面の色） | まだ。PLAN.md の段階 24 で、3D に替えるときに行う |
+
+![適用の前（上）と後（下）](client-ui-before-after.png)
+
+44px より小さいまま残したもの: マイクとスピーカーの設定を開く矢印（幅 24px。幅 390px の画面で、声・スタンプ・入力・送るを 1 段に並べるため）と、地図の上の人の点（26px。同じ人を下の一覧の行からも選べる）。

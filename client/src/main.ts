@@ -1,4 +1,5 @@
 import { bindSpeechSettings } from "./speech";
+import { roleHex } from "@nutmeg/shared";
 import Phaser from "phaser";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
@@ -51,7 +52,7 @@ const enter = (): void => {
   const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent,
-    backgroundColor: "#1d2230",
+    backgroundColor: roleHex("surface-well"),
     scale: { mode: Phaser.Scale.NONE },
     scene: new TownScene(town),
   });
