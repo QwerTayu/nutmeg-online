@@ -62,6 +62,11 @@ const TALK_STOPPED = `document.getElementById("send").disabled && document.getEl
 const STATUS = `document.getElementById("status").dataset.status`;
 const OPEN = `${STATUS} === "open"`;
 const REPLACED = `document.getElementById("status").textContent === "ほかの画面で開いています"`;
+// メニューの切り替え（client/src/menu.ts の Switch と client/src/push.ts の loadPush）が、サーバーの返事を読み終えた。
+// 記録の 2 つは、読んでいる間は止まり、読み終えると使えるか、わけを出す（D1 にいない人は止まったままわけを出す）。通知は、読んでいる間だけ止まる。
+const MENU_LOADED =
+  `["activity", "visits"].every((name) => !document.getElementById(name + "-opt-in").disabled || !document.getElementById(name + "-error").hidden)` +
+  ` && !document.getElementById("push-on").disabled`;
 // 段階 0 の画面が localStorage に保存していた、ブラウザで作った仮の ID と、打った名前。
 const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
 
@@ -210,6 +215,10 @@ async function run(port: number): Promise<void> {
   );
 
   await other.click("#menu-button");
+  // メニューは開くたびに切り替えの値をサーバーに聞き、返事でわけ（仮のメンバーは D1 にいないので 404）や通知の説明を出す。
+  // そのたびに「ログアウト」が下にずれるので、読み終わるのを待ってから位置を測って押す。待たずに押すと、ずれる前の位置
+  // （「通知」の見出し）を押し、ページが読み直されない。
+  check(await other.waitFor(MENU_LOADED), "「メニュー」を開くと、切り替えの値を読み終える");
   await other.loading(() => other.click("#logout"));
   check(await other.waitFor(LOGIN_ONLY), "「メニュー」を開いて「ログアウト」を押すと、「GitHub でログイン」のボタンだけが出る");
   const { cookies } = (await other.send("Network.getCookies", { urls: [PAGE_URL] })) as { cookies: { name: string }[] };
@@ -441,22 +450,9 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     console.log(`    吹き出しとスタンプの出ている画面を ${TALK_SCREENSHOT} に書いた`);
   }
 
-  const stampGone = await page.avatarUntil(bId, (avatar) => avatar.stamp === null, STAMP_SHOWN_MS + 2000);
-  const stampGoneAfter = Date.now() - bStamped.at;
-  check(
-    stampGone !== undefined && stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS && stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
-    `スタンプは、出てから約 ${STAMP_SHOWN_MS / 1000} 秒で消える`,
-    { stampGoneAfter },
-  );
-  const bubbleGone = await page.avatarUntil(me, (avatar) => avatar.bubble === null, SAY_SHOWN_MS + 2000);
-  const bubbleGoneAfter = Date.now() - said.at;
-  check(
-    bubbleGone !== undefined && bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS && bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
-    `吹き出しは、出てから約 ${SAY_SHOWN_MS / 1000} 秒で消える`,
-    { bubbleGoneAfter },
-  );
-
-  // パレットから、上限まで残りの回数だけスタンプを送る。
+  // パレットから、上限まで残りの回数だけスタンプを送る。最初の吹き出しが連投を数える窓（画面では TALK_WINDOW_MS より 0.5 秒長い）から出る前に送り切るよう、
+  // 吹き出しとスタンプが消えるのを待つより先に送る。消えるのを待ってから送ると、最初の吹き出しが窓から出かかっていて、
+  // 5 回目が窓の外になることがある（吹き出しの消える SAY_SHOWN_MS と窓の長さが同じため）。
   const chosen = STAMP_IDS.slice(0, TALK_LIMIT - 1);
   const closedAfterChoosing: boolean[] = [];
   for (const id of chosen) {
@@ -488,6 +484,22 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     "止まっている間は、Enter を押しても送らず、打った文は欄に残る",
     early,
   );
+
+  const stampGone = await page.avatarUntil(bId, (avatar) => avatar.stamp === null, STAMP_SHOWN_MS + 2000);
+  const stampGoneAfter = Date.now() - bStamped.at;
+  check(
+    stampGone !== undefined && stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS && stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
+    `スタンプは、出てから約 ${STAMP_SHOWN_MS / 1000} 秒で消える`,
+    { stampGoneAfter },
+  );
+  const bubbleGone = await page.avatarUntil(me, (avatar) => avatar.bubble === null, SAY_SHOWN_MS + 2000);
+  const bubbleGoneAfter = Date.now() - said.at;
+  check(
+    bubbleGone !== undefined && bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS && bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
+    `吹き出しは、出てから約 ${SAY_SHOWN_MS / 1000} 秒で消える`,
+    { bubbleGoneAfter },
+  );
+
   const reopened = await page.waitFor(`!(${TALK_STOPPED})`, TALK_WINDOW_MS + 3000);
   const reopenedAfter = Date.now() - sentAt;
   check(
