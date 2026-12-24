@@ -45,7 +45,7 @@ async function withoutWebGL(port: number): Promise<void> {
   check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "今の町の画面で開く", await shown());
   const { toast, error } = await shown();
   check(toast.includes("WebGL") && error === "", "3D で描けないわけを出し、立ち上げのエラーは出さない", { toast, error });
-  check(await page.evaluate<boolean>('document.getElementById("turn").hidden'), "回すボタンは出さない");
+  check(await page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display === "none"'), "回すボタンは出さない");
   check(await page.evaluate<boolean>('getComputedStyle(document.querySelector("#game canvas")).touchAction !== "none"'), "Phaser の canvas には touch-action: none を当てない");
 }
 

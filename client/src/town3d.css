@@ -11,7 +11,6 @@
   display: flex;
   gap: 8px;
 }
-#turn[hidden] { display: none; }
 #turn button {
   width: var(--nm-size-touch);
   height: var(--nm-size-touch);
