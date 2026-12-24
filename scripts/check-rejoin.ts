@@ -383,6 +383,24 @@ function overHead(point: Point, avatar: AvatarOnScreen): boolean {
   return Math.abs(point.x - avatar.body.x) < 1 && point.y < avatar.body.y - avatar.radius;
 }
 
+// memberId の丸の、shown で選んだもの（吹き出しかスタンプ）が消えるのを、timeoutMs まで見る。見始めたときに出ていたかと、
+// 消えたのを見た時刻（消えなければ undefined）を返す。ほかの操作の間に見続けられるよう、待たずに呼んで、あとで await する。
+function watchGone(
+  page: Page,
+  memberId: string,
+  shown: (avatar: AvatarOnScreen) => object | null,
+  timeoutMs: number,
+): Promise<{ shownAtStart: boolean; goneAt: number | undefined }> {
+  const watching = (async () => {
+    const atStart = (await page.avatars()).find((avatar) => avatar.memberId === memberId);
+    const gone = await page.avatarUntil(memberId, (avatar) => shown(avatar) === null, timeoutMs);
+    return { shownAtStart: atStart !== undefined && shown(atStart) !== null, goneAt: gone === undefined ? undefined : Date.now() };
+  })();
+  // 見ている間に、ほかの check が先に落ちたときに、この Promise の失敗で落ちたわけが隠れないようにする。await すれば失敗は届く。
+  watching.catch(() => {});
+  return watching;
+}
+
 // 段階 3 の吹き出しとスタンプ。ほかの人（B）は、仮のメンバーの WebSocket でつなぎ、自分の丸の近くまで歩いてくる。
 async function talk(page: Page, me: string, standing: Tile, view: View): Promise<void> {
   const SAY = `document.getElementById("say")`;
@@ -455,6 +473,11 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     console.log(`    吹き出しとスタンプの出ている画面を ${TALK_SCREENSHOT} に書いた`);
   }
 
+  // B のスタンプと自分の吹き出しが消えるのを、パレットで送るより前に見始め、パレットのあとで結果を読む。パレットを送り終えてから
+  // 見始めると、パレットに時間がかかった（遅い機械など）ときに、見始める前に B のスタンプが消えていて、消えた時刻が遅れて測れる。
+  const stampGone = watchGone(page, bId, (avatar) => avatar.stamp, STAMP_SHOWN_MS + 2000);
+  const bubbleGone = watchGone(page, me, (avatar) => avatar.bubble, SAY_SHOWN_MS + 2000);
+
   // パレットから、上限まで残りの回数だけスタンプを送る。最初の吹き出しが連投を数える窓（画面では TALK_WINDOW_MS より 0.5 秒長い）から出る前に送り切るよう、
   // 吹き出しとスタンプが消えるのを待つより先に送る。消えるのを待ってから送ると、最初の吹き出しが窓から出かかっていて、
   // 5 回目が窓の外になることがある（吹き出しの消える SAY_SHOWN_MS と窓の長さが同じため）。
@@ -490,19 +513,25 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     early,
   );
 
-  const stampGone = await page.avatarUntil(bId, (avatar) => avatar.stamp === null, STAMP_SHOWN_MS + 2000);
-  const stampGoneAfter = Date.now() - bStamped.at;
+  const stamp = await stampGone;
+  const stampGoneAfter = stamp.goneAt === undefined ? undefined : stamp.goneAt - bStamped.at;
   check(
-    stampGone !== undefined && stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS && stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
+    stamp.shownAtStart &&
+      stampGoneAfter !== undefined &&
+      stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS &&
+      stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
     `スタンプは、出てから約 ${STAMP_SHOWN_MS / 1000} 秒で消える`,
-    { stampGoneAfter },
+    { shownAtStart: stamp.shownAtStart, stampGoneAfter },
   );
-  const bubbleGone = await page.avatarUntil(me, (avatar) => avatar.bubble === null, SAY_SHOWN_MS + 2000);
-  const bubbleGoneAfter = Date.now() - said.at;
+  const bubble = await bubbleGone;
+  const bubbleGoneAfter = bubble.goneAt === undefined ? undefined : bubble.goneAt - said.at;
   check(
-    bubbleGone !== undefined && bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS && bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
+    bubble.shownAtStart &&
+      bubbleGoneAfter !== undefined &&
+      bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS &&
+      bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
     `吹き出しは、出てから約 ${SAY_SHOWN_MS / 1000} 秒で消える`,
-    { bubbleGoneAfter },
+    { shownAtStart: bubble.shownAtStart, bubbleGoneAfter },
   );
 
   const reopened = await page.waitFor(`!(${TALK_STOPPED})`, TALK_WINDOW_MS + 3000);
