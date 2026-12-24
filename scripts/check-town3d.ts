@@ -13,9 +13,8 @@ import { OUTDOOR, TOWN } from "./town.ts";
 const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"];
 const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
 
-// 仮のメンバーとして、新しい町の ?town3d=1 を開く。
-async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
-  const page = await Page.open(port, "about:blank");
+// 仮のメンバーとして、新しい町の ?town3d=1 を開き、町に入るまで待つ。
+async function open(page: Page, name: string, touch = false): Promise<string> {
   const me = freshMemberId();
   for (const [cookie, value] of [[SESSION_COOKIE, signedSession({ memberId: me, login: "octocat", name })], [DEV_TOWN_COOKIE, freshTown()]] as const) {
     await page.send("Network.setCookie", { name: cookie, value, url, httpOnly: true, sameSite: "Lax" });
@@ -23,8 +22,31 @@ async function enter(port: number, name: string, touch = false): Promise<{ page:
   if (touch) await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
   await page.loading(() => page.send("Page.navigate", { url: `${url}/?town3d=1` }));
   check((await page.next("snapshot", 15000)) !== undefined, `${name}: 町に入る`);
+  return me;
+}
+
+// 新しいタブで ?town3d=1 を開き、3D の町を描き始めるまで待つ。
+async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
+  const page = await Page.open(port, "about:blank");
+  const me = await open(page, name, touch);
   check(await page.waitFor("typeof window.town3d === 'object' && typeof window.drawnAt === 'number' && window.whereAmI() !== null", 15000), `${name}: 3D の町を描き始める`);
   return { page, me };
+}
+
+// WebGL を作れない端末で ?town3d=1 を開くと、今の町の画面（Phaser）で開き、3D で描けないわけを出す。
+// フラグを付けない chrome-headless-shell は WebGL を作れないので、それで開く。
+async function withoutWebGL(port: number): Promise<void> {
+  const page = await Page.open(port);
+  check(await page.evaluate<boolean>('document.createElement("canvas").getContext("webgl2") === null'), "フラグのない Chrome は WebGL2 を作れない");
+  await open(page, "描けない端末");
+  const shown = () => page.evaluate<{ toast: string; error: string }>(
+    '({ toast: document.getElementById("toast").textContent, error: document.getElementById("startup-error").textContent })',
+  );
+  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "今の町の画面で開く", await shown());
+  const { toast, error } = await shown();
+  check(toast.includes("WebGL") && error === "", "3D で描けないわけを出し、立ち上げのエラーは出さない", { toast, error });
+  check(await page.evaluate<boolean>('document.getElementById("turn").hidden'), "回すボタンは出さない");
+  check(await page.evaluate<boolean>('getComputedStyle(document.querySelector("#game canvas")).touchAction !== "none"'), "Phaser の canvas には touch-action: none を当てない");
 }
 
 // 指でなぞると、Phaser の画面と同じく、指を置いたところにジョイスティックが出て、離すまで歩き続ける。
@@ -99,6 +121,7 @@ async function tavern(page: Page, me: string): Promise<void> {
   check((await page.evaluate("window.town3d.fog()")) !== null, "外に出ると霧が戻る");
 }
 
+await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await touchStick(port);
   const { page, me } = await enter(port, "旅人");

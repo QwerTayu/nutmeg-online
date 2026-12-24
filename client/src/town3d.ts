@@ -75,6 +75,16 @@ const MARKER_RADIUS = 0.35;
 
 type Marker = { readonly body: Mesh<CylinderGeometry, MeshLambertMaterial> };
 
+// 3D の町を描く renderer。WebGL2 を作れない端末（GPU を使わない設定のブラウザ、古い端末）では null。
+// 描けるかは、町につなぐ前に、これを呼んで確かめる（client/src/main.ts）。
+export function makeRenderer(): WebGLRenderer | null {
+  try {
+    return new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+  } catch {
+    return null;
+  }
+}
+
 export class Town3D {
   private readonly town: TownConnection;
   private readonly onFrame: () => void;
@@ -108,10 +118,10 @@ export class Town3D {
     return true;
   });
 
-  constructor(parent: HTMLElement, town: TownConnection, onFrame: () => void) {
+  constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void) {
     this.town = town;
     this.onFrame = onFrame;
-    this.renderer = new WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    this.renderer = renderer;
     this.renderer.domElement.classList.add("town3d");
     parent.append(this.renderer.domElement);
 

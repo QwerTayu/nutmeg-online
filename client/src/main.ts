@@ -28,6 +28,11 @@ const logout = document.getElementById("logout");
 if (login === null || status === null || logout === null) throw new Error("index.html に #login・#status・#logout がない");
 
 const enter = async (): Promise<void> => {
+  // URL に ?town3d=1 を付けたときだけ、町を three.js の 3D で描く（段階 24 の途中。PLAN.md）。three.js は、そのときだけ読み込む。
+  // 描けるか（WebGL を作れるか）は、町につなぐ前に確かめる。描けない端末では、今の町の画面で開き、わけを出す（下の toast）。
+  const wants3d = new URLSearchParams(location.search).get("town3d") === "1";
+  const view3d = wants3d ? await import("./town3d") : undefined;
+  const renderer = view3d?.makeRenderer() ?? null;
   new Menu().show();
   const online = new OnlineBar(() => town.send({ t: "history" }));
   const toast = new Toast();
@@ -53,10 +58,8 @@ const enter = async (): Promise<void> => {
     online.show(rows, town.voice?.speakers);
   };
   const parent = element("game", HTMLDivElement);
-  // URL に ?town3d=1 を付けたときだけ、町を three.js の 3D で描く（段階 24 の途中。PLAN.md）。three.js は、そのときだけ読み込む。
-  if (new URLSearchParams(location.search).get("town3d") === "1") {
-    const { Town3D } = await import("./town3d");
-    new Town3D(parent, town, showOnline);
+  if (view3d !== undefined && renderer !== null) {
+    new view3d.Town3D(parent, renderer, town, showOnline);
     return;
   }
   // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
@@ -72,6 +75,7 @@ const enter = async (): Promise<void> => {
   const fit = (): void => fitCanvas(game, parent);
   fit();
   window.addEventListener("resize", fit);
+  if (wants3d) toast.show("この端末では WebGL を使えないため、3D の町を描けません。今の町の画面で開きました");
 };
 
 // canvas を parent いっぱいの CSS の大きさにし、中は端末の解像度（CSS px の deviceRatio 倍）で描く。
