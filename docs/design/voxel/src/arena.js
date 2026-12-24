@@ -21,7 +21,7 @@ const SEAT = i => (i < 4 ? "red:2" : i < 7 ? "green:2.5" : i < 10 ? "sea:2" : i 
 const KIND = ["", "board", "stair", "door", "window", "stair", "door", "window", "door", "stair", "window", "door", "window", "door", "stair", "door", "window", "stair", "door", "window", "door", "stair", "booth", ""];
 
 // 向きの違う格子を、素材ごとに 1 つの形へまとめる。柱間ごとに塗りを変えても、描く回数は増えない。hide は隣に隠れて見えない面
-function bake(parts) {
+export function bake(parts) {
   const out = new THREE.Group(), by = new Map(), made = new Map(), at = new THREE.Matrix4(); out.faces = 0;
   for (const [grid, x = 0, y = 0, z = 0, ry = 0, hide] of parts) {
     if (!made.has(grid)) made.set(grid, solidify(grid));
