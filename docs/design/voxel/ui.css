@@ -1,0 +1,35 @@
+/* 画面の部品。色・丸み・大きさは tokens.css の用途だけで書く。client に入れるときの手本。 */
+.nm-panel{background:var(--nm-role-surface-panel);color:var(--nm-role-text);border-radius:var(--nm-radius-panel);padding:var(--nm-space-4);box-shadow:var(--nm-shadow-sheet);font:var(--nm-font-body)/1.5 var(--nm-font-family)}
+.nm-button{appearance:none;border:0;margin:0;cursor:pointer;touch-action:manipulation;font:600 var(--nm-font-label)/1.2 var(--nm-font-family);color:var(--nm-role-text);background:var(--nm-role-surface-raised);min-height:var(--nm-size-touch);padding:0 var(--nm-space-4);border-radius:var(--nm-radius-control);display:inline-flex;align-items:center;justify-content:center;gap:var(--nm-space-2);transition:filter var(--nm-motion-press)}
+.nm-button:hover{filter:brightness(1.08)}
+.nm-button:active{filter:brightness(.92)}
+.nm-button[data-kind=primary]{background:var(--nm-role-accent);color:var(--nm-role-text-on-accent);min-height:var(--nm-size-primary);font-size:var(--nm-font-body)}
+.nm-button[data-kind=quiet]{background:none;color:var(--nm-role-text-muted)}
+.nm-button:disabled{background:var(--nm-role-surface-well);color:var(--nm-role-text-disabled);cursor:default;filter:none}
+.nm-button svg,.nm-icon-button svg{width:24px;height:24px;flex:none}
+.nm-icon-button{appearance:none;border:0;padding:0;cursor:pointer;width:var(--nm-size-touch);height:var(--nm-size-touch);border-radius:var(--nm-radius-control);background:var(--nm-role-surface-overlay);color:var(--nm-role-text);display:inline-grid;place-items:center}
+.nm-icon-button[aria-pressed=false]{color:var(--nm-role-danger-text)}
+.nm-icon-button[data-live]{box-shadow:inset 0 0 0 2px var(--nm-role-positive)}
+.nm-tabs{display:flex;gap:var(--nm-space-1);background:var(--nm-role-surface-well);border-radius:var(--nm-radius-panel);padding:var(--nm-space-1)}
+.nm-tabs button{appearance:none;border:0;cursor:pointer;flex:1;min-height:var(--nm-size-touch);padding:0 var(--nm-space-3);border-radius:var(--nm-radius-control);background:none;color:var(--nm-role-text-muted);font:var(--nm-font-label)/1.2 var(--nm-font-family);white-space:nowrap}
+.nm-tabs button[aria-pressed=true]{background:var(--nm-role-accent);color:var(--nm-role-text-on-accent);font-weight:600}
+.nm-switch{display:flex;align-items:center;justify-content:space-between;gap:var(--nm-space-3);min-height:var(--nm-size-touch);cursor:pointer}
+.nm-switch input{appearance:none;flex:none;margin:0;cursor:pointer;width:48px;height:28px;border-radius:var(--nm-radius-round);background:var(--nm-role-surface-raised);position:relative;transition:background var(--nm-motion-press)}
+.nm-switch input::after{content:"";position:absolute;left:4px;top:4px;width:20px;height:20px;border-radius:50%;background:var(--nm-role-text);transition:translate var(--nm-motion-press)}
+.nm-switch input:checked{background:var(--nm-role-accent)}
+.nm-switch input:checked::after{translate:20px 0;background:var(--nm-role-text-on-accent)}
+.nm-field{display:grid;gap:var(--nm-space-1);font-size:var(--nm-font-label);color:var(--nm-role-text-muted)}
+.nm-field input{appearance:none;width:100%;min-height:var(--nm-size-touch);padding:0 var(--nm-space-3);border:0;border-radius:var(--nm-radius-control);background:var(--nm-role-surface-well);color:var(--nm-role-text);font:var(--nm-font-body)/1.5 var(--nm-font-family)}
+.nm-field input[aria-invalid=true]{box-shadow:inset 0 0 0 2px var(--nm-role-danger)}
+.nm-error{color:var(--nm-role-danger-text);font-size:var(--nm-font-label);margin:0}
+.nm-nameplate{display:inline-flex;align-items:center;gap:var(--nm-space-2);background:var(--nm-role-surface-overlay);color:var(--nm-role-nameplate-text);border-radius:var(--nm-radius-control);padding:4px 12px 4px 6px;font:600 var(--nm-font-label)/1.5 var(--nm-font-family);white-space:nowrap}
+.nm-nameplate[data-self]{box-shadow:inset 0 0 0 2px var(--nm-role-nameplate-self)}
+.nm-nameplate img,.nm-nameplate svg{width:24px;height:24px;border-radius:50%;background:var(--nm-role-focus);color:var(--nm-role-text-on-accent)}
+.nm-bubble{position:relative;width:fit-content;max-width:240px;background:var(--nm-role-bubble-bg);color:var(--nm-role-bubble-text);border-radius:var(--nm-radius-panel);padding:var(--nm-space-2) var(--nm-space-3);font:var(--nm-font-label)/1.5 var(--nm-font-family);margin-bottom:var(--nm-space-2)}
+.nm-bubble::after{content:"";position:absolute;left:50%;top:100%;translate:-50% 0;border:8px solid transparent;border-bottom:0;border-top-color:var(--nm-role-bubble-bg)}
+.nm-toast{display:flex;align-items:center;gap:var(--nm-space-2);width:fit-content;background:var(--nm-role-surface-overlay);color:var(--nm-role-text);border-radius:var(--nm-radius-control);padding:var(--nm-space-3) var(--nm-space-4);font:var(--nm-font-label)/1.5 var(--nm-font-family);box-shadow:var(--nm-shadow-lift)}
+.nm-state{display:inline-flex;align-items:center;gap:var(--nm-space-2)}
+.nm-state::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--nm-role-positive)}
+.nm-state[data-state=lost]::before{background:var(--nm-role-danger)}
+:is(.nm-button,.nm-icon-button,.nm-tabs button,.nm-switch input,.nm-field input):focus-visible{outline:3px solid var(--nm-role-focus);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.nm-button,.nm-switch input,.nm-switch input::after{transition:none}}

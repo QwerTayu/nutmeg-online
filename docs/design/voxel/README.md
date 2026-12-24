@@ -27,6 +27,7 @@
 | `create.html` | 住人を作る画面。「この姿で上陸する」で、選んだ姿のまま町の船着場へ移る |
 | `index.html` | 町。8 か所の視点と、朝・昼・夕・夜。横にドラッグすると回る |
 | `parts.html` | 部品（住人の衣装と動き、地面と小物、鐘楼の段階、工房の段） |
+| `system.html` | デザインシステムの見本帳（素材・時刻・大きさ・画面の色と部品） |
 
 ## 住人を作る画面
 
@@ -58,7 +59,7 @@
 
 - 体型は全員共通。種族の違いは耳と尻尾だけに出す。衣装とかぶり物は、どの種族にも着せられる
 - 左右は必ずどこかを崩す（片側の肩章、片手の手袋、折れた耳、斜めの帯）
-- 布・革・金属の色は案 A の 32 色が基本。町の漆喰と、肌・髪・布の葡萄色は、`src/palette.js` で足した
+- 布・革・金属の色は案 A の 32 色が基本。町の漆喰と、肌・髪・布の葡萄色は、`docs/design/tokens.json` で足した
 - Minecraft Dungeons からは、人と町のドットの密度をそろえること、装備を塗りでなく厚みで出すこと、素材を塊の明暗で塗ること、光と霧で雰囲気を作ることを取り入れた。図柄は写していない
 
 ## ファイル
@@ -70,7 +71,9 @@
 | `src/kit.js`, `src/buildings.js`, `src/harbor.js` | 壁・窓・瓦などの部品、建物、船と港の小物 |
 | `src/air.js` | 空・海・光・灯り |
 | `src/body.js`, `src/outfits.js`, `src/rig.js`, `src/motion.js` | 骨格と顔と髪、衣装、組み立て、動き |
-| `src/grid.js`, `src/vox.js`, `src/palette.js` | ボクセルの器と面の結合、色 |
+| `src/grid.js`, `src/vox.js` | ボクセルの器と面の結合 |
+| `tokens.css`, `src/palette.js` | 色と寸法。`docs/design/tokens.json` から `pnpm design:tokens` で作るので、手で直さない |
+| `ui.css`, `src/system.js` | 画面の部品の手本、見本帳 |
 | `src/pieces.js`, `src/ground.js`, `src/news.js` | 鐘楼・木・街灯など、地面、掲示板の文字 |
 | `src/scenes.js`, `src/stage.js`, `src/main.js` | 部品のページ |
 
