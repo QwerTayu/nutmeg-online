@@ -25,4 +25,7 @@
   color: var(--nm-role-text);
   box-shadow: var(--nm-shadow-lift);
 }
+/* スタンプのパレットを開いている間は、回すボタンを隠す。パレットはどの幅でも左下から開いて回すボタンの上に重なり、
+   開いている間は歩けもしない（client/src/keys.ts の keysBlocked）ので、回す用もない。閉じると戻る。 */
+body:has(#palette:not([hidden])) #turn { display: none; }
 #turn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

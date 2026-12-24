@@ -143,6 +143,22 @@ async function barsMeasuredOnChange(page: Page): Promise<void> {
   check((await centered(page)).ok, "下の欄が戻ると、また真ん中に置き直す", await centered(page));
 }
 
+// スタンプのパレットを開いている間は、回すボタンを隠す。パレットは回すボタンの上に重なり、開いている間は歩けもしない。
+async function paletteHidesTurn(page: Page): Promise<void> {
+  const turnShown = () => page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display !== "none"');
+  check(await turnShown(), "回すボタンが出ている");
+  await page.click("#stamp-button");
+  check(await page.waitFor('!document.getElementById("palette").hidden'), "スタンプのパレットが開く");
+  const hit = await page.evaluate<string>(`(() => {
+    const r = document.getElementById("turn-left").getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top?.closest("#palette") ? "palette" : top?.id || top?.tagName || "none";
+  })()`);
+  check(!(await turnShown()), "パレットを開いている間は、回すボタンを隠す", { atTurnLeft: hit });
+  await page.click("#stamp-button");
+  check((await page.waitFor('document.getElementById("palette").hidden')) && (await turnShown()), "パレットを閉じると、回すボタンが戻る");
+}
+
 // 回したあと、回す前の向きに描き終えるまで待つ。
 const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
 
@@ -191,6 +207,7 @@ await withChrome("check-town3d", async (port) => {
   await touchStick(port);
   const { page, me } = await enter(port, "旅人");
   await barsMeasuredOnChange(page);
+  await paletteHidesTurn(page);
   await turnWhileHeld(page, me);
   await tavern(page, me);
 }, WEBGL_FLAGS);
