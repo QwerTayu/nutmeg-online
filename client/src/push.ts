@@ -63,6 +63,7 @@ export async function welcomePush() {
   } catch {
     input.checked = false;
     if (preparePush()) note.textContent = failed;
+    note.scrollIntoView({ block: "nearest" });
     return false;
   } finally {
     input.disabled = false;
@@ -154,6 +155,7 @@ done.onclick = async () => {
     sheet.close();
   } catch {
     error.textContent = failed;
+    error.scrollIntoView({ block: "nearest" });
   } finally {
     done.disabled = false;
   }

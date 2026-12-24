@@ -1,4 +1,4 @@
-import { SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS, type StampId } from "@nutmeg/shared";
+import { SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS, type StampId, roleHex, roleNumber } from "@nutmeg/shared";
 import Phaser from "phaser";
 import type { Said, Stamped } from "./connection";
 import { canvasPxPerTownPx } from "./scale";
@@ -65,12 +65,12 @@ export class SpeechBubble {
   constructor(scene: Phaser.Scene) {
     this.box = scene.add.graphics();
     // 枠の線を隠すように、しっぽは枠の下の端に 1 px かぶせる。
-    this.tail = scene.add.graphics().fillStyle(0xffffff).fillTriangle(-TAIL, -TAIL - 1, TAIL, -TAIL - 1, 0, 0);
+    this.tail = scene.add.graphics().fillStyle(roleNumber("bubble-bg")).fillTriangle(-TAIL, -TAIL - 1, TAIL, -TAIL - 1, 0, 0);
     this.text = scene.add
       .text(0, -TAIL - PAD_Y, "", {
         fontFamily: "sans-serif",
         fontSize: `${FONT_PX}px`,
-        color: "#1d2230",
+        color: roleHex("bubble-text"),
         align: "center",
         resolution: canvasPxPerTownPx(),
       })
@@ -104,7 +104,7 @@ export class SpeechBubble {
     if (lift !== this.stemFor) {
       this.stemFor = lift;
       this.stem.clear();
-      if (lift > 0) this.stem.lineStyle(1.5, 0x1d2230, 0.5).lineBetween(0, 0, 0, lift);
+      if (lift > 0) this.stem.lineStyle(1.5, roleNumber("bubble-text"), 0.5).lineBetween(0, 0, 0, lift);
     }
     return bottom - lift - this.height;
   }
@@ -127,8 +127,8 @@ export class SpeechBubble {
     const height = this.text.height + PAD_Y * 2;
     this.box
       .clear()
-      .fillStyle(0xffffff)
-      .lineStyle(1, 0x1d2230, 0.3)
+      .fillStyle(roleNumber("bubble-bg"))
+      .lineStyle(1, roleNumber("bubble-text"), 0.3)
       .fillRoundedRect(-this.width / 2, -TAIL - height, this.width, height, CORNER)
       .strokeRoundedRect(-this.width / 2, -TAIL - height, this.width, height, CORNER);
     this.height = height + TAIL;

@@ -1,3 +1,4 @@
+import { roleNumber } from "../shared/src/design-tokens.ts";
 import { pathLength } from "../shared/src/motion.ts";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
@@ -9,6 +10,9 @@ import { TOWN, OUTDOOR } from "./town.ts";
 
 const town = freshTown(),
   url = process.env.HARBOR_URL ?? "http://localhost:5183";
+// 名札の横の印の色（client/src/town-scene.ts と同じ用途から取る）。
+const MIC_ON = roleNumber("positive");
+const MIC_OFF = roleNumber("danger");
 // Headless Shell では別のタブを開いても元のページが隠れない。
 const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!process.env.CHROME && existsSync(chrome)) process.env.CHROME = chrome;
@@ -132,7 +136,7 @@ async function verify(a: number, b: number) {
       if (path.length > 1) await walk(who, path);
     }),
   );
-  check(await color(0xee4444), "初めは赤");
+  check(await color(MIC_OFF), "初めは赤");
   const page = speaker.page;
   const shot = async (name: string) => {
     if (process.env.VOICE_SHOTS) await page.screenshot(process.env.VOICE_SHOTS + "/" + name + ".png");
@@ -150,7 +154,7 @@ async function verify(a: number, b: number) {
   }
   await speaker.page.click("#mic");
   check(
-    (await listener.page.waitFor("avatarsOnScreen().some(p=>p.mic===0x22cc66)", 12000)) && (await color(0x22cc66)),
+    (await listener.page.waitFor(`avatarsOnScreen().some(p=>p.mic===${MIC_ON})`, 12000)) && (await color(MIC_ON)),
     "話す人は緑",
   );
   await hear();
@@ -252,7 +256,7 @@ async function verify(a: number, b: number) {
   await shot("muted");
   await page.click("#speaker");
   check(await page.waitFor('document.querySelector("#mic[aria-pressed=false]")'), "スピーカーを戻してもマイクは切れたまま");
-  check(await color(0xee4444), "切ると赤");
+  check(await color(MIC_OFF), "切ると赤");
   await quiet();
   const route = findPath(OUTDOOR, TOWN.spawn.tile, OUTDOOR.doors[0]!.tile)!;
   async function walk(who: typeof speaker, path: readonly (typeof TOWN.spawn.tile)[]) {

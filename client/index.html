@@ -6,52 +6,55 @@
     <title>nutmeg-online</title>
     <!-- ホーム画面に追加すると、ブラウザの枠なしで開く。アイコンは pnpm pwa:icons が作る。 -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#1d2230" />
+    <meta name="theme-color" content="#1e1c2a" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <!-- iPhone: ホーム画面から全画面で開き、町を時計と電池の下まで描く。切り欠きとホームのバーは、下の env(safe-area-inset-*) で避ける。 -->
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="nutmeg-online" />
+    <link rel="stylesheet" href="/src/design-tokens.css" />
     <link rel="stylesheet" href="/src/panels.css" />
     <style>
       html,
       body {
         margin: 0;
         height: 100%;
-        background: #1d2230;
-        color: #fff;
-        font-family: sans-serif;
+        background: var(--nm-role-surface-well);
+        color: var(--nm-role-text);
+        font-family: var(--nm-font-family);
       }
       #game canvas { display: block; }
       #game {
         width: 100%;
         height: 100%;
       }
-      .audio-group { display:flex; border-radius: var(--control); background:var(--btn); }
+      .audio-group { display:flex; border-radius:var(--nm-radius-control); background:var(--nm-role-surface-raised); }
       #talk .audio-group button {
         width:44px; min-width:0; display:grid; place-items:center; background:transparent;
-        color:#e8ecf4; border-radius: var(--control); padding:0; cursor:pointer; touch-action:none;
+        padding:0; touch-action:none;
       }
       .audio-group svg { width:24px; height:24px; }
-      #talk button[aria-pressed="false"] { color:var(--red); }
+      #talk button[aria-pressed="false"] { color:var(--nm-role-danger-text); }
       .audio-group [aria-pressed="false"] svg:first-child,
       .audio-group [aria-pressed="true"] svg:last-child { display:none; }
-      #talk .audio-group button[aria-expanded] { width:18px; border-left:1px solid var(--line); border-radius:0 var(--control) var(--control) 0; color:var(--sub); }
+      /* 390px の幅に、声・スタンプ・入力・送るを 1 段で並べるため、設定を開く矢印だけは 44px より細くする。 */
+      #talk .audio-group button[aria-expanded] { width:24px; border-left:1px solid var(--nm-role-surface-panel); border-radius:0 var(--nm-radius-control) var(--nm-radius-control) 0; color:var(--nm-role-text-muted); }
       .audio-group [aria-expanded] svg { width:12px; height:12px; }
-      #talk #mic.speaking { color:white; box-shadow:inset 0 0 0 2px var(--green); }
+      #talk #mic.speaking { box-shadow:inset 0 0 0 2px var(--nm-role-positive); }
       .audio-panel {
         position:absolute; left:calc(8px + env(safe-area-inset-left)); bottom:calc(100% + 4px);
-        width:270px; max-height:60dvh; overflow:auto; overflow-wrap:anywhere; padding:10px 12px;
-        border-radius: var(--control); background:#232838; border:1px solid var(--line);
-        box-shadow:0 8px 24px #0008; font:14px/1.6 system-ui; color:#e8ecf4;
+        width:270px; max-height:60dvh; overflow:auto; overflow-wrap:anywhere; padding:var(--nm-space-3);
+        border-radius:var(--nm-radius-panel); background:var(--nm-role-surface-panel);
+        box-shadow:var(--nm-shadow-sheet); font:var(--nm-font-label)/1.5 var(--nm-font-family); color:var(--nm-role-text);
       }
-      .audio-panel h4 { margin:0 0 6px; font-size:12px; color:var(--sub); }
-      .audio-panel label { display:flex; gap:8px; align-items:center; padding:4px 0; }
-      .audio-panel hr { border:0; border-top:1px solid var(--line); margin:8px 0; }
-      #talk #stamp-button { width:44px; padding:0; background:var(--btn); display:grid; place-items:center; }
+      .audio-panel h4 { margin:0 0 6px; font-size:var(--nm-font-caption); color:var(--nm-role-text-muted); }
+      .audio-panel label { display:flex; gap:8px; align-items:center; min-height:var(--nm-size-touch); }
+      .audio-panel input { flex:none; width:20px; height:20px; margin:0; }
+      .audio-panel hr { border:0; border-top:1px solid var(--nm-role-surface-raised); margin:8px 0; }
+      #talk #stamp-button { width:44px; padding:0; display:grid; place-items:center; }
       #talk #stamp-button img { width:24px; height:24px; pointer-events:none; }
-      #talk #send { background:var(--accent); color:#123; font-weight:bold; }
+      #talk #send { background:var(--nm-role-accent); color:var(--nm-role-text-on-accent); font-weight:600; }
       #talk {
         position: fixed;
         left: 0;
@@ -61,28 +64,31 @@
         gap: 6px;
         /* 背景は画面の下の端まで敷き、欄とボタンは、ホームのバーと横向きのときの切り欠きの内側に置く。 */
         padding: 8px calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
-        background: rgba(29, 34, 48, 0.96);
+        background: var(--nm-role-surface-panel);
       }
       /* iOS の Safari は、16 px より小さい字の欄をタップすると画面を寄せて拡大する。 */
       #say {
         flex: 1;
         min-width: 0;
-        height: 44px;
+        height: var(--nm-size-touch);
         box-sizing: border-box;
-        padding: 0 10px;
-        font-size: 16px;
+        padding: 0 var(--nm-space-3);
+        font: var(--nm-font-body)/1.5 var(--nm-font-family);
         border: none;
-        border-radius: var(--control);
+        border-radius: var(--nm-radius-control);
+        background: var(--nm-role-surface-well);
+        color: var(--nm-role-text);
       }
+      #say::placeholder { color: var(--nm-role-text-muted); opacity: 1; }
       #talk button {
         min-width: 44px;
-        height: 44px;
-        padding: 0 12px;
-        font-size: 16px;
+        height: var(--nm-size-touch);
+        padding: 0 var(--nm-space-3);
+        font: var(--nm-font-label)/1.2 var(--nm-font-family);
         border: none;
-        border-radius: var(--control);
-        background: #fff;
-        color: #1d2230;
+        border-radius: var(--nm-radius-control);
+        background: var(--nm-role-surface-raised);
+        color: var(--nm-role-text);
       }
       #talk button:disabled:not(#mic) {
         opacity: 0.4;
@@ -95,17 +101,17 @@
         grid-template-columns: repeat(6, minmax(44px, 52px));
         gap: 6px;
         max-width: calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
-        padding: 8px;
-        border-radius: var(--round);
-        background: var(--sheet);
-        box-shadow: var(--shadow);
+        padding: var(--nm-space-2);
+        border-radius: var(--nm-radius-panel);
+        background: var(--nm-role-surface-panel);
+        box-shadow: var(--nm-shadow-sheet);
       }
       #talk #palette button {
         display: grid;
         place-items: center;
         height: 52px;
-        background: var(--btn);
         padding: 0;
+        /* 絵の代わりに出す絵文字の大きさ。文字の大きさではない。 */
         font-size: 28px;
       }
       #palette img {
@@ -117,9 +123,8 @@
       #palette .credit {
         grid-column: 1 / -1;
         margin: 2px 0 0;
-        color: var(--sub);
-        font-size: 11px;
-        line-height: 1.4;
+        color: var(--nm-role-text-muted);
+        font: var(--nm-font-caption)/1.4 var(--nm-font-family);
         text-align: right;
       }
       #palette .credit a {
