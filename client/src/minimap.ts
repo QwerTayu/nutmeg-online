@@ -8,6 +8,11 @@ const colors: Record<string, string> = {
   floor: "#8a5c38", wall: "#4a3326", counter: "#6a4426",
 };
 
+// タイルの種類の色。知らない種類は灰色。
+export function tileColor(kind: string): string {
+  return colors[kind] ?? "#808080";
+}
+
 // TownMap は歩けるかだけを持つので、色は読み込み元のタイルの種類から引く。建物の中のマップには structures がない。
 export function mapColors(
   map: TownMap,
@@ -18,7 +23,7 @@ export function mapColors(
   const set = json.tilesets[0];
   if (!ground || !("data" in ground) || !set) throw new Error("町の地面がない");
   const kinds = new Map(set.tiles.map(tile => [tile.id + set.firstgid, tile.type]));
-  const pixels = ground.data.map(gid => colors[kinds.get(gid & 0x0fffffff) ?? ""] ?? "#808080");
+  const pixels = ground.data.map(gid => tileColor(kinds.get(gid & 0x0fffffff) ?? ""));
   for (const [name, rect] of Object.entries(structures)) {
     if (rect === undefined) continue;
     for (const { x, y } of tilesIn(rect)) pixels[y * map.width + x] = name === "tower" ? "#796956" : "#394053";
