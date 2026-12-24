@@ -105,6 +105,44 @@ async function clickTile(page: Page, me: string, tile: Tile): Promise<void> {
   check((await page.next("moved", 3000, (m) => m.memberId === me)) !== undefined, `マス (${tile.x}, ${tile.y}) をクリックして歩く`);
 }
 
+// 自分の足元が、上と下の欄に隠れない範囲の真ん中に映っているか。
+async function centered(page: Page): Promise<{ ok: boolean; feet: { x: number; y: number }; middle: number }> {
+  const seen = await page.evaluate<{ feet: { x: number; y: number }; middle: number; width: number }>(`(() => {
+    const r = (id) => document.getElementById(id).getBoundingClientRect();
+    const top = Math.max(r("status").bottom, r("menu-button").bottom, r("online").bottom);
+    return { feet: window.tileOnScreen(window.whereAmI().tile), middle: (top + r("talk").top) / 2, width: innerWidth };
+  })()`);
+  // 注視点は足元より少し上（FOCUS_HEIGHT）なので、足元は真ん中より少し下に映る。
+  return { ok: Math.abs(seen.feet.x - seen.width / 2) < 2 && Math.abs(seen.feet.y - seen.middle) < 16, feet: seen.feet, middle: seen.middle };
+}
+
+// 立ち止まっている間は、上と下の欄の大きさを毎フレーム測り直さない。毎フレーム、DOM を書き換えた直後に測ると、
+// そのたびにブラウザに配置を計算し直させる。欄の大きさが変わったときは、測り直して自分を真ん中に置き直す。
+async function barsMeasuredOnChange(page: Page): Promise<void> {
+  await page.evaluate(`(() => {
+    window.barReads = 0;
+    window.frames = 0;
+    const bars = new Set(["status", "menu-button", "online", "talk"]);
+    const read = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      if (bars.has(this.id) || this.classList.contains("town3d")) window.barReads += 1;
+      return read.call(this);
+    };
+    const count = () => { window.frames += 1; requestAnimationFrame(count); };
+    requestAnimationFrame(count);
+  })()`);
+  await sleep(1000);
+  const counted = await page.evaluate<{ reads: number; frames: number }>("({ reads: window.barReads, frames: window.frames })");
+  check(counted.frames >= 10 && counted.reads <= 5, `立ち止まっている間は、欄の大きさを毎フレーム測らない（${counted.frames} フレームで ${counted.reads} 回）`, counted);
+  check((await centered(page)).ok, "自分は、欄に隠れない範囲の真ん中に映る", await centered(page));
+  await page.evaluate('document.getElementById("talk").style.paddingBottom = "120px"');
+  await sleep(300);
+  check((await centered(page)).ok, "下の欄が高くなると、測り直して真ん中に置き直す", await centered(page));
+  await page.evaluate('document.getElementById("talk").style.paddingBottom = ""');
+  await sleep(300);
+  check((await centered(page)).ok, "下の欄が戻ると、また真ん中に置き直す", await centered(page));
+}
+
 // 回したあと、回す前の向きに描き終えるまで待つ。
 const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
 
@@ -152,6 +190,7 @@ await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await touchStick(port);
   const { page, me } = await enter(port, "旅人");
+  await barsMeasuredOnChange(page);
   await turnWhileHeld(page, me);
   await tavern(page, me);
 }, WEBGL_FLAGS);

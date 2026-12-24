@@ -39,7 +39,7 @@ import {
 } from "three";
 import type { TownConnection } from "./connection";
 import { element } from "./element";
-import { coveredByBars } from "./framing";
+import { type Covered, type Size, coveredByBars } from "./framing";
 import { groundColors, groundPixels } from "./ground3d";
 import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
@@ -75,6 +75,7 @@ export function makeRenderer(): WebGLRenderer | null {
 }
 
 export class Town3D {
+  private readonly parent: HTMLElement;
   private readonly town: TownConnection;
   private readonly onFrame: () => void;
   private readonly renderer: WebGLRenderer;
@@ -101,6 +102,9 @@ export class Town3D {
   // キーかジョイスティックで押している向き（画面の上で見た向き）。押していなければ undefined。回したら、地図の上の向きを引き直す。
   private held: Tile | undefined;
   private lastFrame = performance.now();
+  // 上と下の欄に隠れる高さ。欄か canvas の大きさが変わったときだけ測り直す（constructor の ResizeObserver）。
+  // 毎フレーム、DOM を書き換えた直後（右下の地図・上の段）に測ると、そのたびにブラウザに配置を計算し直させる。
+  private covered: Covered | undefined;
   private readonly focus = new Vector3();
   private continueAt?: { step: Tile; time: number } | undefined;
   private readonly minimap = new Minimap(tile => {
@@ -110,6 +114,7 @@ export class Town3D {
   });
 
   constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void) {
+    this.parent = parent;
     this.town = town;
     this.onFrame = onFrame;
     this.renderer = renderer;
@@ -175,6 +180,12 @@ export class Town3D {
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
+    const remeasure = () => { this.covered = undefined; };
+    const bars = new ResizeObserver(remeasure);
+    for (const id of ["status", "menu-button", "online", "talk"]) bars.observe(element(id, HTMLElement), { box: "border-box" });
+    bars.observe(parent, { box: "border-box" });
+    // 画面を回したときは、大きさが変わらなくても、切り欠きの分（safe-area）で欄の位置が変わる。
+    window.addEventListener("resize", remeasure);
     this.renderer.setAnimationLoop(time => this.frame(time));
   }
 
@@ -189,7 +200,8 @@ export class Town3D {
     this.lastFrame = time;
     const now = this.town.serverNow();
     if (this.continueAt && now >= this.continueAt.time) this.walkByKey(this.continueAt.step);
-    this.fit();
+    // 大きさは、このフレームで DOM を書き換える前に読む。
+    const size = this.fit();
 
     if (this.drawnLayout !== this.town.layout) {
       this.drawnLayout = this.town.layout;
@@ -209,30 +221,26 @@ export class Town3D {
     const goal = this.turns * (Math.PI / 4);
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
-    this.aim();
+    this.aim(size);
     this.renderer.render(this.scene, this.camera);
     if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.onFrame();
   }
 
-  // canvas を parent いっぱいにし、中は端末の解像度（2 倍まで）で描く。
-  private fit(): void {
+  // canvas を parent いっぱいにし、中は端末の解像度（2 倍まで）で描く。canvas の CSS の大きさを返す。
+  private fit(): Size {
     const canvas = this.renderer.domElement;
-    const parent = canvas.parentElement;
-    if (parent === null) return;
     const ratio = Math.min(deviceRatio(), MAX_PIXEL_RATIO);
-    const width = parent.clientWidth;
-    const height = parent.clientHeight;
+    const width = this.parent.clientWidth;
+    const height = this.parent.clientHeight;
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
     if (canvas.clientWidth !== width || canvas.clientHeight !== height) this.renderer.setSize(width, height);
+    return { width, height };
   }
 
   // カメラを、自分（注視点）を追う位置に置く。自分は、上と下の欄に隠れない範囲の真ん中に見せる（Phaser の画面の framing と同じ考え）。
-  private aim(): void {
-    const canvas = this.renderer.domElement;
-    const width = canvas.clientWidth;
-    const height = canvas.clientHeight;
-    const covered = coveredByBars(canvas.getBoundingClientRect());
+  private aim({ width, height }: Size): void {
+    const covered = (this.covered ??= coveredByBars(this.renderer.domElement.getBoundingClientRect()));
     this.camera.aspect = width / height;
     this.camera.position.copy(this.focus).add(cameraOffset(this.yaw, cameraDistance(height)));
     this.camera.lookAt(this.focus);
