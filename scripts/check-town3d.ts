@@ -1,4 +1,5 @@
 import type { Tile } from "@nutmeg/shared";
+import { walkEndsAt } from "../shared/src/motion.ts";
 import { mapOf } from "../shared/src/town-map.ts";
 import { Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
@@ -101,9 +102,16 @@ async function walkOnMap(page: Page, me: string, tile: Tile): Promise<Tile> {
   await page.tap(at);
   const moved = await page.next("moved", 3000, (m) => m.memberId === me);
   const end = moved?.motion.path.at(-1);
-  check(end !== undefined && (await standsAt(page, OUTDOOR.id, end, 60000)), `全体マップで (${tile.x}, ${tile.y}) を押して歩く`);
-  await sleep(300);
+  check(moved !== undefined && end !== undefined && (await standsAt(page, OUTDOOR.id, end, 60000)), `全体マップで (${tile.x}, ${tile.y}) を押して歩く`);
+  // 歩き終えた時刻より後のフレームを描くまで待つ。カメラが着いたマスを映してから、マスを押したり画面を撮ったりする。
+  await page.waitFor(`window.drawnAt >= ${walkEndsAt(moved.motion)}`);
   return end;
+}
+
+// 今より後に、町を 1 フレーム描くまで待つ。
+async function nextFrame(page: Page): Promise<void> {
+  const before = await page.evaluate<number>("window.drawnAt");
+  await page.waitFor(`window.drawnAt !== ${before}`);
 }
 
 // 3D の画面に描かれた tile をクリックして、そこへ歩き出す。
@@ -112,16 +120,18 @@ async function clickTile(page: Page, me: string, tile: Tile): Promise<void> {
   check((await page.next("moved", 3000, (m) => m.memberId === me)) !== undefined, `マス (${tile.x}, ${tile.y}) をクリックして歩く`);
 }
 
-// 自分の足元が、上と下の欄に隠れない範囲の真ん中に映っているか。
-async function centered(page: Page): Promise<{ ok: boolean; feet: { x: number; y: number }; middle: number }> {
-  const seen = await page.evaluate<{ feet: { x: number; y: number }; middle: number; width: number }>(`(() => {
-    const r = (id) => document.getElementById(id).getBoundingClientRect();
-    const top = Math.max(r("status").bottom, r("menu-button").bottom, r("online").bottom);
-    return { feet: window.tileOnScreen(window.whereAmI().tile), middle: (top + r("talk").top) / 2, width: innerWidth };
-  })()`);
-  // 注視点は足元より少し上（FOCUS_HEIGHT）なので、足元は真ん中より少し下に映る。
-  return { ok: Math.abs(seen.feet.x - seen.width / 2) < 2 && Math.abs(seen.feet.y - seen.middle) < 16, feet: seen.feet, middle: seen.middle };
-}
+// 自分の足元が、上と下の欄に隠れない範囲の真ん中に映っているか（ページの中で評価する式）。
+// 注視点は足元より少し上（FOCUS_HEIGHT）なので、足元は真ん中より少し下に映る。
+const CENTERED = `(() => {
+  const r = (id) => document.getElementById(id).getBoundingClientRect();
+  const top = Math.max(r("status").bottom, r("menu-button").bottom, r("online").bottom);
+  const feet = window.tileOnScreen(window.whereAmI().tile);
+  const middle = (top + r("talk").top) / 2;
+  return { ok: Math.abs(feet.x - innerWidth / 2) < 2 && Math.abs(feet.y - middle) < 16, feet, middle };
+})()`;
+const centered = (page: Page) => page.evaluate<{ ok: boolean; feet: { x: number; y: number }; middle: number }>(CENTERED);
+// 自分が真ん中に映るまで待つ。欄の大きさが変わってから、測り直したフレームを描くまでは、真ん中からずれて映る。
+const becomesCentered = (page: Page) => page.waitFor(`${CENTERED}.ok`);
 
 // 立ち止まっている間は、上と下の欄の大きさを毎フレーム測り直さない。毎フレーム、DOM を書き換えた直後に測ると、
 // そのたびにブラウザに配置を計算し直させる。欄の大きさが変わったときは、測り直して自分を真ん中に置き直す。
@@ -138,16 +148,15 @@ async function barsMeasuredOnChange(page: Page): Promise<void> {
     const count = () => { window.frames += 1; requestAnimationFrame(count); };
     requestAnimationFrame(count);
   })()`);
-  await sleep(1000);
+  // 込んだ機械では、1 秒に 10 フレーム描けないことがある。時間ではなく、10 フレーム描くまで待って数える。
+  await page.waitFor("window.frames >= 10");
   const counted = await page.evaluate<{ reads: number; frames: number }>("({ reads: window.barReads, frames: window.frames })");
   check(counted.frames >= 10 && counted.reads <= 5, `立ち止まっている間は、欄の大きさを毎フレーム測らない（${counted.frames} フレームで ${counted.reads} 回）`, counted);
   check((await centered(page)).ok, "自分は、欄に隠れない範囲の真ん中に映る", await centered(page));
   await page.evaluate('document.getElementById("talk").style.paddingBottom = "120px"');
-  await sleep(300);
-  check((await centered(page)).ok, "下の欄が高くなると、測り直して真ん中に置き直す", await centered(page));
+  check(await becomesCentered(page), "下の欄が高くなると、測り直して真ん中に置き直す", await centered(page));
   await page.evaluate('document.getElementById("talk").style.paddingBottom = ""');
-  await sleep(300);
-  check((await centered(page)).ok, "下の欄が戻ると、また真ん中に置き直す", await centered(page));
+  check(await becomesCentered(page), "下の欄が戻ると、また真ん中に置き直す", await centered(page));
 }
 
 const turnShown = (page: Page) => page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display !== "none"');
@@ -184,14 +193,18 @@ async function audioPanelHidesTurn(page: Page): Promise<void> {
 
 // 画面が高いほどカメラは遠くなる。屋外の霧は、どの高さの画面でも、自分の足元より奥から始める。
 async function fogBeyondFeet(page: Page): Promise<void> {
-  for (const height of [844, 1440]) {
+  // 画面の高さを変え、その高さで描いたフレームを待つ。待たずに読むと、前の高さの霧とカメラを読む。
+  const resize = async (height: number) => {
     await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height, deviceScaleFactor: 3, mobile: true });
-    await sleep(500);
+    await page.waitFor(`innerHeight === ${height}`);
+    await nextFrame(page);
+  };
+  for (const height of [844, 1440]) {
+    await resize(height);
     const seen = await page.evaluate<{ fog: { near: number; far: number }; focus: number }>("({ fog: window.town3d.fog(), focus: window.town3d.focusDistance() })");
     check(seen.fog.near > seen.focus, `高さ ${height} の画面でも、霧は自分の足元より奥から始まる`, seen);
   }
-  await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
-  await sleep(500);
+  await resize(844);
 }
 
 // 回したあと、回す前の向きに描き終えるまで待つ。
@@ -201,8 +214,10 @@ const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.tow
 async function turnWhileHeld(page: Page, me: string): Promise<void> {
   const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight", windowsVirtualKeyCode: 39 });
   await key("keyDown");
-  check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "右のキーで歩き出す");
-  await sleep(300);
+  const walking = await page.next("moved", 2000, (m) => m.memberId === me);
+  check(walking !== undefined, "右のキーで歩き出す");
+  // 歩き始めて 0.3 秒の所を描くまで待ってから、歩いている途中で回す。
+  await page.waitFor(`window.drawnAt >= ${walking.motion.startedAt + 300}`);
   await page.click("#turn-right");
   const turned = await page.next("moved", 1500, (m) => m.memberId === me);
   // 画面が送った道（サーバーが返す道は、今いる区間の後ろの頂点から始まる）。
@@ -242,13 +257,12 @@ async function tavern(page: Page, me: string): Promise<void> {
   await walkOnMap(page, me, door.tile);
   await clickTile(page, me, door.tile);
   check(await standsAt(page, "tavern", door.to.tile), "扉をくぐって酒場に入る", await where(page));
-  await sleep(300);
-  check((await page.evaluate("window.town3d.fog()")) === null, "酒場の中では霧をかけない", await page.evaluate("window.town3d.fog()"));
+  // 霧は、酒場の床を描くフレームで外れる。立ったのを読んでから、そのフレームを描くまで待つ。
+  check(await page.waitFor("window.town3d.fog() === null"), "酒場の中では霧をかけない", await page.evaluate("window.town3d.fog()"));
   await shot(page, "tavern");
   await clickTile(page, me, exit.tile);
   check(await standsAt(page, OUTDOOR.id, exit.to.tile), "酒場を出る", await where(page));
-  await sleep(300);
-  check((await page.evaluate("window.town3d.fog()")) !== null, "外に出ると霧が戻る");
+  check(await page.waitFor("window.town3d.fog() !== null"), "外に出ると霧が戻る");
 }
 
 await withChrome("check-town3d-nogl", withoutWebGL);
