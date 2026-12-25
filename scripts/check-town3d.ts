@@ -88,6 +88,24 @@ async function touchStick(page: Page, me: string): Promise<void> {
 }
 
 const turns = (page: Page) => page.evaluate<number>("window.town3d.turns()");
+
+// 道の最初の区間の向きが、今の画面で何度に映るか（右が 0 度、下向きが正）。区間が 1 つもなければ NaN。
+// 区間そのものではなく、自分の足元から同じ向きに 1 マス進んだ所までを測る。カメラは自分を追うので、
+// 測るまでに歩いて扉をくぐると、カメラは扉の向こうのマップの自分を映す。そのとき元の区間はカメラの後ろに回り、逆向きに映る。
+async function firstLegDegrees(page: Page, path: readonly Point[]): Promise<number> {
+  const [from, to] = path;
+  if (from === undefined || to === undefined) return NaN;
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const step = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+  const screen = await page.evaluate<{ dx: number; dy: number }>(`(() => {
+    const here = window.whereAmI().tile;
+    const a = window.tileOnScreen(here);
+    const b = window.tileOnScreen({ x: here.x + ${step.x}, y: here.y + ${step.y} });
+    return { dx: b.x - a.x, dy: b.y - a.y };
+  })()`);
+  return (Math.atan2(screen.dy, screen.dx) * 180) / Math.PI;
+}
+
 const center = (page: Page, id: string) => page.evaluate<Point>(
   `(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
 );
@@ -134,11 +152,8 @@ async function secondFingerTurns(page: Page, me: string): Promise<void> {
   await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   check(await settled(page), "2 本目の指で回したあと、45 度回り終える");
   const [from, to] = sent;
-  const screen = await page.evaluate<{ dx: number; dy: number }>(
-    `(() => { const a = window.tileOnScreen(${JSON.stringify(from)}); const b = window.tileOnScreen(${JSON.stringify(to)}); return { dx: b.x - a.x, dy: b.y - a.y }; })()`,
-  );
-  const degrees = (Math.atan2(screen.dy, screen.dx) * 180) / Math.PI;
-  check(Math.abs(degrees) < 25, "2 本目の指で回して送り直した道は、回したあとの画面で右へ進む", { from, to, degrees });
+  const degrees = await firstLegDegrees(page, sent);
+  check(Math.abs(degrees) < 25, "2 本目の指で回して送り直した道は、回したあとの画面で右へ進む", { from, to, degrees, at: await where(page) });
 }
 
 // 指で確かめる（ジョイスティック、回すボタンのタップ、ジョイスティックを倒したまま 2 本目の指で回す）。
@@ -304,11 +319,8 @@ async function turnWhileHeld(page: Page, me: string): Promise<void> {
   check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "離すと止まる");
   check(await settled(page), "45 度回り終える");
   const [from, to] = sent;
-  const screen = await page.evaluate<{ dx: number; dy: number }>(
-    `(() => { const a = window.tileOnScreen(${JSON.stringify(from)}); const b = window.tileOnScreen(${JSON.stringify(to)}); return { dx: b.x - a.x, dy: b.y - a.y }; })()`,
-  );
-  const degrees = (Math.atan2(screen.dy, screen.dx) * 180) / Math.PI;
-  check(Math.abs(degrees) < 25, "送り直した道は、回したあとの画面で右へ進む", { from, to, degrees });
+  const degrees = await firstLegDegrees(page, sent);
+  check(Math.abs(degrees) < 25, "送り直した道は、回したあとの画面で右へ進む", { from, to, degrees, at: await where(page) });
   await page.click("#turn-left");
   check(await settled(page), "左に回して戻す");
 }
