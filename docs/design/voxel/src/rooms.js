@@ -7,13 +7,13 @@ import { paint } from "./ground.js";
 import { text, font } from "./news.js";
 import * as F from "./furniture.js";
 
-const T = 23, WALL = 62;
-const add = (to, o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; to.add(o); return o; };
-const wood = (x, z) => paint.f(x, z) ?? "timber:0.75";
-const tiles = (x, z) => (mod(x, 23) === 0 || mod(z, 23) === 0 ? "lime:1" : (Math.floor(x / 23) + Math.floor(z / 23)) & 1 ? `mist:${q(1.25 + hash(x >> 3, z >> 3) * 0.3)}` : `lime:${q(2 + hash(x >> 3, z >> 3, 2) * 0.3)}`);
+export const T = 23, WALL = 62;
+export const add = (to, o, x, y, z, ry = 0) => { o.position.set(x, y, z); o.rotation.y = ry; to.add(o); return o; };
+export const wood = (x, z) => paint.f(x, z) ?? "timber:0.75";
+export const tiles = (x, z) => (mod(x, 23) === 0 || mod(z, 23) === 0 ? "lime:1" : (Math.floor(x / 23) + Math.floor(z / 23)) & 1 ? `mist:${q(1.25 + hash(x >> 3, z >> 3) * 0.3)}` : `lime:${q(2 + hash(x >> 3, z >> 3, 2) * 0.3)}`);
 
 // 床。rect は [左, 上, 幅, 奥行き] のマスの並び
-function floor(to, rects, f) {
+export function floor(to, rects, f) {
   for (const [x, y, a, d] of rects) { const w = Math.round(a * T) / T; const g = new Grid(0, -5, 0, w * T - 1, 0, d * T - 1); g.box(0, -5, 0, w * T - 1, -1, d * T - 1, "timber:0.5").box(0, 0, 0, w * T - 1, 0, d * T - 1, (a, _, b) => f(a + x * T, b + y * T)); add(to, solidify(g), x * T, -1, y * T); }
 }
 // 壁の塗り。腰の板と、上の漆喰、間の見切り
@@ -26,7 +26,7 @@ const skins = {
 };
 const glassMat = new THREE.MeshBasicMaterial({ color: "#8cc8e0" });
 // 壁 1 枚。dir は部屋の中を向く向き。原点は、その壁を中から見て左の床の角
-function wall(room, dir, x, z, len, skin, { windows = [], niches = [], h = WALL, cap = "lime:2.5", t = 9 } = {}) {
+export function wall(room, dir, x, z, len, skin, { windows = [], niches = [], h = WALL, cap = "lime:2.5", t = 9 } = {}) {
   const g = new Grid(-1, 0, -t, len, h + 1, 5), f = side(g, { x0: 0, x1: len - 1, z0: -t + 1, z1: 0 }, "S");
   g.box(0, 0, -t + 1, len - 1, h, 0, (u, y, d) => (y === h ? cap : d === 0 ? skin(u, y) : d === -t + 1 ? "lime:1.5" : "lime:1")).box(0, 0, 1, len - 1, 3, 1, "timber:0.75");
   for (const [a, b, c, e] of niches) g.cut(a, c, -t + 1, b, e, 1);
@@ -43,12 +43,12 @@ function wall(room, dir, x, z, len, skin, { windows = [], niches = [], h = WALL,
 function divider(room, x, z0, z1, skin) {
   const g = new Grid(0, 0, z0, 9, 30, z1); g.box(0, 0, z0, 8, 28, z1, (a, y, b) => (y === 28 ? "timber:2.25" : y === 27 ? "timber:1.25" : a === 0 || a === 8 || b === z1 ? skin(b + 200, y) : "lime:1")); add(room.g, solidify(g), x - 4, 0, 0);
 }
-const base = (w, d, name) => ({ g: new THREE.Group(), walls: [], fire: [], lights: [], w: w * T, d: d * T, name });
-const doorway = (room, x, d, step = true) => { // 手前の出口。敷居と、短い石の柱だけを見せる
+export const base = (w, d, name) => ({ g: new THREE.Group(), walls: [], fire: [], lights: [], w: w * T, d: d * T, name });
+export const doorway = (room, x, d, step = true) => { // 手前の出口。敷居と、短い石の柱だけを見せる
   const g = new Grid(-16, -4, -2, 16, 34, 12); if (step) g.box(-12, -4, 0, 11, -1, 11, (_, y) => `lime:${y === -1 ? 2.25 : 1.5}`); for (const s of [-16, 12]) g.box(s, -4, 0, s + 3, 14, 8, (_, y) => `lime:${y === 14 ? 2.75 : mod(y, 7) === 0 ? 1.25 : 2}`); add(room.g, solidify(g), x * T, 0, d * T);
   add(room.g, solidify(F.rug(13, 7, "red")), x * T, 0, d * T - 12);
 };
-const lampOn = (room, w, u, y) => { add(w, solidify(F.wallLamp()), u, y, 1); room.fire.push([w, u, y + 6, 8]); };
+export const lampOn = (room, w, u, y) => { add(w, solidify(F.wallLamp()), u, y, 1); room.fire.push([w, u, y + 6, 8]); };
 
 export function office() {
   const W = 7, D = 11, r = base(W, D, "港の案内所"), s = skins.office(4);

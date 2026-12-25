@@ -6,6 +6,7 @@ import { build } from "./rig.js";
 import { pose } from "./motion.js";
 import { CAST } from "./outfits.js";
 import { decode, encode, spec } from "./look.js";
+import { SEASONS } from "./seasons.js";
 
 const $ = id => document.getElementById(id), canvas = $("view");
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
@@ -25,18 +26,20 @@ const VIEWS = {
 // 住人を作る画面から来たときは、その住人が 1 人で船着場に立つ
 const code = location.hash.match(/look=(\w+)/)?.[1], me = code && spec(decode(code));
 if (me) { $("make").textContent = "姿を直す"; $("make").href = "create.html#look=" + encode(decode(code)); }
-const st = { view: me ? "dock" : "plaza", time: "day", turn: 0, freeze: null }, focus = new THREE.Vector3();
+const st = { view: me ? "dock" : "plaza", time: "day", season: "summer", turn: 0, freeze: null }, focus = new THREE.Vector3();
 let town, actors = [], dragX = 0, V;
 const fades = new Map();
 const faded = m => { if (!fades.has(m)) { const c = m.clone(); c.transparent = true; c.opacity = 0.16; c.depthWrite = false; fades.set(m, c); } return fades.get(m); };
 const ray = new THREE.Ray(), hit = new THREE.Vector3(), to = new THREE.Vector3();
 // 人を隠す建物は半透明にする
 function reveal() {
+  let moved = false;
   for (const s of town.solid) {
     const hide = st.view !== "all" && actors.some(a => { to.set(a.root.position.x, a.root.position.y + 20, a.root.position.z); ray.origin.copy(camera.position); ray.direction.copy(to).sub(camera.position); const d = ray.direction.length(); ray.direction.divideScalar(d); const h = ray.intersectBox(s.box, hit); return h && h.distanceTo(camera.position) < d - 14; });
-    if (hide === !!s.off) continue; s.off = hide;
+    if (hide === !!s.off) continue; s.off = hide; moved = true;
     s.o.traverse(o => { if (!o.isMesh) return; o.userData.own ??= o.material; o.material = hide ? faded(o.userData.own) : o.userData.own; });
   }
+  if (moved) town.veil(faded);
 }
 function frame(now) {
   const t = st.freeze ?? (calm ? 2 : now / 1000), w = canvas.clientWidth, h = canvas.clientHeight, r = Math.min(devicePixelRatio, 2);
@@ -52,10 +55,13 @@ function look() {
   actors.forEach((a, i) => { const p = V[8][i]; a.root.visible = !!p; if (p) { const x = X(p[0]), z = X(p[1]); a.root.position.set(x, floor(x, z), z); a.root.rotation.y = p[2]; } });
 }
 const press = (g, v) => document.querySelectorAll(`[data-g=${g}]`).forEach(b => { const on = b.dataset.v === v; b.setAttribute("aria-pressed", String(on)); if (on) b.parentElement.scrollLeft = b.offsetLeft - b.parentElement.offsetLeft - 60; });
-function set(g, v) { st[g] = v; press(g, v); if (g === "view") look(); if (g === "time") sky.set(v); }
+function set(g, v) { st[g] = v; press(g, v); if (g === "view") look(); if (g === "time") sky.set(v); if (g === "season") { town.season(v); town.veil(faded); } }
 const row = (id, g, list) => ($(id).innerHTML = list.map(([v, l]) => `<button type="button" data-g="${g}" data-v="${v}">${l}</button>`).join(""));
-row("places", "view", Object.entries(VIEWS).map(([k, v]) => [k, v[0]])); row("times", "time", [["morning", "朝"], ["day", "昼"], ["dusk", "夕"], ["night", "夜"]]);
-document.addEventListener("click", e => { const b = e.target.closest("[data-g]"); if (b) set(b.dataset.g, b.dataset.v); });
+row("places", "view", Object.entries(VIEWS).map(([k, v]) => [k, v[0]])); row("times", "time", [["morning", "朝"], ["day", "昼"], ["dusk", "夕"], ["night", "夜"]]); row("seasons", "season", Object.entries(SEASONS).map(([k, v]) => [k, v.name]));
+document.addEventListener("click", e => { const b = e.target.closest("[data-g]"); if (!b) return;
+  // 季節の絵は、はじめての 1 回だけ作るのに時間がかかる。押した印を先に描いてから替える
+  if (b.dataset.g === "season") { press("season", b.dataset.v); requestAnimationFrame(() => setTimeout(() => set("season", b.dataset.v))); } else set(b.dataset.g, b.dataset.v);
+});
 canvas.addEventListener("pointerdown", e => { canvas.setPointerCapture(e.pointerId); dragX = e.clientX; });
 canvas.addEventListener("pointermove", e => { if (e.buttons) { st.turn += (e.clientX - dragX) * 0.008; dragX = e.clientX; } });
 canvas.addEventListener("keydown", e => { if (e.key === "ArrowLeft") st.turn -= 0.2; if (e.key === "ArrowRight") st.turn += 0.2; });
@@ -63,6 +69,6 @@ canvas.addEventListener("keydown", e => { if (e.key === "ArrowLeft") st.turn -= 
 addEventListener("hashchange", () => location.reload());
 requestAnimationFrame(() => setTimeout(() => {
   const t0 = performance.now(); town = world(); scene.add(town); actors = (me ? [CAST[0], me, ...CAST.slice(2)] : CAST).map(c => build(c)); actors.forEach(a => { a.root.traverse(o => (o.frustumCulled = false)); scene.add(a.root); });
-  set("view", st.view); set("time", st.time); $("wait").remove(); renderer.setAnimationLoop(frame);
+  set("view", st.view); set("time", st.time); press("season", st.season); $("wait").remove(); renderer.setAnimationLoop(frame);
   window.sample = { town, st, set, ms: Math.round(performance.now() - t0), info: () => renderer.info.render, VIEWS, camera, focus };
 }));

@@ -25,7 +25,7 @@ function room(r) {
   // にじみは、壁の灯りなら壁に付ける。壁を隠すと一緒に消える
   const by = new Map(); for (const [o, ...p] of r.fire) by.set(o, [...(by.get(o) ?? []), p]);
   for (const [o, pts] of by) o.add(halos(pts, { size: 34, pool: 30, floor: 0.4 }));
-  return Object.assign(out, { walls: r.walls, people: r.people.map(([x, y, a]) => [x * 23 - r.w / 2, y * 23 - r.d / 2, a]), w: r.w, wide: r.w + 50, deep: r.d, tall: r.d * 0.62 + 75, ty: 16, el: 0.62, fov: 30 });
+  return Object.assign(out, { walls: r.walls, people: r.people.map(([x, y, a]) => [x * 23 - r.w / 2, y * 23 - r.d / 2, a]), w: r.w, h: r.h ?? 62, wide: r.w + 50, deep: r.d, tall: r.d * 0.62 + 75, ty: 16, el: 0.62, fov: 30, ticks: r.ticks, smoke: r.smoke });
 }
 function yard(rows, fill, o) {
   const g = new THREE.Group(), w = rows[0].length * 23, d = rows.length * 23; put(g, solidify(ground(rows)), -w / 2, 0, -d / 2); g.ticks = []; g.lamps = []; fill(g);
@@ -33,7 +33,9 @@ function yard(rows, fill, o) {
 }
 const post = (g, x, z) => { put(g, solidify(lamp()), x, 0, z); g.lamps.push([x, 47, z, 0]); };
 const rows = (c, w, h) => Array(h).fill(c.repeat(w));
-const PLACES = {
+// next.html（これから建つ物）では、next.js の一覧に差し替える
+const NEXT = document.body.dataset.page === "next" && (await import("./next.js")).places({ room, yard, post, rows, put });
+const PLACES = NEXT ? { ...NEXT.rooms, ...NEXT.yards } : {
   office: ["港の案内所", () => room(R.office())],
   tavern: ["酒場", () => room(R.tavern())],
   shop1: ["工房（店 1 段）", () => room(R.workshop({ stage: 1, members: 3, color: "sea" }))],
@@ -57,8 +59,8 @@ const PLACES = {
     [["cat", ["hide", "cream"], -34, 14, 0.5], ["cat", ["dark", "cream"], -12, -6, -0.2], ["dog", ["leather", "cream"], 14, 12, -0.4], ["dog", ["cream", "rope"], 38, -2, -0.8]].forEach(([k, c, x, z, a], i) => { const p = put(g, E.pet(k, c), x, 0, z, a); g.ticks.push(t => p.tick(t + i * 1.7, i === 2)); });
   }, { wide: 118, tall: 66, ty: 15, el: 0.3, people: [[-46, -22, 0.4]] })],
 };
-const INS = ["office", "tavern", "shop1", "shop2", "shop14", "shed"];
-const start = location.hash.slice(1), st = { view: PLACES[start] ? start : "tavern", time: "dusk", crowd: "2", turn: 0, freeze: null }, made = {}, focus = new THREE.Vector3();
+const INS = NEXT ? Object.keys(NEXT.rooms) : ["office", "tavern", "shop1", "shop2", "shop14", "shed"];
+const start = location.hash.slice(1), st = { view: PLACES[start] ? start : INS[1], time: "dusk", crowd: "2", turn: 0, freeze: null }, made = {}, focus = new THREE.Vector3();
 let P, dragX = 0; const actors = CAST.map(c => build(c)); actors.forEach(a => { a.root.traverse(o => (o.frustumCulled = false)); scene.add(a.root); });
 
 function frame(now) {
@@ -78,7 +80,7 @@ function fit(eye, d, tan) {
   camera.updateProjectionMatrix();
   for (let k = 0; k < 6; k++) {
     let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
-    for (const x of [-1, 1]) for (const y of [-4, 66]) for (const z of [-1, 1]) { corner.set((x * P.w) / 2, y, (z * P.deep) / 2).project(camera); x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); }
+    for (const x of [-1, 1]) for (const y of [-4, P.h + 4]) for (const z of [-1, 1]) { corner.set((x * P.w) / 2, y, (z * P.deep) / 2).project(camera); x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y); }
     right.setFromMatrixColumn(camera.matrixWorld, 0); up.setFromMatrixColumn(camera.matrixWorld, 1);
     focus.addScaledVector(right, ((x0 + x1) / 2) * tan * camera.aspect * d).addScaledVector(up, ((y0 + y1) / 2) * tan * d);
     d *= Math.max(x1 - x0, y1 - y0) / 1.86; eye(d);

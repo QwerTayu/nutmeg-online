@@ -95,6 +95,12 @@ export function farHouse(mat, seed) {
   for (let i = 0; i < 4; i++) g.box(-w + i, h + 1 + i, -5 + i, w - 1 - i, h + 1 + i, 4 - i, `red:${1.5 + (i % 2) * 0.35}`);
   return g;
 }
+// 遠くの、葉を落とした木。幹と、斜めに上がる 5 本の枝だけを見せる
+export function farBare() {
+  const g = new Grid(-5, 0, -5, 4, 24, 4); g.box(-1, 0, -1, 0, 7, 0, "leather:1");
+  for (const [dx, dz, y, n] of [[1, 0, 5, 4], [-1, 0, 6, 4], [0, 1, 6, 4], [0, -1, 5, 4], [-1, 1, 7, 3]]) for (let i = 1; i <= n; i++) g.set(dx * i + (dx < 0 ? -1 : 0), y + i, dz * i + (dz < 0 ? -1 : 0), `leather:${i > 2 ? 1.75 : 1.25}`);
+  return g.box(-1, 8, -1, 0, 9, 0, "leather:1.25").box(0, 10, -1, 0, 12, -1, "leather:1.75");
+}
 export function farTree(kind) {
   const g = new Grid(-5, 0, -5, 4, 24, 4), m = kind ? "grass" : "green";
   if (kind) { g.box(-1, 0, -1, 0, 6, 0, "leather:1"); for (const [y, r] of [[5, 3], [6, 4], [7, 4], [8, 4], [9, 3], [10, 2]]) g.box(-r, y, -r, r - 1, y, r - 1, (x, _, z) => (Math.abs(x + 0.5) + Math.abs(z + 0.5) > r * 1.6 ? null : `${m}:${q(0.9 + (y - 5) * 0.25)}`)); }

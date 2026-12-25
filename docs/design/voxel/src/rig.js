@@ -56,8 +56,9 @@ export function build(spec) {
   const p = baseBody();
   head(p, { beard: spec.beard, eyes: spec.eyes });
   HAIR[spec.hair](p.head);
-  OUTFITS[spec.outfit](p);
-  HATS[spec.hat](p.head);
+  // wear と cover は、選べる一覧にない衣装とかぶり物（役目のある人。npc.js）
+  (spec.wear ?? OUTFITS[spec.outfit])(p);
+  (spec.cover ?? HATS[spec.hat])(p.head);
   SPECIES[spec.species](p);
 
   // かぶり物の色は染めない。染めるのは、衣装の主な布だけ

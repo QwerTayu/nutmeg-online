@@ -209,13 +209,31 @@ function leaves(g, list, seed, mat = "grass", n = 4) {
   }
 }
 const bark = (x, y, z) => `leather:${[0.5, 1, 1.5, 1.15][mod(x + (z >> 1) + (y >> 3), 4)]}`;
-export function tree(seed = 0) {
-  const g = new Grid(-26, 0, -26, 25, 74, 25), s = seed % 2 ? -1 : 1;
-  leaves(g, [[0, 46, 0, 19, 15], [s * 9, 57, -3, 13, 12], [-s * 12, 40, 6, 11, 9], [s * 3, 40, 12, 11, 8]], seed);
+// 幹と根元。葉のある木と、葉を落とした木で同じ形を使う
+function trunk(g, s) {
   for (let y = 0; y < 42; y++) { const r = y < 3 ? 5 : y < 7 ? 4 : 3, dx = y > 16 ? s * Math.min(3, (y - 16) >> 3) : 0; g.box(-r + dx, y, -r, r - 1 + dx, y, r - 1, (x, b, z) => (y < 7 && Math.abs(x + 0.5 - dx) > r - 1 && Math.abs(z + 0.5) > r - 1 ? null : bark(x, b, z))); }
   g.box(4, 0, 1, 7, 1, 3, bark).box(-8, 0, -3, -5, 1, -1, bark).box(-2, 0, 4, 0, 1, 7, bark);
   for (let i = 0; i < 9; i++) g.box(-s * (3 + i) - 1, 24 + i, 1, -s * (3 + i) + 1, 26 + i, 3, bark);
   return g;
+}
+export function tree(seed = 0) {
+  const g = new Grid(-26, 0, -26, 25, 74, 25), s = seed % 2 ? -1 : 1;
+  leaves(g, [[0, 46, 0, 19, 15], [s * 9, 57, -3, 13, 12], [-s * 12, 40, 6, 11, 9], [s * 3, 40, 12, 11, 8]], seed);
+  return trunk(g, s);
+}
+// 葉を落とした木。幹から太い枝を分け、先へ行くほど細くする。輪郭の大きさは、葉のある木とそろえる
+export function bare(seed = 0) {
+  const g = new Grid(-26, 0, -26, 25, 74, 25), s = seed % 2 ? -1 : 1;
+  const limb = (x, y, z, turn, rise, n, fat, k) => {
+    for (let i = 0; i < n; i++) {
+      x += Math.cos(turn) * Math.cos(rise); y += Math.sin(rise); z += Math.sin(turn) * Math.cos(rise);
+      const a = Math.round(x), b = Math.round(y), c = Math.round(z); g.box(a, b, c, a + fat - 1, b + fat - 1, c + fat - 1, fat > 1 ? `leather:${(i >> 2) & 1 ? 1.15 : 1}` : "leather:1.5");
+    }
+    if (k) for (const e of k > 1 ? [-1, 0, 1] : [-1, 1]) { const h = hash(Math.round(x * 3) + e, Math.round(z * 3), seed + k); limb(x, y, z, turn + e * 0.8 + (h - 0.5) * 0.7, Math.min(1.3, rise + (h - 0.35) * 0.6), Math.round(n * 0.62), Math.max(1, fat - 1), k - 1); }
+  };
+  limb(-s * 11, 32, 2, s > 0 ? Math.PI : 0, 0.9, 9, 2, 1);
+  for (let i = 0; i < 6; i++) limb(i > 3 ? s * 2 : 0, 25 + i * 3.4, 0, i * 2.4 + seed, 0.45 + i * 0.15, 14 - (i >> 1), i < 5 ? 3 : 2, 2);
+  return trunk(g, s);
 }
 // 地中海の港に多い糸杉
 export function cypress(seed = 3) {
@@ -245,9 +263,10 @@ export function sign() {
   arm(27, -8, 14, 1, "timber:0.5"); arm(17, -13, 8, -1, "sea:1");
   return g.box(-5, 0, 2, -3, 1, 4, "slate:2").box(2, 0, -4, 5, 2, -1, "slate:2.5");
 }
-export function flowers(seed = 0) {
-  const g = new Grid(-10, 0, -8, 9, 14, 8), C = [["gold:2", "cream:3"], ["red:3", "gold:2"], ["violet:1", "cream:3"], ["cream:3", "gold:2"]];
-  for (let i = 0; i < 9; i++) { const x = -8 + Math.floor(hash(i, seed) * 16), z = -6 + Math.floor(hash(i, seed, 2) * 12), h = 2 + Math.floor(hash(i, seed, 3) * 7);
+const PETALS = [["gold:2", "cream:3"], ["red:3", "gold:2"], ["violet:1", "cream:3"], ["cream:3", "gold:2"]];
+export function flowers(seed = 0, { n = 9, petals: C = PETALS } = {}) {
+  const g = new Grid(-10, 0, -8, 9, 14, 8);
+  for (let i = 0; i < n; i++) { const x = -8 + Math.floor(hash(i, seed) * 16), z = -6 + Math.floor(hash(i, seed, 2) * 12), h = 2 + Math.floor(hash(i, seed, 3) * 7);
     g.box(x, 0, z, x, h, z, "grass:1").box(x - 1, 0, z, x + 1, h >> 1, z, `grass:${1.25 + (i % 3) * 0.4}`);
     if (h > 3) { const [a, b] = C[(i + seed) % 4]; g.box(x - 1, h, z, x + 1, h, z, a).box(x, h, z - 1, x, h, z + 1, a).set(x, h + 1, z, b); } }
   return g;
