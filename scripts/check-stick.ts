@@ -5,6 +5,10 @@ import { check, sleep } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
 import { delayedWalk, enter, verifyStop, you } from "./walk-screen.ts";
 
+// 2 周目に、出発のマスを画面に入れるために近づく回数の上限。1 回近づくと、出発のマスまで約 3 マス縮まる。歩ける右の端
+// （x 48）は出発のマスから 27 マスなので、1 周目に右の端まで行っていても、10 回あれば入る。
+const APPROACH_STEPS = 10;
+
 async function walk(page: Page, other: Page) {
   await other.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
   check(await other.evaluate<boolean>('!document.querySelector("#stick").offsetWidth'), "マウスでは出ない");
@@ -79,11 +83,14 @@ async function walk(page: Page, other: Page) {
     } else {
       // 全体マップでは自分の点が出発地点に重なる。
       // 離すのが遅れると、1 周目は右に遠くまで歩き、出発のマスが画面の外に出て、押しても当たらない。そのときは先に、
-      // 出発のマスと同じ段で、画面の端から 1 マス以上内側に映るマスへ歩き、出発のマスを画面に入れてから押す。
-      const start = await onScreen(from);
+      // 出発のマスと同じ段で、画面の端から 1.5 マス内側に映るマスへ歩く。歩くとカメラが自分を追うので、着いても出発の
+      // マスが画面の外に残ることがある。着くたびに測り直し、出発のマスが画面の端から 1 マス以上内側に映るまで近づいてから押す。
       const width = await page.evaluate<number>("innerWidth");
-      if (start.x < 0 || start.x >= width) {
+      for (let steps = 0; ; steps++) {
+        const start = await onScreen(from);
         const tilePx = (await onScreen({ x: from.x + 1, y: from.y })).x - start.x;
+        if (start.x >= tilePx && start.x <= width - tilePx) break;
+        if (steps === APPROACH_STEPS) throw new Error(`${APPROACH_STEPS} 回近づいても、出発のマスが画面に入らない`);
         const inside = Math.min(Math.max(start.x, tilePx * 1.5), width - tilePx * 1.5);
         const near = { x: from.x + Math.round((inside - start.x) / tilePx), y: from.y };
         await page.tap(await onScreen(near));
