@@ -150,10 +150,11 @@ async function barsMeasuredOnChange(page: Page): Promise<void> {
   check((await centered(page)).ok, "下の欄が戻ると、また真ん中に置き直す", await centered(page));
 }
 
+const turnShown = (page: Page) => page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display !== "none"');
+
 // スタンプのパレットを開いている間は、回すボタンを隠す。パレットは回すボタンの上に重なり、開いている間は歩けもしない。
 async function paletteHidesTurn(page: Page): Promise<void> {
-  const turnShown = () => page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display !== "none"');
-  check(await turnShown(), "回すボタンが出ている");
+  check(await turnShown(page), "回すボタンが出ている");
   await page.click("#stamp-button");
   check(await page.waitFor('!document.getElementById("palette").hidden'), "スタンプのパレットが開く");
   const hit = await page.evaluate<string>(`(() => {
@@ -161,9 +162,24 @@ async function paletteHidesTurn(page: Page): Promise<void> {
     const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
     return top?.closest("#palette") ? "palette" : top?.id || top?.tagName || "none";
   })()`);
-  check(!(await turnShown()), "パレットを開いている間は、回すボタンを隠す", { atTurnLeft: hit });
+  check(!(await turnShown(page)), "パレットを開いている間は、回すボタンを隠す", { atTurnLeft: hit });
   await page.click("#stamp-button");
-  check((await page.waitFor('document.getElementById("palette").hidden')) && (await turnShown()), "パレットを閉じると、回すボタンが戻る");
+  check((await page.waitFor('document.getElementById("palette").hidden')) && (await turnShown(page)), "パレットを閉じると、回すボタンが戻る");
+}
+
+// スピーカーの設定（.audio-panel）を開いている間も、回すボタンを隠す。設定はパレットと同じく左下から開き、回すボタンの上に重なる。
+// マイクの設定も同じ .audio-panel だが、ボイスを使えるときだけ出るので、いつも出るスピーカーで確かめる。
+async function audioPanelHidesTurn(page: Page): Promise<void> {
+  await page.click("#speaker-choose");
+  check(await page.waitFor('!document.getElementById("speaker-panel").hidden'), "スピーカーの設定が開く");
+  const hit = await page.evaluate<string>(`(() => {
+    const r = document.getElementById("turn-left").getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top?.closest(".audio-panel")?.id || top?.id || top?.tagName || "none";
+  })()`);
+  check(!(await turnShown(page)), "スピーカーの設定を開いている間は、回すボタンを隠す", { atTurnLeft: hit });
+  await page.click("#speaker-choose");
+  check((await page.waitFor('document.getElementById("speaker-panel").hidden')) && (await turnShown(page)), "スピーカーの設定を閉じると、回すボタンが戻る");
 }
 
 // 画面が高いほどカメラは遠くなる。屋外の霧は、どの高さの画面でも、自分の足元より奥から始める。
@@ -241,6 +257,7 @@ await withChrome("check-town3d", async (port) => {
   const { page, me } = await enter(port, "旅人");
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
+  await audioPanelHidesTurn(page);
   await fogBeyondFeet(page);
   await turnWhileHeld(page, me);
   await plaza(page, me);
