@@ -1,3 +1,4 @@
+import { mkdirSync } from "node:fs";
 import type { Tile } from "@nutmeg/shared";
 import { walkEndsAt } from "../shared/src/motion.ts";
 import { mapOf } from "../shared/src/town-map.ts";
@@ -16,9 +17,11 @@ const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
 // 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中）。
 const shots = process.env.TOWN3D_SHOTS;
 
-// 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。
+// 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。フォルダがまだなければ作る。
 async function shot(page: Page, name: string): Promise<void> {
-  if (shots !== undefined) await page.screenshot(`${shots}/${name}.png`);
+  if (shots === undefined) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot(`${shots}/${name}.png`);
 }
 
 // 仮のメンバーとして、新しい町の ?town3d=1 を開き、町に入るまで待つ。
