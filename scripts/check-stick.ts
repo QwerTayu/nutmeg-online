@@ -44,6 +44,15 @@ async function walk(page: Page, other: Page) {
     await touch("touchMove", 45, 0);
   }, () => touch("touchEnd"));
 
+  type Tile = { x: number; y: number };
+  const onScreen = (tile: Tile) => page.evaluate<{ x: number; y: number }>(`window.tileOnScreen(${JSON.stringify(tile)})`);
+  // 自分の丸が tile の上に描かれるまで待つ。
+  const reach = (tile: Tile) => page.waitFor(`(() => {
+    const body = window.avatarsOnScreen().find(a => a.memberId === "${you}")?.body;
+    const target = window.tileOnScreen(${JSON.stringify(tile)});
+    return body && Math.hypot(body.x - target.x, body.y - target.y) < 1;
+  })()`, 10000);
+
   async function destination(tx: number, ty: number) {
     await page.click("#minimap");
     const point = await page.evaluate<{ x: number; y: number }>(`(() => {
@@ -55,11 +64,7 @@ async function walk(page: Page, other: Page) {
     await tap();
     const goal = (await motion()).at(-1)!;
     check(goal.x === tx && goal.y === ty, "全体マップのタップで行き先を選べる");
-    check(await page.waitFor(`(() => {
-      const body = window.avatarsOnScreen().find(a => a.memberId === "${you}")?.body;
-      const target = window.tileOnScreen(${JSON.stringify(goal)});
-      return body && Math.hypot(body.x - target.x, body.y - target.y) < 1;
-    })()`, 10000), "行き先に着いた");
+    check(await reach(goal), "行き先に着いた");
     await verifyStop(page, other, goal);
   }
   // 遅れを入れて歩いた直後は、全体マップの自分の点が次の目的地に重なる。
@@ -73,7 +78,20 @@ async function walk(page: Page, other: Page) {
       await destination(from.x, from.y);
     } else {
       // 全体マップでは自分の点が出発地点に重なる。
-      await page.tap(await page.evaluate<{ x: number; y: number }>(`window.tileOnScreen(${JSON.stringify(from)})`));
+      // 離すのが遅れると、1 周目は右に遠くまで歩き、出発のマスが画面の外に出て、押しても当たらない。そのときは先に、
+      // 出発のマスと同じ段で、画面の端から 1 マス以上内側に映るマスへ歩き、出発のマスを画面に入れてから押す。
+      const start = await onScreen(from);
+      const width = await page.evaluate<number>("innerWidth");
+      if (start.x < 0 || start.x >= width) {
+        const tilePx = (await onScreen({ x: from.x + 1, y: from.y })).x - start.x;
+        const inside = Math.min(Math.max(start.x, tilePx * 1.5), width - tilePx * 1.5);
+        const near = { x: from.x + Math.round((inside - start.x) / tilePx), y: from.y };
+        await page.tap(await onScreen(near));
+        if (await page.next("moved") === undefined || !await reach(near)) {
+          throw new Error(`出発のマスが画面に入る ${JSON.stringify(near)} まで歩けない`);
+        }
+      }
+      await page.tap(await onScreen(from));
       const goal = (await motion()).at(-1)!;
       check(goal.x === from.x && goal.y === from.y, "マウスのクリックで出発地点に戻る");
       await verifyStop(page, other, goal);
