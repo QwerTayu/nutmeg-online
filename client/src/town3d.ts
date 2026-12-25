@@ -151,8 +151,15 @@ export class Town3D {
     // 「右に回す」は、カメラが自分の右へ回り込む向き。画面の上では、町が時計回りに回る。
     const turn = element("turn", HTMLDivElement);
     turn.hidden = false;
-    element("turn-left", HTMLButtonElement).addEventListener("click", () => this.turn(1));
-    element("turn-right", HTMLButtonElement).addEventListener("click", () => this.turn(-1));
+    // 指・ペン・マウスでは、触れた瞬間（pointerdown）に回す。ジョイスティックを倒したまま 2 本目の指で押すと、
+    // ブラウザは click を作らない（ジョイスティックが 1 本目の指を捕まえている。client/src/stick.ts）。
+    // click で回すのは、キーボード（Enter・Space）で押したとき（detail が 0）だけ。指やマウスのあとに来る click は、
+    // pointerdown で回し終えているので捨てる。
+    for (const [id, by] of [["turn-left", 1], ["turn-right", -1]] as const) {
+      const button = element(id, HTMLButtonElement);
+      button.addEventListener("pointerdown", event => { if (event.button === 0) this.turn(by); });
+      button.addEventListener("click", event => { if (event.detail === 0) this.turn(by); });
+    }
 
     // 確かめるときに、マスが画面のどこに描かれるか、自分がどのマップのどのマスにいるかを読む。開発中だけ置く。
     if (import.meta.env.DEV) {

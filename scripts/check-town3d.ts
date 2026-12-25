@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import type { Tile } from "@nutmeg/shared";
 import { walkEndsAt } from "../shared/src/motion.ts";
 import { mapOf } from "../shared/src/town-map.ts";
-import { Page, withChrome } from "./browser.ts";
+import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
@@ -62,8 +62,7 @@ async function withoutWebGL(port: number): Promise<void> {
 
 // 指でなぞると、Phaser の画面と同じく、指を置いたところにジョイスティックが出て、離すまで歩き続ける。
 // 3D の canvas に touch-action がないと、ブラウザがなぞる操作を受け取り、1 回目の pointermove の直後に pointercancel が来て止まる。
-async function touchStick(port: number): Promise<void> {
-  const { page, me } = await enter(port, "指", true);
+async function touchStick(page: Page, me: string): Promise<void> {
   check(await page.evaluate<boolean>('getComputedStyle(document.querySelector("#game canvas")).touchAction === "none"'), "3D の canvas は touch-action: none");
   await page.evaluate(`(() => {
     window.pointerTypes = [];
@@ -86,6 +85,68 @@ async function touchStick(port: number): Promise<void> {
   check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "歩き始める");
   await touch("touchEnd");
   check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined && page.movesSent === before + 2, "離すと、その場で止まる道を送る");
+}
+
+const turns = (page: Page) => page.evaluate<number>("window.town3d.turns()");
+const center = (page: Page, id: string) => page.evaluate<Point>(
+  `(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+);
+
+// 1 本の指で回すボタンを押すと、1 回だけ回る。指が触れた瞬間に回し、離したあとに来る click では、もう 1 回は回らない。
+// 右に回して左に戻すので、終わると回す前の向きに戻る。
+async function tapTurns(page: Page): Promise<void> {
+  for (const [id, by] of [["turn-right", -1], ["turn-left", 1]] as const) {
+    await page.evaluate(`window.turnClicks = 0; document.getElementById(${JSON.stringify(id)}).addEventListener("click", () => { window.turnClicks += 1; }, { once: true })`);
+    const before = await turns(page);
+    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...(await center(page, id)), id: 1 }] });
+    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const clicked = await page.waitFor("window.turnClicks === 1");
+    const after = await turns(page);
+    check(clicked && after === before + by && (await settled(page)), `1 本の指で${id === "turn-right" ? "右" : "左"}に回すボタンを押すと、1 回だけ回る`, { clicked, before, after });
+  }
+}
+
+// ジョイスティックを倒したまま、2 本目の指で回すボタンを押すと、45 度回り、倒している画面の向き（ここでは右）に歩く道を送り直す。
+// ジョイスティックは 1 本目の指を捕まえている（client/src/stick.ts）ので、2 本目の指で押しても、ブラウザは click を作らない。
+async function secondFingerTurns(page: Page, me: string): Promise<void> {
+  const stick = { x: 195, y: 500, id: 1 };
+  const held = { ...stick, x: stick.x + 45 };
+  const finger = { ...(await center(page, "turn-right")), id: 2 };
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [stick] });
+  for (const dx of [6, 12, 20, 30, 40, 45]) {
+    await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...stick, x: stick.x + dx }] });
+    await sleep(30);
+  }
+  const walking = await page.next("moved", 2000, (m) => m.memberId === me);
+  check(walking !== undefined, "ジョイスティックを右に倒して歩き出す");
+  // 歩き始めて 0.3 秒の所を描くまで待ってから、歩いている途中で回す。
+  await page.waitFor(`window.drawnAt >= ${walking.motion.startedAt + 300}`);
+  const before = await turns(page);
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [held, finger] });
+  const turned = await page.next("moved", 1500, (m) => m.memberId === me);
+  const sent = page.lastMovePath;
+  const after = await turns(page);
+  // 2 本目の指だけを離す（CDP は、前の touchMove から消えた指を離す）。
+  await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [held] });
+  const stickShown = await page.evaluate<boolean>('document.querySelector("#stick").offsetWidth > 0');
+  check(after === before - 1 && stickShown && turned !== undefined && sent !== undefined && sent.length >= 2,
+    "ジョイスティックを倒したまま、2 本目の指で回すボタンを押すと、45 度回って歩く道を送り直す", { before, after, stickShown, turned: turned !== undefined, sent });
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  check(await settled(page), "2 本目の指で回したあと、45 度回り終える");
+  const [from, to] = sent;
+  const screen = await page.evaluate<{ dx: number; dy: number }>(
+    `(() => { const a = window.tileOnScreen(${JSON.stringify(from)}); const b = window.tileOnScreen(${JSON.stringify(to)}); return { dx: b.x - a.x, dy: b.y - a.y }; })()`,
+  );
+  const degrees = (Math.atan2(screen.dy, screen.dx) * 180) / Math.PI;
+  check(Math.abs(degrees) < 25, "2 本目の指で回して送り直した道は、回したあとの画面で右へ進む", { from, to, degrees });
+}
+
+// 指で確かめる（ジョイスティック、回すボタンのタップ、ジョイスティックを倒したまま 2 本目の指で回す）。
+async function fingers(port: number): Promise<void> {
+  const { page, me } = await enter(port, "指", true);
+  await touchStick(page, me);
+  await tapTurns(page);
+  await secondFingerTurns(page, me);
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
@@ -213,6 +274,19 @@ async function fogBeyondFeet(page: Page): Promise<void> {
 // 回したあと、回す前の向きに描き終えるまで待つ。
 const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
 
+// キーボードでは、回すボタンにフォーカスして Enter を押すと、1 回だけ回る。
+// Space で押したときも同じ click（detail が 0）で回すが、ボイスを使えるときは Space を話すキーに使うので、いつも確かめられる Enter で確かめる。
+async function keyboardTurns(page: Page): Promise<void> {
+  for (const [id, by] of [["turn-right", -1], ["turn-left", 1]] as const) {
+    const before = await turns(page);
+    await page.evaluate(`document.getElementById(${JSON.stringify(id)}).focus()`);
+    await page.pressEnter();
+    const after = await turns(page);
+    check(after === before + by && (await settled(page)), `${id === "turn-right" ? "右" : "左"}に回すボタンにフォーカスして Enter を押すと、1 回だけ回る`, { before, after });
+  }
+  await page.evaluate("document.activeElement.blur()");
+}
+
 // キーを押したまま回すと、押している画面の向き（ここでは右）に合わせて、地図の上の歩く向きを引き直す。
 async function turnWhileHeld(page: Page, me: string): Promise<void> {
   const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight", windowsVirtualKeyCode: 39 });
@@ -270,12 +344,13 @@ async function tavern(page: Page, me: string): Promise<void> {
 
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
-  await touchStick(port);
+  await fingers(port);
   const { page, me } = await enter(port, "旅人");
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
   await audioPanelHidesTurn(page);
   await fogBeyondFeet(page);
+  await keyboardTurns(page);
   await turnWhileHeld(page, me);
   await plaza(page, me);
   await tavern(page, me);
