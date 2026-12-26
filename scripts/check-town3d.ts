@@ -102,6 +102,10 @@ async function switchesTown(port: number): Promise<void> {
   check(await flat(), "押すと、2D の町の画面で開く");
   await page.loading(() => page.send("Page.navigate", { url }));
   check((await flat()) && (await other()) === "3D の町で開く", "次に開いたときも 2D のままで、メニューから 3D に戻せる");
+  // 2 つのタブで開いていると、2D を選んだあとに、もう片方のタブが 3D の町に入った印を書くことがある。
+  await page.evaluate('localStorage.setItem("nutmeg-online:came-to-town3d", "1")');
+  await page.loading(() => page.send("Page.navigate", { url }));
+  check((await flat()) && (await page.evaluate<boolean>('localStorage.getItem("nutmeg-online:came-to-town3d") === null')), "2D の町で開くと、次からは船の画面を出さない");
   await press();
   check(await canWalk(page), "3D の町に戻る");
   check(await page.waitFor("!window.town3d.busy()", 5000), "立ち止まっていると、描く回数を減らす");

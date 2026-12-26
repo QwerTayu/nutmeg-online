@@ -32,6 +32,11 @@ const asked = new URLSearchParams(location.search).get("town3d");
 // iPhone の実機で確かめるまで、本番では、?town3d=1 を付けた人にだけ 3D の町を出す（package.json の deploy:prod）。
 const offers3d = import.meta.env.VITE_TOWN3D_ON_REQUEST === undefined || asked === "1";
 const wants3d = asked === "1" || (offers3d && asked !== "0" && !choseFlat());
+// 2D の町で開くのに、前に 3D の町に入った印が残っていると、船の画面が出ている（client/loading/screen.js）。開けて、次からは出さない。
+if (!wants3d) {
+  rememberVisit(false);
+  window.loading.end();
+}
 // 3D のファイルを読み込み、続けて Worker に、地面と海岸線を作らせ始める。
 const load3d = () =>
   import("./town3d").then((view3d) => ({ view3d, ground: view3d.groundwork() })).catch((error: unknown) => void console.error(error));
