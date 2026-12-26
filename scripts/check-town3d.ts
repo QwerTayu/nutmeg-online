@@ -300,8 +300,8 @@ async function fogBeyondFeet(page: Page): Promise<void> {
   await resize(844);
 }
 
-// 回したあと、回す前の向きに描き終えるまで待つ。
-const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
+// 回したあと、回した先の向きを描き終えるまで待つ。カメラは 1 フレームに 0.1 秒分しか進まないので、込んだ機械で 1 秒に数枚しか描けないと、何秒もかかる。
+const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 15000);
 
 // キーボードでは、回すボタンにフォーカスして Enter を押すと、1 回だけ回る。
 // Space で押したときも同じ click（detail が 0）で回すが、ボイスを使えるときは Space を話すキーに使うので、いつも確かめられる Enter で確かめる。
