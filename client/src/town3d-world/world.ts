@@ -92,6 +92,8 @@ export class TownWorld {
   private readonly rim = new DirectionalLight(DAY.rimC, DAY.rim);
   private readonly movers: ((t: number) => void)[] = [];
   private readonly view = new Matrix4();
+  // 前のフレームの view。同じなら、画面に映る物も同じ。
+  private readonly seen = new Matrix4();
   private readonly frustum = new Frustum();
   private layout: Town | undefined;
   private furnished = false;
@@ -129,6 +131,8 @@ export class TownWorld {
       this.warmed = false;
       this.refreshShadows();
     });
+    // 海はいちばん後に描く。広い面なので、先に描くと、町に隠れるところの色まで計算してしまう。
+    this.water.mesh.renderOrder = 2;
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
@@ -184,6 +188,7 @@ export class TownWorld {
     }
     if (moored === this.moored) return;
     this.moored = moored;
+    this.veil.recheck();
     this.shadeShip();
     this.refreshShadows();
   }
@@ -237,8 +242,9 @@ export class TownWorld {
     for (const move of this.movers) move(this.time);
     this.veil.update(camera, feet, seconds);
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.view);
-    for (const scatter of this.scatters) scatter.cull(this.frustum);
+    const moved = !this.view.equals(this.seen);
+    if (moved) this.frustum.setFromProjectionMatrix(this.seen.copy(this.view));
+    for (const scatter of this.scatters) scatter.cull(this.frustum, moved);
     if (this.pending === 0 && this.slots.size > 0 && !this.warmed) this.warm(camera);
   }
 
@@ -385,6 +391,8 @@ export class TownWorld {
     g.setIndex(index);
     const ground = new Mesh(g, new MeshLambertMaterial({ map }));
     ground.receiveShadow = true;
+    // 地面は、建物や人のあと、海の前に描く。
+    ground.renderOrder = 1;
     this.root.add(ground);
     this.paved = true;
   }
