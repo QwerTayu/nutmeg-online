@@ -1,0 +1,32 @@
+/* 3D の町の、頭の上の吹き出しとスタンプ（client/src/display3d/talk.ts）。形は、見本の .nm-bubble（docs/design/voxel/ui.css）に合わせる。
+   名前の札の上、画面の欄（#game より後ろに書いてあるもの）の下に出し、押しても町に届くようにする。 */
+.talks { position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none; }
+.talks > * { position: absolute; top: 0; left: 0; box-sizing: border-box; }
+.talk-bubble {
+  z-index: 2;
+  /* 角の丸みの間に、しっぽの底が収まる幅。 */
+  min-width: 48px;
+  padding: var(--nm-space-2) var(--nm-space-3);
+  border-radius: var(--nm-radius-panel);
+  background: var(--nm-role-bubble-bg);
+  color: var(--nm-role-bubble-text);
+  font: var(--nm-font-label)/1.5 var(--nm-font-family);
+  text-align: center;
+  /* 折り返しは talk.ts が決め、改行で渡す。 */
+  white-space: pre;
+}
+/* しっぽ。先は、話した人の真上（--tail は吹き出しの左の端から）。 */
+.talk-bubble::after {
+  content: "";
+  position: absolute;
+  left: var(--tail);
+  top: 100%;
+  translate: -50% 0;
+  border: 8px solid transparent;
+  border-bottom: 0;
+  border-top-color: var(--nm-role-bubble-bg);
+}
+/* 積んで上げた吹き出しから、話した人の頭の上までの線。どの吹き出しよりも下に描く。 */
+.talk-stem { z-index: 1; width: 2px; background: var(--nm-role-bubble-text); }
+.talk-stamp { z-index: 3; width: 44px; height: 44px; transform-origin: 50% 100%; font-size: 36px; line-height: 44px; text-align: center; }
+.talk-stamp img { display: block; width: 100%; height: 100%; }

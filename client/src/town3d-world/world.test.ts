@@ -1,0 +1,175 @@
+import { OUTDOOR, TOWN, type Workshop, withWorkshops } from "@nutmeg/shared";
+import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
+import { afterEach, expect, test, vi } from "vitest";
+import { BOARD, centerOf } from "./places";
+import { type Job, work } from "./shapes";
+import { TownWorld } from "./world";
+
+// 町の組み立て。Worker の代わりに、頼まれた仕事を queue にため、テストが好きな順に終わらせる。
+
+type Queued = { readonly job: Job; readonly finish: () => void; readonly fail: () => void };
+
+const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+function town() {
+  const queue: Queued[] = [], drawn: string[] = [];
+  vi.stubGlobal("window", {});
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("document", {
+    createElement: () => {
+      const canvas = { width: 0, height: 0 };
+      return Object.assign(canvas, { getContext: () => ({ canvas, fillRect: () => {}, fillText: (text: string) => { drawn.push(text); } }) });
+    },
+  });
+  vi.stubGlobal("Worker", class {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    postMessage({ id, job }: { id: number; job: Job }) {
+      queue.push({ job, finish: () => this.onmessage?.({ data: { id, result: work(job) } }), fail: () => this.onmessage?.({ data: { id, error: "boom" } }) });
+    }
+  });
+  const compiled: Object3D[] = [], shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
+  const renderer = { shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
+  const scene = new Scene(), world = new TownWorld(scene, renderer, new DirectionalLight());
+  const build = (...shops: Workshop[]) => world.sync(withWorkshops(TOWN, shops), shops);
+  // 残りの仕事を、頼まれた順に全部終わらせる。
+  const finishAll = async () => {
+    while (queue.length > 0) {
+      for (const { finish } of queue.splice(0)) finish();
+      await settled();
+    }
+  };
+  // (x, z) の物の北に立ち、南から見る。物は自分とカメラの間に来る。
+  const standBehind = ([x, z]: readonly [number, number], north: number, seconds = 1) => {
+    const camera = new PerspectiveCamera(40, 1, 4, 9000), feet = new Vector3(x, 0, z - north);
+    camera.position.set(x, 120, z + 200);
+    camera.lookAt(feet);
+    camera.updateMatrixWorld();
+    scene.updateMatrixWorld(true);
+    world.frame(camera, feet, seconds);
+  };
+  return { world, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
+}
+
+const shop: Workshop = { plot: 4, name: "青葉", kind: "PJ", color: "#2f8f83", members: 5, stage: 1, progress: 0, built: 0 };
+const meshes = (root: Object3D) => {
+  const found: Mesh<never, MeshLambertMaterial>[] = [];
+  root.traverse(part => { if (part instanceof Mesh) found.push(part as never); });
+  return found;
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+test("部屋の中にいる間に町ができあがっても、外に出たときに影を描き直す", async () => {
+  const { world, shadowMap, build, finishAll } = town();
+  shadowMap.needsUpdate = false;
+  world.show(false);
+  build();
+  await finishAll();
+  // 町を隠している間に描くと、影のない絵になる。
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.show(true);
+  expect(shadowMap.needsUpdate).toBe(true);
+  // 町が変わっていなければ、出入りするだけでは描き直さない。
+  shadowMap.needsUpdate = false;
+  world.show(false);
+  world.show(true);
+  expect(shadowMap.needsUpdate).toBe(false);
+});
+
+test("半透明の工房の看板を貼り替えると、新しい看板も半透明で、前の看板の材質は片付く", async () => {
+  const { scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "工房 4")!);
+  build(shop);
+  await finishAll();
+  const sign = () => {
+    const [group] = scene.children.flatMap(root => root.children).filter(({ position }) => position.x === at[0] && position.z === at[1]);
+    return meshes(group!).find(({ material }) => material.map !== null)!;
+  };
+  const before = sign(), dispose = vi.spyOn(before.material, "dispose");
+  standBehind(at, 70);
+  expect(before.material.opacity).toBeCloseTo(0.16);
+  build({ ...shop, progress: 1, built: 1 });
+  expect(sign()).not.toBe(before);
+  expect(sign().material.opacity).toBeCloseTo(0.16);
+  expect(dispose).toHaveBeenCalled();
+});
+
+test("工房を作っている間に名前が変わったら、できあがったときに新しい名前を貼る", async () => {
+  const { drawn, queue, build, finishAll } = town();
+  build();
+  await finishAll();
+  build(shop);
+  drawn.length = 0;
+  build({ ...shop, name: "若葉" });
+  // 前に建っている建設予定地には、工房の名前を貼らない。
+  expect(drawn).toEqual([]);
+  expect(queue).toHaveLength(1);
+  await finishAll();
+  expect(drawn).toEqual(["若葉"]);
+});
+
+test("同じ形の工房を頼み直したら、前に頼んだ方があとから届いても使わない", async () => {
+  const { drawn, queue, build, finishAll } = town();
+  build();
+  await finishAll();
+  build(shop);
+  const [first] = queue.splice(0);
+  build();
+  build({ ...shop, name: "若葉" });
+  await finishAll();
+  expect(drawn.at(-1)).toBe("若葉");
+  drawn.length = 0;
+  first!.finish();
+  await settled();
+  expect(drawn).toEqual([]);
+});
+
+test("掲示板の後ろに立つと、あとから付けた文字の面も一緒に半透明になる", async () => {
+  const { world, build, finishAll, standBehind } = town(), face = new Mesh(new PlaneGeometry(62, 34), new MeshLambertMaterial());
+  build();
+  await finishAll();
+  world.board.add(face);
+  standBehind(BOARD, 40);
+  expect(meshes(world.board).length).toBeGreaterThan(1);
+  for (const { material } of meshes(world.board)) expect(material.opacity).toBeCloseTo(0.16);
+});
+
+test("作れなかった工房と鐘楼は、次に町が変わったときに頼み直す", async () => {
+  const { world, queue, build, finishAll } = town();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  build();
+  await finishAll();
+  build(shop);
+  world.showBelfry(3);
+  expect(queue).toHaveLength(2);
+  for (const { fail } of queue.splice(0)) fail();
+  await settled();
+  // できない間、毎フレーム頼み直すことはしない。
+  world.showBelfry(3);
+  expect(queue).toHaveLength(0);
+  build(shop);
+  world.showBelfry(3);
+  expect(queue.map(({ job }) => job[0])).toEqual(["workshop", "shape"]);
+  await finishAll();
+  expect(world.tower.children).toHaveLength(1);
+});
+
+test("先に作っておく半透明の材質は、町の建物の形と文字の絵を持ち続けない", async () => {
+  const { scene, compiled, build, finishAll, standBehind } = town();
+  build(shop);
+  await finishAll();
+  standBehind(BOARD, 40);
+  const shown = meshes(scene), spare = meshes(compiled[0]!);
+  expect(spare.some(({ material }) => material.map !== null)).toBe(true);
+  // three.js は、形が持つ属性の種類でもシェーダーを分ける。代わりの形の属性は、町のどれかの形とそろえる。
+  const kind = (mesh: Mesh) => Object.entries(mesh.geometry.attributes).map(([name, { itemSize }]) => `${name}:${itemSize}`).sort().join();
+  const kinds = new Set(shown.map(kind));
+  for (const mesh of spare) {
+    const { geometry, material } = mesh;
+    expect(kinds).toContain(kind(mesh));
+    expect(shown.some(mesh => mesh.geometry === geometry)).toBe(false);
+    if (material.map !== null) expect(shown.some(mesh => mesh.material.map === material.map)).toBe(false);
+  }
+});

@@ -33,13 +33,16 @@ import {
 } from "three";
 import type { TownConnection } from "./connection";
 import { element } from "./element";
+import { Display3D } from "./display3d/display";
 import { type Covered, type Size, coveredByBars } from "./framing";
 import { groundColors, groundPixels } from "./ground3d";
 import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
 import { People } from "./people3d/people";
+import { Rooms } from "./rooms3d/room";
 import { deviceRatio } from "./scale";
+import { TownWorld } from "./town3d-world/world";
 import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
@@ -71,11 +74,16 @@ export class Town3D {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 4, 9000);
-  private readonly sea: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  // 屋外の海・建物・小物・光（client/src/town3d-world/）。
+  private readonly world: TownWorld;
   // 屋外の霧。建物の中では外す（drawGround）。始まりと終わりは、カメラの距離に合わせる（aim）。
   private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
   private readonly people: People;
+  // 建物の中（案内所・工房・酒場）の床・壁・家具。
+  private readonly rooms = new Rooms(this.scene);
+  // 吹き出し・掲示板・鐘楼の札・船で着くところ・扉の明暗（client/src/display3d/）。
+  private readonly display: Display3D;
   // 自分がいるマップと、地面を描いたときの町（工房が建つと、町の地図が替わる）。
   private here: TownMap = OUTDOOR;
   private drawnLayout: Town | undefined;
@@ -109,20 +117,18 @@ export class Town3D {
     const key = new DirectionalLight(DAY.keyC, DAY.key);
     key.position.set(...DAY.sun);
     this.scene.add(hemi, key);
-    // 屋外の町のまわりは海にする。地面より少し下に置き、地面の縁と重ならないようにする。
-    this.sea = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: DAY.sea[0] }));
-    this.sea.position.set((OUTDOOR.width * VOXELS) / 2, -1, (OUTDOOR.height * VOXELS) / 2);
-    this.scene.add(this.sea);
+    this.world = new TownWorld(this.scene, renderer, key);
     this.people = new People(parent, this.scene, town);
+    this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     listenForWalk(step => {
       this.held = step;
       this.walkByKey(step && turnStep(step, this.turns));
-    }, () => false);
+    }, event => this.display.holds(event));
     // マウスのクリックで、そのマスへ歩く。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
     this.renderer.domElement.addEventListener("pointerdown", event => {
-      if (event.pointerType === "touch" || event.button !== 0) return;
+      if (event.pointerType === "touch" || event.button !== 0 || this.display.holds(event)) return;
       const rect = this.renderer.domElement.getBoundingClientRect();
       const tile = tileAtScreen(
         this.camera,
@@ -168,6 +174,9 @@ export class Town3D {
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
+        // 今出している部屋（屋外では null）と、GPU に載せている形と絵の数。
+        room: () => this.rooms.drawn(this.camera.position, this.focus),
+        memory: () => this.renderer.info.memory,
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
@@ -205,16 +214,29 @@ export class Town3D {
     if (me !== undefined && me.map !== this.here.id) {
       this.here = mapOf(this.town.layout, me.map);
       this.drawGround();
+      this.display.enter();
     }
     this.minimap.show(this.town.members, this.town.you, now);
-    this.people.show(this.here, now);
-    if (me !== undefined) this.focus.copy(worldOf(positionAt(me.motion, now), FOCUS_HEIGHT));
+    // 船で着いた人は、降りるまで船の上に描き、カメラも船を追う。
+    const aboard = this.display.sail(me, now);
+    this.people.show(this.here, now, aboard);
+    if (me !== undefined) this.focus.copy(aboard?.feet ?? worldOf(positionAt(me.motion, now))).y += FOCUS_HEIGHT;
 
     const goal = this.turns * TURN;
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
     this.aim(size);
     this.people.label(this.camera, size);
+    this.rooms.look(this.camera.position, this.focus);
+    // 町に入る（snapshot が届く）までは、工房と鐘楼の段が分からない。
+    if (me !== undefined) {
+      this.world.showBelfry(this.town.facility.stage);
+      this.world.sync(this.town.layout, this.town.workshops);
+    }
+    this.world.frame(this.camera, aboard?.feet ?? (me && worldOf(positionAt(me.motion, now))), seconds);
+    // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋の中では drawGround が決める。
+    if (this.here.id === OUTDOOR.id && this.ground !== undefined) this.ground.visible = !this.world.paved;
+    this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);
     this.renderer.render(this.scene, this.camera);
     if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.onFrame();
@@ -266,9 +288,11 @@ export class Town3D {
     this.scene.add(this.ground);
     // 建物の中は、屋外の海と空の色の霧を外し、暗い背景にする。
     const outdoor = this.here.id === OUTDOOR.id;
-    this.sea.visible = outdoor;
+    this.world.show(outdoor);
     this.scene.fog = outdoor ? this.fog : null;
     (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
+    // 部屋には自分の床があるので、マスの色の平らな面は隠す。
+    this.ground.visible = !this.rooms.show(this.here, this.town.workshops);
   }
 
   // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
@@ -282,7 +306,7 @@ export class Town3D {
     this.continueAt = undefined;
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (!me) return;
+    if (!me || this.display.sailing) return;
     const start = routePoint(me.motion, now, step ? "nearest" : "ahead");
     const { path, more } = step ? keyPath(mapOf(this.town.layout, me.map), start, step) : { path: [start] as const, more: false };
     if (path.length === 1 && now >= walkEndsAt(me.motion)) return;
@@ -295,7 +319,7 @@ export class Town3D {
   private walkTo(tapped: Tile): void {
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (me === undefined) return;
+    if (me === undefined || this.display.sailing) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = tapPath(map, routePoint(me.motion, now), tapTarget(map, tapped));

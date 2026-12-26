@@ -1,0 +1,43 @@
+import { Color } from "three";
+import { type Ramp, colorHex } from "@nutmeg/shared";
+import type { Grid } from "../voxel/grid";
+import { belfry, board, cypress, flowers, lamp, sign, tree } from "../voxel/pieces";
+import { GUILD_PAINT, type WorkshopStyle, mirrored, office, site, siteBoard, tavern, workshop } from "./buildings";
+import { boat, bunting, caravel, cargo, crag, farHouse, farTree, gull, jetty, pole } from "./harbor";
+import { beach, carpet, outskirts, pierEdge, quay, shoreline, turf } from "./land";
+import { type PackedShape, type Tint, joinShapes, packShape } from "./shape";
+
+// 町を組み立てる仕事の一覧。どれも、渡した値だけから決まり、Worker とのあいだで写せる値を返す（builder.ts）。
+
+// 置く物の名前ごとの、格子の作り方。
+export const GRIDS = {
+  tavern, office, board, belfry, tree, cypress, lamp, sign, flowers,
+  caravel, boat, pole, cargo, gull, bunting, crag, farHouse, farTree, quay, beach, pierEdge, jetty,
+} satisfies Record<string, (...args: never[]) => Grid>;
+type Grids = typeof GRIDS;
+export type GridName = keyof Grids;
+// 作り方と、その引数。["belfry", 5] のように書く。
+export type Recipe = { [K in GridName]: readonly [K, ...Parameters<Grids[K]>] }[GridName];
+
+// ギルドの色 1 つから、暗い → 明るいの 4 段を作る。3 段目（段 2）が元の色。
+export function guildRamp(hex: string): Ramp {
+  const base = new Color(hex), dark = new Color(colorHex("ink-deep")), light = new Color(colorHex("cream-light"));
+  const mix = (to: Color, by: number) => `#${base.clone().lerp(to, by).getHexString()}`;
+  return [mix(dark, 0.62), mix(dark, 0.34), mix(base, 0), mix(light, 0.3)];
+}
+
+export const JOBS = {
+  shape: ([name, ...args]: Recipe): PackedShape => packShape((GRIDS[name] as (...a: unknown[]) => Grid)(...args)),
+  // west なら左右を裏返す（扉のマスが右に寄る工房）。
+  workshop: (style: WorkshopStyle, guild: string, west: boolean): PackedShape => {
+    const grid = workshop(style), tint: Tint = { [GUILD_PAINT]: guildRamp(guild) };
+    return packShape(west ? mirrored(grid) : grid, tint);
+  },
+  // 建設予定地。幅と奥行きはマスの数。
+  site: (width: number, depth: number): PackedShape => joinShapes(packShape(siteBoard(width, depth)), packShape(site(width, depth))),
+  carpet, turf, shoreline, outskirts,
+};
+export type Jobs = typeof JOBS;
+export type JobName = keyof Jobs;
+export type Job = { [K in JobName]: readonly [K, ...Parameters<Jobs[K]>] }[JobName];
+export const work = ([name, ...args]: Job): unknown => (JOBS[name] as (...a: unknown[]) => unknown)(...args);
