@@ -21,29 +21,45 @@ const stage = (name: string) => `#${color(name).getHexString()}`;
 const PLANKS = [roleHex("board-bg"), stage("ochre:1.25"), stage("ochre:1.75"), stage("cream:1"), roleHex("board-bg")];
 const GRAIN = stage("ochre:0.75"), SEAM = stage("timber:1.25");
 
+// 文字の面の大きさ（canvas の px）と、板 1 枚の高さ。文は、2 枚目の板から、板 1 枚に 1 行ずつ書く。
+export const FACE = { width: 620, height: 340, plank: 68 } as const;
+
+// 文字の面の、文を書く前の絵: 板 5 枚と、左上の「速報」の札。字の書体も決める。
+export function drawPlanks(g: CanvasRenderingContext2D): void {
+  PLANKS.forEach((plank, r) => {
+    g.fillStyle = plank;
+    g.fillRect(0, r * 68, 620, 68);
+    g.fillStyle = GRAIN;
+    for (let i = 0; i < 9; i++) g.fillRect(Math.floor(hash(i, r, 1) * 50) * 10, r * 68 + 10 + Math.floor(hash(i, r, 2) * 4) * 10, 60 + Math.floor(hash(i, r, 3) * 14) * 10, 10);
+    g.fillStyle = SEAM;
+    g.fillRect(0, r * 68 + 62, 620, 6);
+  });
+  g.fillStyle = colorHex("roof-base");
+  g.fillRect(22, 14, 132, 50);
+  g.fillStyle = colorHex("cream-light");
+  g.font = font(700, 38);
+  g.fillText("速報", 50, 53);
+}
+
+// i 行目の文。mark を付けると、行の頭に四角の印を描く。
+export function drawLine(g: CanvasRenderingContext2D, line: string, i: number, mark = true): void {
+  g.fillStyle = roleHex("board-text");
+  g.fillText(line, 62, 122 + i * 68);
+  if (!mark) return;
+  g.fillStyle = roleHex("board-mark");
+  g.fillRect(26, 98 + i * 68, 18, 18);
+}
+
 // 速報の掲示板（pieces.ts の board）の文字の面。木の板に墨で書く。board を solidify した形に、そのまま add する
 export function news(lines: readonly string[] = ["港に荷が 3 つ届いた", "工房に新しい品が並んだ", "鐘楼が最後の段まで建った"]): Mesh<PlaneGeometry, MeshLambertMaterial> {
-  const map = text(620, 340, g => {
-    PLANKS.forEach((plank, r) => {
-      g.fillStyle = plank;
-      g.fillRect(0, r * 68, 620, 68);
-      g.fillStyle = GRAIN;
-      for (let i = 0; i < 9; i++) g.fillRect(Math.floor(hash(i, r, 1) * 50) * 10, r * 68 + 10 + Math.floor(hash(i, r, 2) * 4) * 10, 60 + Math.floor(hash(i, r, 3) * 14) * 10, 10);
-      g.fillStyle = SEAM;
-      g.fillRect(0, r * 68 + 62, 620, 6);
-    });
-    g.fillStyle = colorHex("roof-base");
-    g.fillRect(22, 14, 132, 50);
-    g.fillStyle = colorHex("cream-light");
-    g.font = font(700, 38);
-    g.fillText("速報", 50, 53);
-    lines.forEach((s, i) => {
-      g.fillStyle = roleHex("board-text");
-      g.fillText(s, 62, 122 + i * 68);
-      g.fillStyle = roleHex("board-mark");
-      g.fillRect(26, 98 + i * 68, 18, 18);
-    });
-  });
+  return newsFace(text(FACE.width, FACE.height, g => {
+    drawPlanks(g);
+    lines.forEach((line, i) => drawLine(g, line, i));
+  }));
+}
+
+// 描いた絵を貼った、文字の面。
+export function newsFace(map: CanvasTexture): Mesh<PlaneGeometry, MeshLambertMaterial> {
   const m = new Mesh(new PlaneGeometry(62, 34), new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }));
   m.position.set(0, 39, 2.1);
   m.receiveShadow = true;
