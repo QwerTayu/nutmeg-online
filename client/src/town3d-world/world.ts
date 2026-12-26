@@ -100,6 +100,8 @@ export class TownWorld {
 
   // 半透明の材質を付けた物（warm）。
   private readonly spare = new Group();
+  // そのシェーダーを、GPU に作ってあるか。
+  private warmed = false;
 
   // 地面の絵が貼れたか。貼れるまでは、呼び出す側の色だけの地面を見せておく。
   paved = false;
@@ -108,8 +110,11 @@ export class TownWorld {
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
     this.light(scene);
-    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵は消えている。three.js は描き直さない。
-    renderer.domElement.addEventListener("webglcontextrestored", () => this.refreshShadows());
+    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵と、先に作ったシェーダーは消えている。three.js は作り直さない。
+    renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.warmed = false;
+      this.refreshShadows();
+    });
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
@@ -184,12 +189,21 @@ export class TownWorld {
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.view);
     for (const scatter of this.scatters) scatter.cull(this.frustum);
-    if (this.pending === 0 && this.slots.size > 0 && this.spare.children.length === 0) this.warm(camera);
+    if (this.pending === 0 && this.slots.size > 0 && !this.warmed) this.warm(camera);
   }
 
   // 半透明の材質は、元とは別のシェーダーになる。初めて建物の後ろに立ったときに画面が止まらないように、町を置き終えたところで作り、持っておく。
   // 描かないので、scene には入れない。
   private warm(camera: PerspectiveCamera): void {
+    if (this.spare.children.length === 0) this.fillSpare();
+    // 1 つも建てられなかった。何かが建つまで待つ。
+    if (this.spare.children.length === 0) return;
+    this.warmed = true;
+    this.renderer.compile(this.spare, camera, this.scene);
+    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
+    this.renderer.compile(this.board, camera, this.scene);
+  }
+  private fillSpare(): void {
     // 建物の材質ごとに 1 つと、文字の面を 1 つ
     const kinds = new Map<Material | "sign", Mesh<BufferGeometry, Material>>(), own: readonly Material[] = Object.values(this.materials);
     for (const { standing } of this.slots.values()) standing?.group.traverse(part => {
@@ -197,8 +211,6 @@ export class TownWorld {
       const mesh = part as Mesh<BufferGeometry, Material>;
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
-    // 1 つも建てられなかった。何かが建つまで待つ。
-    if (kinds.size === 0) return;
     // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
     // three.js は、形が持つ属性の種類でもシェーダーを分けるので、代わりの形にも同じ属性を持たせる。
     const blank = new DataTexture(new Uint8Array(4), 1, 1);
@@ -209,9 +221,6 @@ export class TownWorld {
       if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = blank;
       this.spare.add(new Mesh(point, faint));
     }
-    this.renderer.compile(this.spare, camera, this.scene);
-    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
-    this.renderer.compile(this.board, camera, this.scene);
   }
 
   // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。

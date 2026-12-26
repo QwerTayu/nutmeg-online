@@ -81,6 +81,19 @@ test("描画がいったん止まって戻ったら、影を描き直す。部�
   expect(shadowMap.needsUpdate).toBe(true);
 });
 
+test("描画がいったん止まって戻ったら、先に作るシェーダーを 1 回だけ作り直す", async () => {
+  const { canvas, compiled, build, finishAll, standBehind } = town(), look = () => standBehind([0, 0], 0);
+  build();
+  await finishAll();
+  look();
+  const first = [...compiled];
+  expect(first.length).toBeGreaterThan(0);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  look();
+  look();
+  expect(compiled).toEqual([...first, ...first]);
+});
+
 test("形が 1 つもできなくても、毎フレーム材質を作り直さず、何かが建ったときに 1 回だけ作る", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { queue, compiled, build, finishAll, standBehind } = town(), look = () => standBehind([0, 0], 0);
