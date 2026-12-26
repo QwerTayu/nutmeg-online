@@ -3,15 +3,25 @@ import { type Group, type PerspectiveCamera, Raycaster, type Scene, Vector2, Vec
 import type { TownConnection } from "../connection";
 import type { Covered, Size } from "../framing";
 import type { Aboard, People } from "../people3d/people";
+import { deviceRatio } from "../scale";
 import type { TownWorld } from "../town3d-world/world";
+import type { Pose } from "../view3d";
+import { FACE_VOXELS } from "../voxel/news";
 import { ShipArrival } from "./arrival";
 import { BelfrySign } from "./belfry-sign";
+import { boardPose, boardWidth, poseBetween } from "./board-pose";
+import { CloseUp } from "./close-up";
 import { DoorFade } from "./door-fade";
-import { NewsBoard } from "./news-board";
+import { LIFT, NewsBoard } from "./news-board";
 import { TalkLayer } from "./talk";
 
 // 3D の町の表示物: 吹き出しとスタンプ・広場の速報の掲示板・鐘楼の札・船で着くところ・扉の明暗。
-// client/src/town3d.ts は、これを 1 つ作り、毎フレーム sail（人を動かす前）と show（名前の札を置いたあと）を呼ぶ。
+// client/src/town3d.ts は、これを 1 つ作り、毎フレーム sail（人を動かす前）・view（カメラを置くとき）・show（名前の札を置いたあと）を呼ぶ。
+
+// 押してからこの長さ（CSS px）より動かしたら、なぞったと見る。それまでは文を送らず、そのまま離したら、押したと見る。
+const SLOP = 8;
+// 寄る割合がこれを超えたら、人・名前の札・吹き出しを消す。板の前に立つ人の中を、カメラが通らないようにする。
+const ALONE = 0.2;
 
 export class Display3D {
   private readonly talk: TalkLayer;
@@ -22,19 +32,27 @@ export class Display3D {
   private readonly arrival: ShipArrival;
   private readonly fade: DoorFade;
   private readonly caster = new Raycaster();
-  // 掲示板をなぞっている指（マウス）と、前に読んだ高さ。
-  private drag: { readonly pointerId: number; readonly y: number } | undefined;
+  // 掲示板に寄っているか。
+  private readonly closeUp: CloseUp;
+  // 寄ったときに見る、文字の面の真ん中。
+  private readonly center: Vector3;
+  // 「戻る」の場所。上と下の欄を測り直したとき（covered が替わる）に、一緒に測り直す。
+  private corner: { readonly covered: Covered; readonly right: number; readonly top: number } | undefined;
+  // 掲示板を押している指（マウス）。onFace は文字の上を押したか、y は前に読んだ高さ、moved はなぞったか、before は押す前にフォーカスがあったところ。
+  private press: { readonly pointerId: number; readonly onFace: boolean; readonly x0: number; readonly y0: number; y: number; moved: boolean; readonly before: HTMLElement | undefined } | undefined;
+  // なぞらずに離した press。このあとに来る click で、寄るか戻る。
+  private tapped: Display3D["press"];
   // 自分のいるところを描き始めたか。
   private started = false;
 
   constructor(
-    parent: HTMLElement,
+    private readonly parent: HTMLElement,
     private readonly canvas: HTMLCanvasElement,
     scene: Scene,
     private readonly camera: PerspectiveCamera,
     private readonly town: TownConnection,
-    people: People,
-    world: TownWorld,
+    private readonly people: People,
+    private readonly world: TownWorld,
   ) {
     this.talk = new TalkLayer(parent, town, people);
     this.sign = new BelfrySign(scene, TOWN.structures.tower);
@@ -43,6 +61,8 @@ export class Display3D {
     this.fade = new DoorFade(parent);
     this.board = world.board;
     this.board.add(this.news.face);
+    this.center = this.news.face.getWorldPosition(new Vector3()).add(new Vector3(0, 0, LIFT));
+    this.closeUp = new CloseUp(() => this.news.leave());
     this.listen();
     this.report();
   }
@@ -58,9 +78,36 @@ export class Display3D {
     return this.arrival.sailing;
   }
 
+  // 掲示板に寄っているか（寄る途中も含む）。この間は歩けず、自分を隠す建物も半透明にしない。
+  get reading(): boolean {
+    return this.closeUp.open;
+  }
+  // 寄り終えて、カメラが止まっているか。
+  get still(): boolean {
+    return this.closeUp.arrived;
+  }
+
   // 扉をくぐって、別のマップを描き始めたとき。
   enter(): void {
+    this.closeUp.drop();
     this.fade.play();
+  }
+
+  // カメラの置き方。follow は人を追う置き方で、掲示板に寄っていなければ、そのまま返す。
+  // 毎フレーム、follow と寄った割合から決め直すので、途中で画面の大きさや自分の場所が変わっても、おかしな所に残らない。
+  view(follow: Pose, size: Size, covered: Covered, seconds: number): Pose {
+    const { closeUp, news, parent, people } = this, share = closeUp.advance(seconds), alone = share > ALONE;
+    people.root.visible = !alone;
+    parent.toggleAttribute("data-alone", alone);
+    if (share === 0) {
+      news.putAway();
+      return follow;
+    }
+    // 戻る途中は、ボタンを隠しているので測れない。
+    if (this.corner === undefined || (closeUp.open && this.corner.covered !== covered)) this.corner = { covered, ...closeUp.backCorner(this.canvas.getBoundingClientRect()) };
+    const faceCss = boardWidth(size, covered, this.corner);
+    news.approach(share, faceCss, deviceRatio());
+    return poseBetween(follow, boardPose(this.center, faceCss, size.height), share);
   }
 
   show(here: TownMap, size: Size, covered: Covered, now: number): void {
@@ -71,31 +118,56 @@ export class Display3D {
     this.talk.show(size, covered, now);
   }
 
-  // 掲示板の文字の上か。ここを押したときは、歩かずに文を送る。
-  holds({ clientX, clientY }: MouseEvent): boolean {
+  // ここを押しても歩かないか。掲示板の文字の上と、掲示板に寄っている間は、どこでも。
+  holds(event: MouseEvent): boolean {
+    return this.closeUp.open || this.onFace(event);
+  }
+
+  // 掲示板の文字の上か。手前の建物に隠れているところは、建物の方を押したと見る。
+  private onFace({ clientX, clientY }: MouseEvent): boolean {
     if (!this.board.visible) return false;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
     this.caster.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), this.camera);
-    return this.news.holds(this.caster);
+    const at = this.news.hit(this.caster);
+    return at !== undefined && !this.world.hidesBoard(this.camera.position, at);
   }
 
   private listen(): void {
     const { canvas } = this;
     canvas.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || this.drag !== undefined || !this.holds(event)) return;
-      canvas.setPointerCapture(event.pointerId);
-      this.drag = { pointerId: event.pointerId, y: event.clientY };
+      this.tapped = undefined;
+      if (event.button !== 0 || this.press !== undefined) return;
+      const onFace = this.onFace(event), { pointerId, clientX: x0, clientY: y0 } = event, { activeElement } = document;
+      if (!onFace && !this.closeUp.open) return;
+      canvas.setPointerCapture(pointerId);
+      this.press = { pointerId, onFace, x0, y0, y: y0, moved: false, before: activeElement instanceof HTMLElement && activeElement !== document.body ? activeElement : undefined };
     });
     // 上になぞると文が上に流れ、古い速報が下から出てくる。
     canvas.addEventListener("pointermove", event => {
-      if (this.drag?.pointerId !== event.pointerId) return;
-      this.news.scrollBy(this.drag.y - event.clientY);
-      this.drag = { pointerId: event.pointerId, y: event.clientY };
+      const { press } = this;
+      if (press?.pointerId !== event.pointerId) return;
+      press.moved ||= Math.hypot(event.clientX - press.x0, event.clientY - press.y0) > SLOP;
+      if (!press.moved) return;
+      if (press.onFace) this.news.scrollBy(press.y - event.clientY);
+      press.y = event.clientY;
     });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {
-      canvas.addEventListener(type, event => { if (this.drag?.pointerId === event.pointerId) this.drag = undefined; });
+      canvas.addEventListener(type, event => {
+        if (this.press?.pointerId !== event.pointerId) return;
+        if (type === "pointerup" && !this.press.moved) this.tapped = this.press;
+        this.press = undefined;
+      });
     }
-    canvas.addEventListener("wheel", event => { if (this.holds(event)) this.news.scrollBy(event.deltaY); }, { passive: true });
+    // 掲示板を押すと寄り、寄っている間に板の外を押すと戻る。click で決めるのは、指を離したあとにブラウザが送る mousedown が、
+    // 「戻る」に移したフォーカスを外すため。寄る途中では外を押しても戻らない（続けて 2 回押したときに、すぐ戻らないように）。
+    canvas.addEventListener("click", () => {
+      const { tapped, closeUp } = this;
+      this.tapped = undefined;
+      if (tapped === undefined) return;
+      if (closeUp.arrived && !tapped.onFace) closeUp.leave();
+      else if (tapped.onFace && this.board.visible && this.started && !this.sailing) closeUp.enter(tapped.before);
+    });
+    canvas.addEventListener("wheel", event => { if (this.onFace(event)) this.news.scrollBy(event.deltaY); }, { passive: true });
   }
 
   // 確かめるスクリプト（scripts/check-town3d.ts）が読む、出ているもの。開発中だけ置く。
@@ -117,7 +189,9 @@ export class Display3D {
       avoided: () => this.talk.avoided(),
       news: () => (this.board.visible ? this.news.drawn() : null),
       // 掲示板の文字の面の、4 つの角（左上・右上・左下・右下）。
-      board: () => [[-31, 17], [31, 17], [-31, -17], [31, -17]].map(([x, y]) => onScreen(this.news.face.localToWorld(new Vector3(x, y, 0)))),
+      board: () => [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([x = 0, y = 0]) => onScreen(this.news.face.localToWorld(new Vector3((x * FACE_VOXELS.width) / 2, (y * FACE_VOXELS.height) / 2, LIFT)))),
+      // 掲示板に寄っているか。still は、寄り終えてカメラが止まっているか。
+      closeUp: () => ({ reading: this.reading, still: this.still, people: this.people.root.visible }),
       facility: () => this.sign.drawn(),
       // 町に入り、船で来たなら降り終えて、歩けるようになったか。
       canWalk: () => this.started && !this.arrival.sailing,

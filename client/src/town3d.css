@@ -11,13 +11,12 @@
   display: flex;
   gap: 8px;
 }
-#turn button {
-  width: var(--nm-size-touch);
+#turn button { width: var(--nm-size-touch); padding: 0; justify-content: center; }
+#turn button, #board-back {
   height: var(--nm-size-touch);
   box-sizing: border-box;
-  padding: 0;
-  display: grid;
-  place-items: center;
+  display: flex;
+  align-items: center;
   /* 建物の中の暗い床の上でも見えるよう、右下の小さい地図と同じ縁を付ける。 */
   border: 2px solid var(--nm-role-surface-raised);
   border-radius: var(--nm-radius-control);
@@ -29,4 +28,19 @@
    開いている間は歩けもしない（client/src/keys.ts の keysBlocked）ので、回す用もない。閉じると戻る。
    スピーカー・マイクの設定（.audio-panel）も、同じ下の欄の左下から開いて回すボタンの上に重なるので、開いている間は隠す。 */
 body:has(:is(#palette, .audio-panel):not([hidden])) #turn { display: none; }
-#turn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:is(#turn, #board-back) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 広場の掲示板に寄っている間（client/src/display3d/close-up.ts）の「戻る」。回すボタンと小さい地図は隠し、同じ左下に出す。 */
+#board-back {
+  position: fixed;
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  gap: var(--nm-space-1);
+  padding: 0 var(--nm-space-4) 0 var(--nm-space-2);
+  font: 600 var(--nm-font-label)/1.2 var(--nm-font-family);
+}
+body:has(#board-back:not([hidden])) :is(#turn, #map-corner, #stick-hint) { display: none; }
+/* 寄っている間は、名前の札と吹き出しも消す。 */
+:is(.nameplates, .talks) { transition: opacity .15s; }
+[data-alone] > :is(.nameplates, .talks) { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { :is(.nameplates, .talks) { transition: none; } }

@@ -8,7 +8,7 @@ import {
   roleHex,
   settle,
 } from "@nutmeg/shared";
-import { Mesh, MeshBasicMaterial, type PerspectiveCamera, RingGeometry, type Scene, Vector3 } from "three";
+import { Group, Mesh, MeshBasicMaterial, type PerspectiveCamera, RingGeometry, type Scene, Vector3 } from "three";
 import type { TownConnection } from "../connection";
 import type { Size } from "../framing";
 import { VOXELS, worldOf } from "../view3d";
@@ -76,6 +76,8 @@ export function turnToward(facing: number, heading: number, rate: number): numbe
 }
 
 export class People {
+  // 住人と、自分の足元の輪。掲示板に寄っている間は、まとめて隠す（client/src/display3d/display.ts）。
+  readonly root = new Group();
   private readonly town: TownConnection;
   private readonly crowd = new Crowd();
   private readonly layer: HTMLElement;
@@ -91,7 +93,8 @@ export class People {
   constructor(parent: HTMLElement, scene: Scene, town: TownConnection) {
     this.town = town;
     this.layer = nameplateLayer(parent);
-    scene.add(this.crowd.mesh, this.ring);
+    this.root.add(this.crowd.mesh, this.ring);
+    scene.add(this.root);
   }
 
   // 全員を、今いるところに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人は消す。
