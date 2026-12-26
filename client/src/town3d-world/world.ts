@@ -24,7 +24,6 @@ import {
   type WebGLRenderer,
 } from "three";
 import { type Placement, type VoxelMaterials, color, createMaterials } from "../voxel/grid";
-import { news } from "../voxel/news";
 import { siteBoardAt } from "./buildings";
 import { type Builder, makeBuilder } from "./builder";
 import { dropLabel, siteLabel, workshopLabel } from "./labels";
@@ -55,9 +54,9 @@ type Standing = { readonly group: Group; readonly veiled: Veiled };
 type Slot = { shape: string; label: string; standing?: Standing; sign?: ReturnType<typeof workshopLabel | typeof siteLabel> | undefined };
 
 export class TownWorld {
-  // 船。町の真ん中と同じ向き（舳先が南）で、船の泊まるところにもやってある。場所を動かすときは、この Group を動かす。
-  readonly ship = new Group();
-  // 掲示板。中の文字は showNews で替える。
+  // 船の泊まるところにもやってある船。舳先は北（海から入ってきた向き。client/src/display3d/arrival.ts）。
+  private readonly ship = new Group();
+  // 掲示板。文字の面は、町の表示物（client/src/display3d/）が付ける。
   readonly board = new Group();
   // 鐘楼。中の形は showBelfry で替える。
   readonly tower = new Group();
@@ -76,7 +75,6 @@ export class TownWorld {
   private furnished = false;
   private belfryStage: number | undefined;
   private belfry: Standing | undefined;
-  private notice: ReturnType<typeof news> | undefined;
   // 波・鴎・煙の時刻（秒）。端末が動きを減らす設定なら、止めたままにする。
   private time = 0;
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -97,6 +95,7 @@ export class TownWorld {
     this.light(scene);
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
+    this.ship.rotation.y = Math.PI;
     this.board.position.set(BOARD[0], 0, BOARD[1]);
     this.tower.position.set(TOWER[0], 0, TOWER[1]);
     scene.add(this.root);
@@ -129,13 +128,10 @@ export class TownWorld {
     });
   }
 
-  // 掲示板の文字を替える（3 行まで）。
-  showNews(lines: readonly string[]): void {
-    if (this.notice !== undefined) {
-      this.board.remove(this.notice);
-      dropLabel(this.notice);
-    }
-    this.board.add(this.notice = news(lines));
+  // 泊まっている船を出すか。船で着く人の画面では、降りるまで隠す。
+  moor(moored: boolean): void {
+    this.ship.visible = moored;
+    this.refreshShadows();
   }
 
   // 屋外なら町を見せ、建物の中なら隠す。町の影の絵が、建物の中の物に落ちないようにする。
@@ -145,8 +141,8 @@ export class TownWorld {
     this.rim.intensity = outdoor ? DAY.rim : 0;
   }
 
-  // 影の絵を、次のフレームで描き直す。船のように影のある物を動かしたときに呼ぶ。毎フレームは呼ばない。
-  refreshShadows(): void {
+  // 影の絵を、次のフレームで描き直す。毎フレームは呼ばない。
+  private refreshShadows(): void {
     this.renderer.shadowMap.needsUpdate = true;
   }
 
@@ -219,10 +215,7 @@ export class TownWorld {
   private furnish(): void {
     const { builder, materials } = this;
     this.furnished = true;
-    this.make(builder("shape", ["board"]), packed => {
-      this.stand(packed, 0, 0, this.board);
-      if (this.notice === undefined) this.showNews([]);
-    });
+    this.make(builder("shape", ["board"]), packed => this.stand(packed, 0, 0, this.board));
     this.make(builder("shape", ["caravel"]), packed => {
       // 船体の底は、海の面より 9 ボクセル下
       const { group } = this.stand(packed, 0, 0, this.ship);
@@ -419,6 +412,7 @@ export class TownWorld {
     const near = (x: number, z: number, thing: Veiled) => Math.hypot(thing.center.x - x, thing.center.z - z);
     return {
       // 頼んだ形が全部置けたか。置けたら、組み立てにかかったミリ秒（まだなら null）。
+      moored: () => this.ship.visible,
       ready: () => (this.pending === 0 ? (this.readyAfter ?? null) : null),
       // 区画ごとの、建っている物。shape は建て方の印、at は真ん中（ボクセル）、opacity は濃さ。
       lots: () => [...this.slots].map(([name, { shape, standing }]) => ({

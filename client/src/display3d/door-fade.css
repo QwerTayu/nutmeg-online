@@ -1,0 +1,2 @@
+/* 扉をくぐったときの暗い幕（client/src/display3d/door-fade.ts）。ふだんは透明で、動きが終わるか取り消されると透明に戻る。 */
+.door-fade { position: absolute; inset: 0; background: var(--nm-role-surface-well); opacity: 0; pointer-events: none; }

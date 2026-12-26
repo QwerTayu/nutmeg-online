@@ -43,6 +43,9 @@ export type Head = {
   readonly onScreen: boolean;
 };
 
+// 自分が船に乗っている間の、足元の場所と、歩いて降りる向き（甲板に立っている間は undefined）。client/src/display3d/arrival.ts が決める。
+export type Aboard = { readonly feet: Vector3; readonly heading: number | undefined };
+
 type Person = {
   readonly plate: Nameplate;
   readonly seed: number;
@@ -92,7 +95,8 @@ export class People {
   }
 
   // 全員を、今いるところに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人は消す。
-  show(here: TownMap, now: number): void {
+  // aboard を渡すと、自分だけは船の上に置く。
+  show(here: TownMap, now: number, aboard: Aboard | null = null): void {
     const { members, you } = this.town;
     for (const [memberId, { plate, figure }] of this.people) {
       if (members.has(memberId)) continue;
@@ -111,7 +115,7 @@ export class People {
         person.here = false;
         continue;
       }
-      this.move(person, motion, now, seconds);
+      this.move(person, motion, now, seconds, presence.memberId === you ? aboard : null);
       if (person.figure) this.draw(person, now, seconds);
       else waiting.push(presence.memberId);
       person.plate.showName(presence.name);
@@ -130,7 +134,7 @@ export class People {
     }
     const me = you === null ? undefined : this.people.get(you);
     this.ring.visible = me !== undefined;
-    if (me) this.ring.position.set(me.feet.x, 0.5, me.feet.z);
+    if (me) this.ring.position.copy(me.feet).setY(me.feet.y + 0.5);
   }
 
   // 名前の札を、頭の上に置く。カメラを置いたあとに呼ぶ。size は町の canvas の CSS の大きさ。
@@ -185,14 +189,14 @@ export class People {
   }
 
   // 位置と、向きと、歩いているかを、道と時刻から決める。
-  private move(person: Person, motion: Motion, now: number, seconds: number): void {
+  private move(person: Person, motion: Motion, now: number, seconds: number, aboard: Aboard | null): void {
     const { point, next } = locate(motion, now);
-    person.feet.copy(worldOf(point));
-    person.heading = headingOf(motion, next) ?? person.heading;
+    person.feet.copy(aboard?.feet ?? worldOf(point));
+    person.heading = aboard?.heading ?? headingOf(motion, next) ?? person.heading;
     // 同じマップに現れた人は、はじめから進む向きを向かせる。
     person.facing = person.here ? turnToward(person.facing, person.heading, Math.min(1, seconds * TURN_SPEED)) : person.heading;
     person.here = true;
-    const gait = next < motion.path.length ? "walk" : "idle";
+    const gait = next < motion.path.length || aboard?.heading !== undefined ? "walk" : "idle";
     person.gaitSeconds = gait === person.gait ? person.gaitSeconds + seconds : 0;
     person.gait = gait;
   }

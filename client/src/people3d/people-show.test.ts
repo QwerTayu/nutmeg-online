@@ -1,5 +1,5 @@
 import { type MemberId, type Motion, OUTDOOR, type Presence, TOWN } from "@nutmeg/shared";
-import { PerspectiveCamera, Scene } from "three";
+import { PerspectiveCamera, Scene, Vector3 } from "three";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { TownConnection } from "../connection";
 import { dice, lookOf } from "./look";
@@ -55,4 +55,20 @@ test("町の画面の大きさが 0 のあいだは、札を出さず、頭の�
   people.label(camera, { width: 0, height: 0 });
   expect(people.headOf(id)).toBeNull();
   expect(people.drawn()[0]?.plate).toBeNull();
+});
+
+test("船に乗っている自分だけを、船の上に置く", () => {
+  const you = "2" as MemberId, motion: Motion = { path: [{ x: 20, y: 20 }], startedAt: 0, speed: 4 };
+  const members = new Map([id, you].map((memberId) => [memberId, { memberId, name: "octocat", map: OUTDOOR.id, motion } satisfies Presence]));
+  const people = new People(undefined as unknown as HTMLElement, new Scene(), { members, you, layout: TOWN } as unknown as TownConnection);
+  const camera = new PerspectiveCamera(40, 1, 4, 9000);
+  camera.position.set(20.5 * 23, 0, 900);
+  camera.updateMatrixWorld();
+  const heads = () => ((people.label(camera, { width: 400, height: 400 })), [people.headOf(id)!, people.headOf(you)!] as const);
+  people.show(OUTDOOR, 1000, { feet: new Vector3(20.5 * 23 + 50, 11, 20.5 * 23), heading: undefined });
+  const [other, aboard] = heads();
+  expect(aboard.x).toBeGreaterThan(other.x + 10);
+  expect(aboard.y).toBeLessThan(other.y);
+  people.show(OUTDOOR, 1100);
+  expect(heads()[1].x).toBeCloseTo(other.x);
 });
