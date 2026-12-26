@@ -553,7 +553,7 @@ async function people(port: number): Promise<void> {
 
   // アイコンが読めるよう、GitHub のドキュメントの見本の人（octocat）の ID で入る（check:avatars と同じ）。
   const octocat = "583231";
-  const friend = await Peer.connect(ws, "octocat", octocat, { town });
+  const friend = (await Peer.connect(ws, "octocat", octocat, { town })).stay();
   await friend.next("snapshot");
   check(await personUntil(page, octocat, "p?.leg != null"), "町に入った人の、3D の住人が出る");
   check((await personDrawn(page, octocat))?.plate === null, "画面の外にいる人のアイコンは出さない", await personDrawn(page, octocat));
@@ -593,7 +593,7 @@ async function people(port: number): Promise<void> {
   for (let y = 18; y <= 25; y++) for (let x = 16 + (y % 2); x <= 24; x += 2) if (OUTDOOR.walkable({ x, y }) && ![mine, tile].some((taken) => x === taken.x && y === taken.y)) spots.push({ x, y });
   const crowd = await Promise.all(Array.from({ length: 28 }, async (_, i) => {
     const id = freshMemberId();
-    const peer = await Peer.connect(ws, `旅人 ${i + 1}`, id, { town });
+    const peer = (await Peer.connect(ws, `旅人 ${i + 1}`, id, { town })).stay();
     await peer.next("snapshot");
     return { peer, end: walkEndsAt(await sendTo(peer, id, spots[i % spots.length]!)) };
   }));
@@ -771,7 +771,7 @@ async function buildings(port: number): Promise<void> {
   try {
     execFileSync(process.execPath, [file("./guilds.ts"), file("../guilds.example.json")]);
     // 町は、だれかがつなぐとギルドを読み直し、町にいる全員に知らせる。
-    const visitor = await Peer.connect(url.replace(/^http/, "ws"), "確認", freshMemberId(), { town: cookies.find((c) => c.name === DEV_TOWN_COOKIE)!.value });
+    const visitor = (await Peer.connect(url.replace(/^http/, "ws"), "確認", freshMemberId(), { town: cookies.find((c) => c.name === DEV_TOWN_COOKIE)!.value })).stay();
     await visitor.next("snapshot");
     check(await page.waitFor(`window.townWorld.lots().find((lot) => lot.name === "${name}").shape.includes("shop") && ${RAISED}`, 30000), "町を開いたまま工房が建つと、画面にも建つ", await page.evaluate("window.townWorld.lots()"));
     await nextFrame(page);
@@ -1025,7 +1025,7 @@ async function displays(port: number): Promise<void> {
   await walkOnMap(page, me, { x: 20, y: 21 });
   const friends = await Promise.all(["octocat", "旅人 1"].map(async (name) => {
     const id = freshMemberId();
-    const peer = await Peer.connect(ws, name, id, { town });
+    const peer = (await Peer.connect(ws, name, id, { town })).stay();
     await peer.next("snapshot");
     return { peer, id };
   }));

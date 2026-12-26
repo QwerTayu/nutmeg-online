@@ -1,5 +1,5 @@
 import type { ClientMessage, Motion, Placed, Presence, ServerMessage } from "@nutmeg/shared";
-import { PING, PONG } from "../shared/src/heartbeat.ts";
+import { PING, PING_INTERVAL_MS, PONG } from "../shared/src/heartbeat.ts";
 import { settle } from "../shared/src/motion.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, signedSession } from "./dev-session.ts";
 import { TOWN } from "./town.ts";
@@ -122,6 +122,13 @@ export class Peer {
       await sleep(20);
     }
     return false;
+  }
+
+  // 画面と同じ間隔で ping を送り続け、サーバーの見回りに外されないようにする。1 分より長くいさせる人に使う。
+  stay(): this {
+    const timer = setInterval(() => this.ws.send(PING), PING_INTERVAL_MS).unref();
+    void this.closed.then(() => clearInterval(timer));
+    return this;
   }
 
   // まだ読んでいないメッセージに、合うものがあるか。
