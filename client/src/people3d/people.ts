@@ -124,6 +124,8 @@ export class People {
     if (person) {
       person.figure = build(lookOf(next));
       this.crowd.add(person.figure);
+      // なじませる前の姿勢がないので、はじめから今の姿勢にする。
+      person.gaitSeconds = GAIT_SECONDS;
       this.draw(person, now, 0);
     }
     const me = you === null ? undefined : this.people.get(you);

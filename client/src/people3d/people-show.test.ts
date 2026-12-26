@@ -1,0 +1,44 @@
+import { type MemberId, type Motion, OUTDOOR, type Presence, TOWN } from "@nutmeg/shared";
+import { PerspectiveCamera, Scene } from "three";
+import { beforeEach, expect, test, vi } from "vitest";
+import type { TownConnection } from "../connection";
+import { dice, lookOf } from "./look";
+import { pose } from "./motion";
+import { People } from "./people";
+import { build } from "./rig";
+
+// 札の見た目は check:town3d で見る。ここでは DOM なしで、人の姿勢と、札を置く場所だけを見る。
+vi.mock("./nameplate", () => ({
+  NAMEPLATE_HEIGHT: 32,
+  nameplateLayer: () => undefined,
+  Nameplate: class {
+    element = { remove() {} };
+    at: [number, number] | null = null;
+    showName() {}
+    showMic() {}
+    place(x: number, y: number) { this.at = [x, y]; }
+    hide() { this.at = null; }
+    drawn() { return this.at; }
+  },
+}));
+
+beforeEach(() => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+});
+
+const id = "583231" as MemberId;
+
+function peopleWith(motion: Motion): People {
+  const presence: Presence = { memberId: id, name: "octocat", map: OUTDOOR.id, motion };
+  const town = { members: new Map([[id, presence]]), you: null, layout: TOWN } as unknown as TownConnection;
+  return new People(undefined as unknown as HTMLElement, new Scene(), town);
+}
+
+test("歩いている人は、初めて描くフレームから、歩く姿勢になる", () => {
+  const people = peopleWith({ path: [{ x: 20, y: 20 }, { x: 25, y: 20 }], startedAt: 1000, speed: 4 });
+  people.show(OUTDOOR, 1200);
+  const walking = build(lookOf(id)).joints;
+  pose(walking, "walk", 1.2, dice(id)() * 100);
+  expect(Math.abs(walking.legL.rotation.x)).toBeGreaterThan(0.1);
+  expect(people.drawn()[0]?.leg).toBeCloseTo(walking.legL.rotation.x);
+});
