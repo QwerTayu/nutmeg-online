@@ -410,6 +410,8 @@ async function people(port: number): Promise<void> {
   });
   const me = await open(page, "広場の人");
   check(await canWalk(page), "広場の人: 3D の町を描き始める");
+  // カメラは描いたフレームの数だけ回る。町を組み立てている間はフレームが遅いので、置き終えてから確かめる。
+  await page.waitFor(RAISED, 60000);
   const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
@@ -446,7 +448,6 @@ async function people(port: number): Promise<void> {
     await nextFrame(page);
     return page.evaluate<{ calls: number; triangles: number }>("(({ calls, triangles }) => ({ calls, triangles }))(window.town3d.info())");
   };
-  await page.waitFor(RAISED, 60000);
   const two = await drawing();
   // 自分のまわりの、1 つおきのマスに立たせる。
   const spots: Tile[] = [];
