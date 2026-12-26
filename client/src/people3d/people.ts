@@ -39,6 +39,8 @@ import { type Figure, build } from "./rig";
 const TURN_SPEED = 14;
 // 歩く動きと待機の動きを切り替えるときに、前の姿勢から移る時間（秒）。
 const GAIT_SECONDS = 0.12;
+// マウスがだれの上にあるかを調べ直す間隔（ミリ秒）。
+const HOVER_MS = 100;
 // 頭のいちばん高いところと、札の間（ボクセル）。カメラは斜め上から見下ろすので、頭の奥の縁や帽子のつばは、頭の真ん中より上に映る。その分を空ける。
 const PLATE_GAP = 5;
 // まだ組み立てていない人の背（ボクセル）。
@@ -116,6 +118,8 @@ export class People {
   private readonly caster = new Raycaster();
   // 町の上にあるマウスの場所。なければ undefined。
   private mouse: Spot | undefined;
+  // マウスを重ねている人と、それを調べた時刻。
+  private hovered: { readonly memberId: MemberId | null; readonly at: number } | undefined;
   private tapped: Naming["tapped"];
 
   constructor(parent: HTMLElement, canvas: HTMLCanvasElement, scene: Scene, town: TownConnection) {
@@ -197,7 +201,11 @@ export class People {
     this.camera = camera;
     this.size = size;
     this.badges = badges;
-    const hovered = this.mouse === undefined ? null : this.seenAt(this.mouse);
+    // だれの上かを調べるには、人と町の形をひととおり見るので、毎フレームは調べない。つなぎ直すと、時計は戻ることがある。
+    const now = this.shownAt ?? 0;
+    if (this.mouse === undefined) this.hovered = undefined;
+    else if (this.hovered === undefined || Math.abs(now - this.hovered.at) >= HOVER_MS) this.hovered = { memberId: this.seenAt(this.mouse), at: now };
+    const hovered = this.hovered?.memberId ?? null;
     for (const [memberId, { head, near, plate }] of this.people) {
       if (!head?.onScreen) {
         plate.hide();

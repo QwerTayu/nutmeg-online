@@ -204,6 +204,17 @@ describe("だれを押したか", () => {
     expect(shown(near)?.named).toBe(false);
   });
 
+  test("マウスを重ねた人は、毎フレームではなく、0.1 秒ごとに調べる", () => {
+    const { canvas, scene, frame, event, chest, shown } = townWith(new Map([[near, [20, 20]]]));
+    const looks = vi.spyOn(scene, "traverseVisible");
+    canvas.dispatchEvent(event("pointermove", chest(near), { pointerType: "mouse" }));
+    for (let now = 1100; now < 1200; now += 10) frame(now);
+    expect(shown(near)?.named).toBe(true);
+    expect(looks).toHaveBeenCalledTimes(1);
+    frame(1200);
+    expect(looks).toHaveBeenCalledTimes(2);
+  });
+
   test("指でタップすると 4 秒だけ名前を出す。なぞったとき・途中で取り消されたときは出さない", () => {
     const { canvas, frame, event, chest, shown } = townWith(new Map([[near, [20, 20]]]));
     const at = event("pointerdown", chest(near));
