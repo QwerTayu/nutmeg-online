@@ -86,6 +86,16 @@ async function notLoaded(port: number): Promise<void> {
   check(toast.includes("読み込めなかった") && error === "", "読み込めなかったわけを出し、立ち上げのエラーは出さない", { toast, error });
 }
 
+// 3D の町を組み立てる途中で失敗しても、2D の町の画面で開く。回すボタンを消しておくと、組み立ての途中で失敗する。
+async function notBuilt(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: 'document.addEventListener("DOMContentLoaded", () => document.getElementById("turn-left").remove())' });
+  await open(page, "3D を組み立てられない端末");
+  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 30000), "3D の町を組み立てられなくても、2D の町の画面で開く");
+  check(await page.evaluate<boolean>('document.getElementById("startup-error").textContent === "" && document.querySelectorAll("#game canvas").length === 1'), "作りかけの 3D の画面も、立ち上げのエラーも残らない");
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 // 3D のファイルは、前に 3D の町に入った端末でだけ、ログインの返事（/auth/me）を待つ間に読み始める（client/src/came-before.ts）。
 // ログインしていない人と、?town3d=0 で開いた人には、読ませない。
 async function readsAhead(port: number): Promise<void> {
@@ -1564,6 +1574,7 @@ async function weight(port: number): Promise<void> {
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d-notloaded", notLoaded);
 await withChrome("check-town3d", async (port) => {
+  await notBuilt(port);
   await readsAhead(port);
   await fingers(port);
   await people(port);
