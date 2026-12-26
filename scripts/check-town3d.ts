@@ -1171,6 +1171,7 @@ async function boardCloseUp(port: number): Promise<void> {
   await page.send("Emulation.setEmulatedMedia", { features: [] });
   check(page.movesSent === moves, "どの戻り方でも、押したところへ歩き出さない", { moves: page.movesSent - moves });
 
+  await readsPastPerson(page, me);
   await throughDoorWhileReading(page, me);
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
@@ -1224,15 +1225,62 @@ async function staysWhileReading(page: Page): Promise<void> {
   check(!stick && (await closeUpNow(page)).still, "板を押しても、板の外をなぞっても、寄ったままで、ジョイスティックは出ない", { stick, now: await closeUpNow(page) });
 }
 
+// 掲示板の手前に人が立っているとき。その人を押すと、名前を出して、寄らない。寄っている間は、その人を出さず、マウスでも指でも選べない。
+async function readsPastPerson(page: Page, me: string): Promise<void> {
+  const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
+  const id = freshMemberId(), tile = { x: 21, y: 19 };
+  const peer = (await Peer.connect(ws, "旅人 1", id, { town: cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)!.value })).stay();
+  await peer.next("snapshot");
+  await walkOnMap(page, me, { x: 21, y: 27 });
+  await mouseAway(page);
+  await page.waitFor(`window.drawnAt > ${walkEndsAt(await sendTo(peer, id, tile)) + 300}`, 60000);
+  const { icon } = await bodyAndIcon(page, id, tile), [a, b, c] = await boardCorners(page), moves = page.movesSent;
+  const named = async () => (await personDrawn(page, id))?.plate?.name ?? null;
+  const press = async (at: Point) => {
+    await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await touch(page, at);
+    await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  };
+  // アイコンの丸の、上寄りのところ。掲示板の文字に重なっている。
+  const over = { x: icon.x, y: icon.y - 4 };
+  check(a.x < over.x && over.x < b.x && a.y < over.y && over.y < c.y, "人のアイコンが、掲示板の文字に重なって見える", { over, a, b, c });
+  await press(over);
+  check((await personUntil(page, id, "p.plate?.name != null")) && !(await closeUpNow(page)).reading, "手前の人を押すと、名前が出て、掲示板には寄らない", await closeUpNow(page));
+  check(await personUntil(page, id, "p.plate?.name == null", 10000), "しばらくすると、手前の人の名前は消える");
+
+  await press({ x: a.x + 8, y: (a.y + c.y) / 2 });
+  check((await zoomed(page)) && !(await closeUpNow(page)).chrome.some((shown) => shown), "人の横の、掲示板の文字を押すと寄り、手前の人は出さない", await closeUpNow(page));
+  // 寄ったカメラと掲示板の間に、その人が立っている。
+  const head = (await personDrawn(page, id))!.head!, hovered: (string | null)[] = [];
+  for (const y of [head.y - 16, head.y + 24, head.y + 60]) {
+    await pointAt(page, { x: head.x, y });
+    await nextFrame(page);
+    hovered.push(await named());
+  }
+  check(head.onScreen && hovered.every((name) => name === null), "寄っている間は、人のいるところにマウスを重ねても選ばれない", { head, hovered });
+  await mouseAway(page);
+  await press({ x: head.x, y: Math.min(head.y - 16, (await boardCorners(page))[2].y - 8) });
+  await nextFrame(page);
+  const still = (await closeUpNow(page)).still;
+  await page.click("#board-back");
+  await page.waitFor('window.display3d.closeUp().people && getComputedStyle(document.querySelector(".nameplates")).opacity === "1"', 10000);
+  await mouseAway(page);
+  check(still && (await named()) === null && page.movesSent === moves, "寄っている間に人のいるところを押しても、戻ったあとに名前は出ず、歩きもしない", { still, name: await named(), moves: page.movesSent - moves });
+  await peer.close();
+}
+
 // 歩いている途中で掲示板を押すと、歩きながら寄る。そのまま扉をくぐったら、寄るのをやめて、部屋の中の自分を映す。
 // 扉のマスと掲示板が両方映るように、PC の大きさの画面で確かめる。
 async function throughDoorWhileReading(page: Page, me: string): Promise<void> {
   const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
+  await walkOnMap(page, me, { x: 20, y: 21 });
   await page.resize({ width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await nextFrame(page);
   await becomesCentered(page);
   await clickTile(page, me, door.tile);
-  await page.tap(await boardMiddle(page));
+  // 南西へ歩くので、掲示板は画面の右上へ動いていく。読んだ場所を押すまでに動いても外れないよう、文字の面の右上の角の近くを押す。
+  const [, corner] = await boardCorners(page);
+  await page.tap({ x: corner.x - 15, y: corner.y + 12 });
   check((await zoomed(page)) && (await boardFills(page)).ok, "扉へ歩いている途中でも、掲示板を押すと寄る", await boardFills(page));
   const inside = await standsAt(page, "tavern", door.to.tile);
   await nextFrame(page);
