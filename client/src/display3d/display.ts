@@ -37,7 +37,7 @@ export class Display3D {
   // 寄ったときに見る、文字の面の真ん中。
   private readonly center: Vector3;
   // 「戻る」の場所。上と下の欄を測り直したとき（covered が替わる）に、一緒に測り直す。
-  private corner: { readonly covered: Covered; readonly right: number; readonly top: number } | undefined;
+  private corner: { readonly covered: Covered; readonly back: { readonly right: number; readonly top: number } | undefined } | undefined;
   // 掲示板を押している指（マウス）。onFace は文字の上を押したか、y は前に読んだ高さ、moved はなぞったか、before は押す前にフォーカスがあったところ。
   private press: { readonly pointerId: number; readonly onFace: boolean; readonly x0: number; readonly y0: number; y: number; moved: boolean; readonly before: HTMLElement | undefined } | undefined;
   // なぞらずに離した press。このあとに来る click で、寄るか戻る。
@@ -103,9 +103,9 @@ export class Display3D {
       news.putAway();
       return follow;
     }
-    // 戻る途中は、ボタンを隠しているので測れない。
-    if (this.corner === undefined || (closeUp.open && this.corner.covered !== covered)) this.corner = { covered, ...closeUp.backCorner(this.canvas.getBoundingClientRect()) };
-    const faceCss = boardWidth(size, covered, this.corner);
+    // 戻る途中に大きさが変わったら、ボタンはもう出ていないので、よけない。
+    if (this.corner?.covered !== covered || (closeUp.open && this.corner.back === undefined)) this.corner = { covered, back: closeUp.open ? closeUp.backCorner(this.canvas.getBoundingClientRect()) : undefined };
+    const faceCss = boardWidth(size, covered, this.corner.back);
     news.approach(share, faceCss, deviceRatio());
     return poseBetween(follow, boardPose(this.center, faceCss, size.height), share);
   }
