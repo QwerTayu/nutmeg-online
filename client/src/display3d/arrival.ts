@@ -33,8 +33,6 @@ type Trip = {
 
 export class ShipArrival {
   private trip: Trip | undefined;
-  // 自分の船旅が終わった時刻（気づいたフレームの時刻ではない。その間に次の船が出ることがある）。それより前に出た船は、もう泊まっていることにする。
-  private landedAt = -Infinity;
 
   constructor(private readonly town: TownConnection, private readonly ship: Pick<TownWorld, "sail" | "onDeck">) {}
 
@@ -45,12 +43,9 @@ export class ShipArrival {
     if (me === undefined || you === null) return riders;
     if (town.takeArrivalByShip()) now = this.embark(you);
 
-    if (this.trip !== undefined && now >= this.trip.back + SAIL_MS + STEP_MS) {
-      this.landedAt = this.trip.back + SAIL_MS + STEP_MS;
-      this.trip = undefined;
-    }
+    if (this.trip !== undefined && now >= town.harbor.landedAt) this.trip = undefined;
     const { trip } = this, latest = town.harbor.voyage;
-    const voyage = latest !== null && (trip === undefined ? latest.sailedAt >= this.landedAt : latest.sailedAt === trip.sailedAt) ? latest : null;
+    const voyage = latest !== null && (trip === undefined ? latest.sailedAt >= town.harbor.landedAt : latest.sailedAt === trip.sailedAt) ? latest : null;
     const sailedAt = trip === undefined ? voyage?.sailedAt : trip.back - OUTBOUND_MS;
     const sailing = sailedAt === undefined ? null : sailingAt(now - sailedAt, TOWN.berth, OUTDOOR.height, trip !== undefined);
     ship.sail(sailing?.ship ?? null);
@@ -83,7 +78,7 @@ export class ShipArrival {
     this.trip = voyage === null || seat < 0
       ? { back: now, sailedAt: undefined, seat: 0 }
       : { back: Math.max(now, voyage.sailedAt + OUTBOUND_MS), sailedAt: voyage.sailedAt, seat };
-    town.harbor.mooredAt = this.trip.back + SAIL_MS;
+    town.harbor.landedAt = this.trip.back + SAIL_MS + STEP_MS;
     return now;
   }
 }
