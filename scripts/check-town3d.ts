@@ -643,7 +643,7 @@ async function people(port: number): Promise<void> {
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
-type RoomDrawn = { looks: ("shown" | "faded" | "hidden")[]; seen: number; ms: number };
+type RoomDrawn = { looks: ("shown" | "faded" | "hidden")[]; seen: number; waited: number };
 const room = (page: Page) => page.evaluate<RoomDrawn | null>("window.town3d.room()");
 const memory = (page: Page) => page.evaluate<{ geometries: number; textures: number }>("window.town3d.memory()");
 
@@ -661,7 +661,54 @@ async function seenAllAround(page: Page, name: string): Promise<RoomDrawn[]> {
   return around;
 }
 
-// 建物に入ると床・壁・家具を作り、出ると片付ける。案内所・酒場・工房に入り、工房は 10 回出入りする。
+// 扉をくぐったときに部屋がまだ組み上がっていなければ、できるまで画面を暗いまま隠し、できたら暗いところから明るくする。
+// heldRooms を配列にしている間、部屋を組み立てる仕事を Worker に渡さずにためておく。firstRoom は、初めて頼んだときに町を建て終えていたか。
+// linked は、作ったシェーダーの数。片付けられたものも数える。
+const WATCH_ROOMS = `window.linked = 0;
+const linkProgram = WebGL2RenderingContext.prototype.linkProgram;
+WebGL2RenderingContext.prototype.linkProgram = function (program) {
+  window.linked++;
+  return linkProgram.call(this, program);
+};
+window.Worker = class extends Worker {
+  postMessage(message, ...rest) {
+    const send = () => super.postMessage(message, ...rest);
+    if (message?.job?.[0] === "room") window.firstRoom ??= { built: window.townWorld.ready() !== null };
+    if (window.heldRooms !== undefined && message?.job?.[0] === "room") window.heldRooms.push(send);
+    else send();
+  }
+}`;
+async function darkUntilBuilt(page: Page, id: MapId, walkIn: () => Promise<void>): Promise<void> {
+  // 幕の動きが始まるたびに、始まりの濃さと、そのとき部屋が出ていたかを覚えておく。
+  await page.evaluate(`(() => {
+    const curtain = document.querySelector(".door-fade"), animate = curtain.animate.bind(curtain);
+    window.lifts = [];
+    curtain.animate = (...args) => {
+      const playing = animate(...args);
+      window.lifts.push({ dark: Number(getComputedStyle(curtain).opacity), room: window.town3d.room() !== null });
+      return playing;
+    };
+  })()`);
+  await walkIn();
+  const waiting = `window.whereAmI()?.map === ${JSON.stringify(id)} && window.town3d.room() === null && !document.querySelector(".room-shade").hidden`;
+  check(await page.waitFor(waiting, 10000), "組み上がる前に扉をくぐると、画面を暗いまま隠して待つ", await where(page));
+  const hidden = await page.evaluate<{ covers: boolean; same: boolean; lifts: number }>(`(() => {
+    const shade = document.querySelector(".room-shade"), a = shade.getBoundingClientRect(), b = document.querySelector("#game canvas").getBoundingClientRect();
+    return {
+      covers: a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom && [...document.querySelectorAll(".door-fade, .nameplates, .talks")].every((e) => e.compareDocumentPosition(shade) & Node.DOCUMENT_POSITION_FOLLOWING),
+      same: getComputedStyle(shade).backgroundColor === getComputedStyle(document.querySelector(".door-fade")).backgroundColor, lifts: window.lifts.length,
+    };
+  })()`);
+  check(hidden.covers && hidden.same && hidden.lifts === 0, "暗い間は、町も名前の札も、扉の幕と同じ色の面で隠し、まだ明るくしない", hidden);
+  await shot(page, "room-waiting");
+  await page.evaluate("window.heldRooms.splice(0).forEach((send) => send()), window.heldRooms = undefined, 0");
+  check((await page.waitFor("window.town3d.room() !== null", 30000)) && (await page.evaluate<boolean>('document.querySelector(".room-shade").hidden')), "組み上がると、部屋を出す", await room(page));
+  const lifts = await page.evaluate<{ dark: number; room: boolean }[]>("window.lifts");
+  check(lifts.length === 1 && lifts[0]!.dark > 0.9 && lifts[0]!.room, "部屋が出たときに、暗いところから明るくする", lifts);
+}
+
+// 建物に入ると床・壁・家具を出し、出ると片付ける。案内所・酒場・工房に入り、工房は 10 回出入りする。
+// 部屋は、扉の前まで歩く間に組み立ててあるので、入ったその場で出る。中を見回しても、シェーダーを作り足さない。
 // 工房は、手元の D1 にギルドがあれば、区画の番号がいちばん小さいもの。なければ見本（guilds.example.json）を入れ、終わったら消す。
 async function rooms(port: number): Promise<void> {
   const registered = () => localD1("SELECT plot, name, kind, color, members FROM guilds ORDER BY plot")[0] as Guild[];
@@ -671,7 +718,10 @@ async function rooms(port: number): Promise<void> {
     // 新しい町の工房は、どれも 1 段目。
     const shops = registered().map((guild) => ({ ...guild, stage: 1, progress: 0, built: 0 })), shop = shops[0]!;
     const town = withWorkshops(TOWN, shops);
-    const { page, me } = await enter(port, "部屋");
+    const page = await Page.open(port, "about:blank");
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: WATCH_ROOMS });
+    const me = await open(page, "部屋");
+    check(await canWalk(page), "部屋: 3D の町を描き始める");
     const doorsOf = (id: MapId) => ({
       door: mapOf(town, OUTDOOR.id).doors.find((d) => d.to.map === id)!,
       exit: mapOf(town, id).doors.find((d) => d.to.map === OUTDOOR.id)!,
@@ -693,14 +743,17 @@ async function rooms(port: number): Promise<void> {
       { id: "tavern" as MapId, name: "酒場" },
       { id: workshopId(shop.plot), name: "工房", file: "workshop" },
     ];
+    check((await page.waitFor("window.firstRoom !== undefined", 30000)) && (await page.evaluate<boolean>("window.firstRoom.built")), "部屋を先に組み立てるのは、町を建て終えてから");
     for (const { id, name, file } of visits) {
       await walkOnMap(page, me, doorsOf(id).door.tile);
-      const outside = await memory(page);
+      check(await page.waitFor(`window.town3d.roomReady(${JSON.stringify(id)})`, 30000), `${name}: 扉の前まで歩く間に、部屋を組み立てておく`);
+      const outside = await memory(page), linked = () => page.evaluate<number>("window.linked"), before = await linked();
       await goIn(id, name);
       await nextFrame(page);
       if (file !== undefined) await shot(page, file);
       const { calls, triangles } = await page.evaluate<{ calls: number; triangles: number }>("window.town3d.info()");
-      check(triangles > 5000, `${name}: 描く回数 ${calls}、三角形 ${triangles}、組み立て ${Math.round((await room(page))!.ms)} ms`);
+      const { waited } = (await room(page))!;
+      check(triangles > 5000 && waited < 10, `${name}: 入ったその場で出る（待った時間 ${Math.round(waited)} ms）。描く回数 ${calls}、三角形 ${triangles}`);
       await seenAllAround(page, name);
       if (id === workshopId(shop.plot)) {
         // 作業場の、店先との仕切りのすぐ左。右から見ると、仕切りが自分の手前に来る。
@@ -712,6 +765,7 @@ async function rooms(port: number): Promise<void> {
         await clickTile(page, me, doorsOf(id).door.to.tile);
         await standsAt(page, id, doorsOf(id).door.to.tile);
       }
+      check(before > 0 && (await linked()) === before, `${name}: 入っても見回しても、シェーダーを作り足さない（画面が止まらない）`, { before, after: await linked() });
       await goOut(id, name);
       const after = await memory(page);
       check(after.geometries <= outside.geometries && after.textures <= outside.textures, `${name}: 出ると、部屋の形と絵が GPU に残らない`, { outside, after });
@@ -724,6 +778,11 @@ async function rooms(port: number): Promise<void> {
     }
     const after = await memory(page);
     check(after.geometries <= before.geometries && after.textures <= before.textures, "工房を 10 回出入りしても、GPU に載せた形と絵の数が増えない", { before, after });
+    // まだ近くを通っていない、いちばん番号の大きい工房。近づく前から、部屋を組み立てる仕事を止めておく。
+    const far = workshopId(shops.at(-1)!.plot);
+    await page.evaluate("window.heldRooms = [], 0");
+    await walkOnMap(page, me, doorsOf(far).door.tile);
+    await darkUntilBuilt(page, far, () => clickTile(page, me, doorsOf(far).door.tile));
     await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
   } finally {
     if (borrowed) localD1("DELETE FROM guild_repositories; DELETE FROM guilds");

@@ -117,6 +117,8 @@ export class TownWorld {
 
   // 地面の絵が貼れたか。貼れるまでは、呼び出す側の色だけの地面を見せておく。
   paved = false;
+  // 町を建て終えて、Worker も GPU も空いているか。
+  get built(): boolean { return this.furnished && this.pending === 0; }
 
   constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, private readonly key: DirectionalLight) {
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。

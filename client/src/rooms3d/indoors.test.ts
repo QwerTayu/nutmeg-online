@@ -1,0 +1,312 @@
+import { OUTDOOR, TOWN, type Tile, type TownMap, type Workshop, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
+import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PointLight, Scene, type WebGLRenderer } from "three";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { type Job, work } from "../town3d-world/shapes";
+import { Rooms } from "./indoors";
+
+// 部屋の出し入れ。Worker の代わりに、頼まれた仕事を queue にため、テストが好きなときに終わらせる。
+
+// 部屋を丸ごと組み立てるので、込んだ機械では、上限の 5 秒を超える。
+vi.setConfig({ testTimeout: 60_000 });
+
+type Queued = { readonly job: Job; readonly finish: () => void; readonly fail: () => void };
+const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+const shop = (plot: number, more: Partial<Workshop> = {}): Workshop => ({ plot, name: "見本", kind: "PJ", stage: 1, members: 5, color: "#c25547", built: 0, progress: 0, ...more });
+const TAVERN = "tavern" as TownMap["id"], OFFICE = "harbor-office" as TownMap["id"];
+const DOOR = Object.fromEntries(OUTDOOR.doors.map(({ to, tile }) => [to.map, tile])) as Record<string, Tile>;
+
+function visit() {
+  const queue: Queued[] = [], shade = { className: "", hidden: false };
+  vi.stubGlobal("document", {
+    createElement: (tag: string) => {
+      if (tag === "div") return shade;
+      const context = { fillRect: () => {}, fillText: () => {}, measureText: () => ({ width: 200 }) };
+      return { width: 0, height: 0, getContext: () => context };
+    },
+  });
+  vi.stubGlobal("Worker", class {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    postMessage({ id, job }: { id: number; job: Job }) {
+      queue.push({ job, finish: () => this.onmessage?.({ data: structuredClone({ id, result: work(job) }) }), fail: () => this.onmessage?.({ data: { id, error: "boom" } }) });
+    }
+  });
+  const scene = new Scene(), people = new Group(), fog = new Fog(0);
+  scene.fog = fog;
+  scene.add(people);
+  // シェーダーを作るたびに、作った物と、そのときの点の光の数と霧を覚える。linked を false にすると、できあがらない。
+  // used は、初めて使うときの処理をした数。1 つに cost ミリ秒かかる。
+  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true, used: 0, cost: 0 }, programs: unknown[] = [];
+  const canvas = new EventTarget();
+  const renderer = {
+    domElement: canvas, info: { programs },
+    compile: (target: Object3D, _: unknown, into: Scene) => {
+      let lights = 0;
+      for (const root of new Set([target, into])) root.traverseVisible(o => { if (o instanceof PointLight) lights++; });
+      compiled.push({ target, lights, fogged: into.fog !== null });
+      programs.push({
+        isReady: () => gpu.linked,
+        getUniforms: () => {
+          gpu.used++;
+          vi.advanceTimersByTime(gpu.cost);
+        },
+      });
+    },
+  } as unknown as WebGLRenderer;
+  const rooms = new Rooms({ append: () => {} } as unknown as HTMLElement, renderer, new PerspectiveCamera(), scene, people);
+  const shops: Workshop[] = [];
+  // 屋外で goal へ歩く。工房の一覧を変えたら、町の地図も替わる。
+  let town = TOWN;
+  const build = (...next: Workshop[]) => {
+    shops.splice(0, shops.length, ...next);
+    town = withWorkshops(TOWN, next);
+  };
+  const outside = (goal?: Tile) => rooms.show(mapOf(town, OUTDOOR.id), goal, [...shops]);
+  const inside = (id: TownMap["id"]) => rooms.show(mapOf(town, id), mapOf(town, id).doors[0]!.tile, [...shops]);
+  // 頼まれている仕事を、頼まれた順に全部終わらせる。
+  const finishAll = async () => {
+    for (const { finish } of queue.splice(0)) finish();
+    await settled();
+  };
+  const asked = () => queue.map(({ job: [, order] }) => (typeof order === "object" ? `工房 ${(order as unknown as Workshop).plot}` : order));
+  const standing = () => scene.children.filter(o => o !== people);
+  return { rooms, scene, fog, people, shade, queue, compiled, gpu, canvas, build, outside, inside, finishAll, asked, standing };
+}
+
+beforeEach(() => { vi.useFakeTimers({ toFake: ["performance"] }); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("先に組み立てる", () => {
+  test("行き先に近い扉の部屋から 2 つを Worker に頼み、入ったその場で出す。同じ部屋は頼み直さない", async () => {
+    const { rooms, shade, queue, outside, inside, finishAll, asked, standing } = visit();
+    expect(outside(DOOR[TAVERN])).toBe(false);
+    expect(asked()).toEqual(["tavern", "office"]);
+    await finishAll();
+    outside(DOOR[TAVERN]);
+    // 組み立てただけで、GPU に載る物は置かない。
+    expect(standing()).toEqual([]);
+    expect(rooms.prepared(TAVERN, [])).toBe(true);
+    expect(inside(TAVERN)).toBe(true);
+    expect([rooms.waiting, shade.hidden, standing().length]).toEqual([false, true, 1]);
+    outside(DOOR[OFFICE]);
+    expect(standing()).toEqual([]);
+    inside(OFFICE);
+    expect([rooms.waiting, standing().length, queue.length]).toEqual([false, 1, 0]);
+  });
+
+  test("行き先が渡されるまで（町を建て終えるまで）は頼まず、渡されたら、歩き出さなくても頼む。入った部屋は、すぐに頼む", () => {
+    const { outside, asked } = visit();
+    outside();
+    outside();
+    expect(asked()).toEqual([]);
+    outside(DOOR[OFFICE]);
+    expect(asked()).toEqual(["office", "tavern"]);
+    const other = visit();
+    other.outside();
+    other.inside(TAVERN);
+    expect([other.asked(), other.rooms.waiting]).toEqual([["tavern"], true]);
+  });
+
+  test("覚えておくのは 4 部屋まで。いちばん長く使っていないものから忘れる", async () => {
+    const { rooms, build, outside, finishAll } = visit(), shops = [1, 2, 4, 6].map(plot => shop(plot));
+    build(...shops);
+    const { doors } = mapOf(withWorkshops(TOWN, shops), OUTDOOR.id), ready = () => doors.map(({ to }) => to.map).filter(id => rooms.prepared(id, shops));
+    // 行くたびに、その部屋と、いちばん近い隣の部屋を頼む。
+    const go = async (id: string) => {
+      const { tile } = doors.find(({ to }) => to.map === id)!;
+      outside(tile);
+      await finishAll();
+      outside(tile);
+    };
+    for (const id of [TAVERN, workshopId(1), TAVERN]) await go(id);
+    expect(ready()).toEqual([OFFICE, TAVERN, workshopId(1), workshopId(2)]);
+    await go(workshopId(6));
+    expect(ready()).toEqual([OFFICE, TAVERN, workshopId(4), workshopId(6)]);
+  });
+
+  test("立ち止まっている間は、頼み直さない。Worker でできなかった部屋も、行き先が変わるまで頼まない", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { queue, outside, asked } = visit();
+    outside(DOOR[TAVERN]);
+    for (const { fail } of queue.splice(0)) fail();
+    await settled();
+    for (let i = 0; i < 5; i++) outside({ ...DOOR[TAVERN]! });
+    expect(asked()).toEqual([]);
+    outside(DOOR[OFFICE]);
+    expect(asked()).toEqual(["office", "tavern"]);
+  });
+});
+
+describe("組み立てが間に合わないとき", () => {
+  test("できるまで暗いまま隠し、できたら出す", async () => {
+    const { rooms, shade, inside, finishAll, asked, standing } = visit();
+    expect(inside(TAVERN)).toBe(true);
+    expect([rooms.waiting, shade.hidden, standing(), asked()]).toEqual([true, false, [], ["tavern"]]);
+    vi.advanceTimersByTime(300);
+    await finishAll();
+    inside(TAVERN);
+    expect([rooms.waiting, shade.hidden, standing().length]).toEqual([false, true, 1]);
+  });
+
+  test("届く前に外へ出たら、町を見せる。あとから届いた部屋は出さない", async () => {
+    const { rooms, shade, outside, inside, finishAll, standing } = visit();
+    inside(TAVERN);
+    expect(outside()).toBe(false);
+    expect([rooms.waiting, shade.hidden]).toEqual([false, true]);
+    await finishAll();
+    outside();
+    expect(standing()).toEqual([]);
+  });
+
+  test("届く前に別の部屋に入ったら、その部屋だけを待つ", async () => {
+    const { rooms, inside, queue, standing } = visit();
+    inside(TAVERN);
+    inside(OFFICE);
+    const [tavern, office] = queue;
+    tavern!.finish();
+    await settled();
+    inside(OFFICE);
+    expect([rooms.waiting, standing()]).toEqual([true, []]);
+    office!.finish();
+    await settled();
+    inside(OFFICE);
+    // 案内所の点の光は 2 つ、酒場は 4 つ。
+    expect(standing()[0]!.children.filter(o => o instanceof PointLight).length).toBe(2);
+  });
+
+  test("Worker でできなかったら、画面の側で組み立てる", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { rooms, inside, queue, standing } = visit();
+    inside(OFFICE);
+    queue[0]!.fail();
+    await settled();
+    // 組み立てたフレームでシェーダーを頼み、次のフレームで出す。
+    inside(OFFICE);
+    inside(OFFICE);
+    expect([rooms.waiting, standing().length]).toEqual([false, 1]);
+  });
+
+  test("Worker の返事が 4 秒来なければ、画面の側で組み立てる。待っている間に町の地図が替わっても、入ったときから数える", () => {
+    const { rooms, build, inside, standing } = visit(), id = workshopId(4);
+    build(shop(4));
+    inside(id);
+    vi.advanceTimersByTime(3000);
+    build(shop(4, { progress: 1, built: 1 }));
+    inside(id);
+    expect([rooms.waiting, standing()]).toEqual([true, []]);
+    vi.advanceTimersByTime(1100);
+    inside(id);
+    expect([rooms.waiting, standing().length]).toEqual([false, 1]);
+  });
+});
+
+describe("中にいる間に工房が変わったとき", () => {
+  test("段が上がると、新しい形ができるまで前の形を出しておき、替えたら前の形を捨てる。形が変わらない知らせでは作り直さない", async () => {
+    const { rooms, shade, build, inside, finishAll, asked, standing } = visit(), id = workshopId(4);
+    build(shop(4));
+    inside(id);
+    await finishAll();
+    inside(id);
+    const [first] = standing(), gone = vi.fn();
+    first!.traverse(o => { if (o instanceof Mesh) o.geometry.addEventListener("dispose", gone); });
+    build(shop(4, { progress: 5, built: 5 }));
+    inside(id);
+    expect([standing(), asked()]).toEqual([[first], []]);
+    // 入ってから 4 秒より長くたっていても、画面の側では組み立てない。
+    vi.advanceTimersByTime(60_000);
+    build(shop(4, { stage: 2 }));
+    inside(id);
+    expect([rooms.waiting, shade.hidden, standing(), asked()]).toEqual([false, true, [first], ["工房 4"]]);
+    expect(gone).not.toHaveBeenCalled();
+    await finishAll();
+    inside(id);
+    expect(standing().length).toBe(1);
+    expect(standing()[0]).not.toBe(first);
+    expect(gone).toHaveBeenCalled();
+  });
+});
+
+describe("シェーダー", () => {
+  test("部屋が届いたときに、その部屋の点の光の数で、部屋の材質・透かした材質・住人の分を作る。同じ数の光では作り直さない", async () => {
+    const { scene, fog, people, compiled, build, outside, inside, finishAll, standing } = visit();
+    build(shop(4));
+    outside(DOOR[TAVERN]);
+    expect(compiled).toEqual([]);
+    await finishAll();
+    // 酒場は 4 つ、案内所は 2 つ。部屋の中には霧がない。
+    expect(compiled.map(({ lights, fogged }) => [lights, fogged])).toEqual([[4, false], [4, false], [2, false], [2, false]]);
+    expect(compiled[1]!.target).toBe(people);
+    // 作り終えたら、町の霧と光を元に戻す。
+    expect([scene.fog, scene.children]).toEqual([fog, [people]]);
+    // 工房（1 段目）の点の光は、案内所と同じ 2 つ。
+    inside(workshopId(4));
+    await finishAll();
+    inside(workshopId(4));
+    expect(compiled.length).toBe(4);
+    // 実際の部屋に出てくる材質（看板の文字も）が、そのままのものも透かしたものも、全部入っている。
+    const kindsOf = (root: Object3D, faded: boolean) => {
+      const kinds = new Set<string>();
+      root.traverse(o => {
+        if (!(o instanceof Mesh)) return;
+        const m = o.material as MeshLambertMaterial;
+        if (m.transparent === faded) kinds.add([m.type, m.vertexColors, m.map !== null, ...Object.keys(o.geometry.attributes).sort()].join());
+      });
+      return [...kinds].sort();
+    };
+    const used = kindsOf(standing()[0]!, false);
+    expect(used.length).toBe(4);
+    for (const faded of [false, true]) expect(kindsOf(compiled[0]!.target, faded)).toEqual(used);
+  });
+
+  test("初めて使うときの処理も、入る前に済ませる。重ければ 1 フレームに 1 つずつ、軽ければまとめて", async () => {
+    const { rooms, gpu, outside, finishAll } = visit(), frame = () => {
+      outside(DOOR[TAVERN]);
+      return [gpu.used, rooms.prepared(TAVERN, []), rooms.prepared(OFFICE, [])];
+    };
+    frame();
+    await finishAll();
+    gpu.linked = false;
+    expect(frame()).toEqual([0, false, false]);
+    gpu.linked = true;
+    gpu.cost = 20;
+    // 部屋の材質と住人の 2 つずつ。
+    expect([frame(), frame(), frame()]).toEqual([[1, false, false], [2, true, false], [3, true, false]]);
+    expect([frame(), frame()]).toEqual([[4, true, true], [4, true, true]]);
+    const light = visit();
+    light.outside(DOOR[TAVERN]);
+    await light.finishAll();
+    light.outside(DOOR[TAVERN]);
+    expect(light.gpu.used).toBe(4);
+  });
+
+  test("できあがるまでは暗いまま待ち、4 秒たったら、できていなくても出す", async () => {
+    const { rooms, gpu, inside, finishAll } = visit();
+    gpu.linked = false;
+    inside(OFFICE);
+    await finishAll();
+    inside(OFFICE);
+    expect(rooms.waiting).toBe(true);
+    vi.advanceTimersByTime(4100);
+    inside(OFFICE);
+    expect(rooms.waiting).toBe(false);
+  });
+
+  test("描画がいったん止まって戻ったら、次に入る部屋の分を作り直す", async () => {
+    const { rooms, compiled, gpu, canvas, outside, inside, finishAll } = visit();
+    gpu.linked = false;
+    outside(DOOR[OFFICE]);
+    await finishAll();
+    const before = compiled.length;
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    gpu.linked = true;
+    inside(OFFICE);
+    expect(compiled.length).toBe(before + 2);
+    // 消えた分には触らず、作り直した分だけを使えるようにして、部屋を出す。
+    inside(OFFICE);
+    expect([gpu.used, rooms.waiting]).toEqual([2, false]);
+  });
+});

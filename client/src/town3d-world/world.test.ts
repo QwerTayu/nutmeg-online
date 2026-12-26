@@ -119,6 +119,18 @@ test("初めに何もできなくても、次に町が変わったときに、�
   expect(queue).toHaveLength(0);
 });
 
+test("町を建て終えたと言うのは、頼んだ形が全部届いてから。まだ何も頼んでいないうちは言わない", async () => {
+  const { world, queue, build, finishAll } = town();
+  await finishAll();
+  expect(world.built).toBe(false);
+  build(shop);
+  for (const { finish } of queue.splice(1)) finish();
+  await settled();
+  expect(world.built).toBe(false);
+  await finishAll();
+  expect(world.built).toBe(true);
+});
+
 test("形が 1 つもできなくても、毎フレーム材質を作り直さず、何かが建ったときに 1 回だけ作る", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { queue, compiled, build, finishAll, standBehind } = town(), look = () => standBehind([0, 0], 0);
