@@ -883,9 +883,14 @@ async function talking(page: Page, me: string, friends: readonly { peer: Peer; i
     const late = await page.evaluate<number>("window.drawnAt") - at;
     return { ok: early.there && early.now - at < shownMs && late >= shownMs && late < shownMs + 1500, early: early.now - at, late };
   };
-  const stampGone = await gone(traveler.id, "stamp", stamped.at, STAMP_SHOWN_MS);
+  // 写真を撮って回す間に、込んだ機械では 6 秒を超える。測る分は、ここで送り直す。
+  octocat.peer.send({ t: "say", text: "荷を降ろし終えました" });
+  traveler.peer.send({ t: "stamp", id: "clap" });
+  const [lastSaid, lastStamped] = [await said(octocat.id), await page.next("stamped", 3000, (m) => m.memberId === traveler.id)];
+  check(lastSaid !== undefined && lastStamped !== undefined && (await talkUntil(page, octocat.id, "t?.bubble?.text.includes('降ろし終え')")) && (await talkUntil(page, traveler.id, "t?.stamp != null")), "もう一度送ると、新しいひとこととスタンプが出る");
+  const stampGone = await gone(traveler.id, "stamp", lastStamped.at, STAMP_SHOWN_MS);
   check(stampGone.ok, `スタンプは ${STAMP_SHOWN_MS / 1000} 秒で消える`, stampGone);
-  const bubbleGone = await gone(octocat.id, "bubble", first.at, SAY_SHOWN_MS);
+  const bubbleGone = await gone(octocat.id, "bubble", lastSaid.at, SAY_SHOWN_MS);
   check(bubbleGone.ok, `吹き出しは ${SAY_SHOWN_MS / 1000} 秒で消える`, bubbleGone);
   for (let i = 0; i < 2; i++) await page.click("#turn-left");
   await settled(page);
