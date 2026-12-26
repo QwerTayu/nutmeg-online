@@ -123,13 +123,14 @@ export class Display3D {
     return this.closeUp.open || this.onFace(event);
   }
 
-  // 掲示板の文字の上か。手前の建物に隠れているところは、建物の方を押したと見る。
-  private onFace({ clientX, clientY }: MouseEvent): boolean {
+  // 掲示板の文字の上か。手前の建物に隠れているところと、手前に立っている人の上は、そちらを押したと見る。
+  private onFace(event: MouseEvent): boolean {
     if (!this.board.visible) return false;
+    const { clientX, clientY } = event;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
     this.caster.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), this.camera);
     const at = this.news.hit(this.caster);
-    return at !== undefined && !this.world.hidesBoard(this.camera.position, at);
+    return at !== undefined && !this.world.hidesBoard(this.camera.position, at) && this.people.at(event) === null;
   }
 
   private listen(): void {

@@ -119,7 +119,7 @@ export class Town3D {
     key.position.set(...DAY.sun);
     this.scene.add(hemi, key);
     this.world = new TownWorld(this.scene, renderer, key);
-    this.people = new People(parent, this.scene, town);
+    this.people = new People(parent, this.renderer.domElement, this.scene, town);
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
@@ -129,9 +129,9 @@ export class Town3D {
       this.held = step;
       this.walkByKey(step && turnStep(step, this.turns));
     }, event => this.display.holds(event));
-    // マウスのクリックで、そのマスへ歩く。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
+    // マウスのクリックで、そのマスへ歩く。ほかの人を押したときは歩かない。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
     this.renderer.domElement.addEventListener("pointerdown", event => {
-      if (event.pointerType === "touch" || event.button !== 0 || this.display.holds(event)) return;
+      if (event.pointerType === "touch" || event.button !== 0 || this.display.holds(event) || this.people.at(event) !== null) return;
       const rect = this.renderer.domElement.getBoundingClientRect();
       const tile = tileAtScreen(
         this.camera,

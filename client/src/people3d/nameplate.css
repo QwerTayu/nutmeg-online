@@ -1,5 +1,5 @@
 /* 3D の町の、頭の上の名前の札（client/src/people3d/nameplate.ts）。形は、見本の .nm-nameplate（docs/design/voxel/ui.css）に合わせる。
-   札は町の canvas の上、画面の欄（#game より後ろに書いてあるもの）の下に出し、押しても町に届くようにする。 */
+   札は町の canvas の上、画面の欄（#game より後ろに書いてあるもの）の下に出し、押しても町に届くようにする（だれを押したかは people.ts が決める）。 */
 .nameplates { position: absolute; inset: 0; overflow: hidden; isolation: isolate; pointer-events: none; }
 .nameplate {
   position: absolute;
@@ -24,3 +24,26 @@
 .nameplate svg { flex: none; width: 16px; height: 16px; color: var(--nm-role-danger-text); }
 .nameplate svg[hidden] { display: none; }
 .nameplate svg.on { color: var(--nm-role-positive); }
+
+/* 名前を出していないとき。丸だけを、札の中と同じ高さに出す。明るい石畳や人の顔の上でも形が分かるよう、暗い縁を付ける。 */
+.nameplate:not([data-named]) { padding: 0; background: none; }
+.nameplate:not([data-named]) span { display: none; }
+.nameplate:not([data-named]) i {
+  width: calc(var(--icon-size) - 4px);
+  height: calc(var(--icon-size) - 4px);
+  margin: 2px;
+  box-shadow: 0 0 0 2px var(--nm-role-nameplate-bg);
+}
+/* マイクの印は、丸の右下の隅に重ねる。色のほかに、切は暗い地、入は明るい地で見分けられるようにする。 */
+.nameplate:not([data-named]) svg {
+  position: absolute;
+  right: -4px;
+  bottom: 3px;
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  padding: 1.5px;
+  border-radius: 50%;
+  background: var(--nm-role-nameplate-bg);
+}
+.nameplate:not([data-named]) svg.on { background: var(--nm-role-positive); color: var(--nm-role-nameplate-bg); }
