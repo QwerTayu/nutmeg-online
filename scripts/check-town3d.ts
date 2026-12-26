@@ -371,8 +371,9 @@ type PersonDrawn = {
   facing: number;
   leg: number | null;
   head: { x: number; y: number; top: number; onScreen: boolean } | null;
-  // mic は、マイクの印が入（true）か切（false）か。印がなければ null。
-  plate: { left: number; right: number; top: number; bottom: number; name: string; hasIcon: boolean; mic: boolean | null } | null;
+  // name は、今出ている名前（丸いアイコンだけなら null）。icon は、アイコンの丸の場所。order は、重ねる順（大きいほど手前）。
+  // mic は、マイクの印が入（on）か切かと、その場所。印がなければ null。
+  plate: (Box & { name: string | null; icon: Box; hasIcon: boolean; mic: (Box & { on: boolean }) | null; order: number }) | null;
 };
 const peopleDrawn = (page: Page) => page.evaluate<PersonDrawn[]>("window.town3d.people()");
 const personDrawn = async (page: Page, id: string) => (await peopleDrawn(page)).find((p) => p.memberId === id);
@@ -389,7 +390,8 @@ async function sendTo(peer: Peer, id: string, tile: Tile) {
   return (await peer.next("moved", (m) => m.memberId === id)).motion;
 }
 
-// tile に立っている人の名前の札が、頭の上にあるか。足元（マスの真ん中）の真上で、背の高さだけ離れたところに、札の下の端がある。
+// tile に立っている人の名前の札（アイコンだけのときも、札と同じ高さの枠）が、頭の上にあるか。
+// 足元（マスの真ん中）の真上で、背の高さだけ離れたところに、枠の下の端がある。
 async function plateAboveHead(page: Page, id: string, tile: Tile) {
   await nextFrame(page);
   const person = await personDrawn(page, id);
@@ -401,7 +403,136 @@ async function plateAboveHead(page: Page, id: string, tile: Tile) {
   return { ok: centered && Math.abs(person.head.x - feet.x) < 16 && above > 40 && above < 100, feet, person };
 }
 
-// ほかの人は、ボクセルの住人と名前の札で出る。歩いている間は歩く動き、止まると待機の動きになり、札は頭の上についていく。
+// マウスを動かす。町の外（上の段）に置くと、だれにも重ねていないことになる。
+const pointAt = (page: Page, at: Point) => page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...at });
+const mouseAway = async (page: Page) => {
+  await pointAt(page, await center(page, "status"));
+  await nextFrame(page);
+};
+// 1 本の指で触れ、by だけなぞって、離す。
+async function touch(page: Page, at: Point, by: readonly number[] = []): Promise<void> {
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [at] });
+  for (const dx of by) {
+    await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + dx, y: at.y }] });
+    await sleep(30);
+  }
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+// at に置いた指を右へなぞって離し、ジョイスティックで歩いたか。歩き始めと、離して止まるときの moved を、どちらも読んでおく。
+async function dragWalks(page: Page, me: string, at: Point): Promise<boolean> {
+  await touch(page, at, [6, 12, 20, 30, 40]);
+  for (let i = 0; i < 2; i++) if ((await page.next("moved", 2000, (m) => m.memberId === me)) === undefined) return false;
+  return true;
+}
+const middleOf = ({ left, right, top, bottom }: Box): Point => ({ x: (left + right) / 2, y: (top + bottom) / 2 });
+// tile に立っている人の、胸のあたり（足元と頭の真ん中）と、アイコンの真ん中。
+async function bodyAndIcon(page: Page, id: string, tile: Tile): Promise<{ body: Point; icon: Point }> {
+  const { person, feet } = await plateAboveHead(page, id, tile);
+  return { body: { x: feet.x, y: (feet.y + person!.head!.y) / 2 }, icon: middleOf(person!.plate!.icon) };
+}
+
+// id の人に名前が出ているか・吹き出しが出ているかを、描いたフレームごとに書き留め始める。込んだ機械では 1 フレームが長いので、出ていた時間はフレームの時刻から数える。
+type NameFrame = { at: number; named: boolean; bubble: boolean };
+const nameFrames = (page: Page) => page.evaluate<NameFrame[]>("window.nameFrames");
+const watchName = (page: Page, id: string) => page.evaluate(`(() => {
+  cancelAnimationFrame(window.nameWatch);
+  window.nameFrames = [];
+  const by = (list) => list.find((p) => p.memberId === ${JSON.stringify(id)});
+  const read = () => {
+    const at = window.drawnAt;
+    if (at !== window.nameFrames.at(-1)?.at) window.nameFrames.push({ at, named: by(window.town3d.people())?.plate?.name != null, bubble: by(window.display3d.talks())?.bubble != null });
+    window.nameWatch = requestAnimationFrame(read);
+  };
+  read();
+})()`);
+
+// ほかの人は、ふだんは丸いアイコンだけを出す。マウスを重ねている間・タップしてから 4 秒・吹き出しが出ている間は、名前の札にする。
+// 人を押しても、そこへは歩かない。
+async function namesOnDemand(page: Page, me: string, friend: { peer: Peer; id: string; tile: Tile }): Promise<void> {
+  const { peer, id, tile } = friend;
+  const mine = (await personDrawn(page, me))!.plate!, quiet = (await personDrawn(page, id))!.plate!;
+  const size = quiet.icon.right - quiet.icon.left + 4; // 丸の外に 2 px の縁がある
+  check(mine.name === "広場の人" && quiet.name === null && size >= 20 && size <= 24 && quiet.right - quiet.left === size, `ほかの人はアイコンだけ（${size} px）、自分は名前つきで出る`, { mine, quiet });
+  check(mine.order > quiet.order, "名前の札は、ほかの人のアイコンより手前に出る", { mine: mine.order, icon: quiet.order });
+
+  const moves = page.movesSent, { body, icon } = await bodyAndIcon(page, id, tile);
+  for (const [name, at] of [["体", body], ["アイコン", icon]] as const) {
+    await pointAt(page, at);
+    const shown = await personUntil(page, id, 'p.plate?.name === "octocat"');
+    const over = await plateAboveHead(page, id, tile);
+    check(shown && over.ok && over.person!.plate!.order > mine.order, `${name}にマウスを重ねると、名前の札がいちばん手前に出る`, over);
+    await page.tap(at);
+    await mouseAway(page);
+    check((await personDrawn(page, id))?.plate?.name === null, `${name}からマウスを離すと、アイコンだけに戻る`, await personDrawn(page, id));
+  }
+  // 歩く道を送っていれば、サーバーから moved が返る。
+  check((await page.next("moved", 1000, (m) => m.memberId === me)) === undefined && page.movesSent === moves, "人をクリックしても、そこへは歩かない", { moves: page.movesSent - moves });
+
+  // スタンプだけのときは、アイコンのまま。名前を出しても、スタンプの場所は変わらず、どちらとも重ならない。
+  peer.send({ t: "stamp", id: "clap" });
+  const stampAndPlate = async () => {
+    await nextFrame(page);
+    return page.evaluate<{ stamp: Box | null; plate: PersonDrawn["plate"] }>(`(() => { const by = (list) => list.find((p) => p.memberId === ${JSON.stringify(id)}); return { stamp: by(window.display3d.talks())?.stamp ?? null, plate: by(window.town3d.people()).plate }; })()`);
+  };
+  check(await talkUntil(page, id, "t?.stamp?.hasImage && t.stamp.right - t.stamp.left > 43"), "スタンプを送ると、頭の上に出る");
+  const before = await stampAndPlate();
+  await pointAt(page, icon);
+  await personUntil(page, id, "p.plate?.name != null");
+  const after = await stampAndPlate();
+  await mouseAway(page);
+  check(before.plate?.name === null && after.plate?.name === "octocat" && before.stamp !== null && after.stamp !== null
+    && Math.abs(before.stamp.bottom - after.stamp.bottom) < 1 && before.stamp.bottom < before.plate.icon.top && after.stamp.bottom < after.plate.top,
+    "名前を出しても、スタンプは動かず、アイコンとも札とも重ならない", { before, after });
+
+  // 話すと、吹き出しと同じ間だけ名前が出る。
+  peer.send({ t: "say", text: "広場に着きました" });
+  await watchName(page, id);
+  check(await page.waitFor("window.nameFrames.at(-1).named && window.nameFrames.at(-1).bubble"), "話すと、吹き出しと一緒に名前の札が出る", await nameFrames(page));
+  const spoken = await plateAboveHead(page, id, tile), bubble = (await talks(page)).find((t) => t.memberId === id)?.bubble;
+  check(spoken.ok && bubble != null && bubble.bottom < spoken.person!.plate!.top, "吹き出しは、名前の札と重ならない", { spoken, bubble });
+  const gone = await page.waitFor("!window.nameFrames.at(-1).bubble", SAY_SHOWN_MS + 5000);
+  const uneven = (await nameFrames(page)).filter(({ named, bubble }) => named !== bubble);
+  check(gone && uneven.length === 0, "吹き出しが消えると、名前も同じフレームで消える", { gone, uneven });
+
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  for (const [name, at] of [["体", body], ["アイコン", icon]] as const) {
+    await watchName(page, id);
+    await touch(page, at);
+    check(await page.waitFor("window.nameFrames.some(({ named }) => named)"), `${name}を指でタップすると、名前の札が出る`, await personDrawn(page, id));
+    check(await page.waitFor("!window.nameFrames.at(-1).named", 10_000), "しばらくすると、アイコンだけに戻る");
+    // タップした時刻は、名前が出る前のフレームと、出たフレームの間にある。
+    const frames = await nameFrames(page), first = frames.findIndex(({ named }) => named), last = frames.findIndex(({ named }, i) => i > first && !named);
+    const least = frames[last - 1]!.at - frames[first]!.at, most = frames[last]!.at - frames[first - 1]!.at;
+    check(least < 4000 && most >= 4000, `名前が出ているのは 4 秒（${Math.round(least)}〜${Math.round(most)} ms の間）`, { least, most });
+  }
+  check((await page.next("moved", 500, (m) => m.memberId === me)) === undefined && page.movesSent === moves, "人をタップしても、そこへは歩かない", { moves: page.movesSent - moves });
+  // 人の上に置いた指でも、なぞればジョイスティックで歩ける。そのときは名前を出さない。
+  check(await dragWalks(page, me, body), "人の上から指をなぞると、ジョイスティックで歩く", { moves: page.movesSent - moves });
+  await nextFrame(page);
+  check((await personDrawn(page, id))?.plate?.name == null, "なぞったときは、名前を出さない", await personDrawn(page, id));
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+}
+
+// 掲示板の手前に立っている人のアイコンが、掲示板の文字に重なって見えるとき、そこを押すと、掲示板ではなく人を押したことになる。
+async function inFrontOfBoard(page: Page, me: string, { peer, id }: { peer: Peer; id: string }): Promise<void> {
+  // 掲示板から離れるほど、浅い角度で見えて、手前の人が文字に重なる。
+  await walkOnMap(page, me, { x: 21, y: 27 });
+  await mouseAway(page);
+  const tile = { x: 21, y: 19 };
+  await page.waitFor(`window.drawnAt > ${walkEndsAt(await sendTo(peer, id, tile)) + 300}`, 30000);
+  const middle = (await bodyAndIcon(page, id, tile)).icon, corners = await page.evaluate<Point[]>("window.display3d.board()");
+  // アイコンの丸の、上寄りのところ。
+  const icon = { x: middle.x, y: middle.y - 4 };
+  const over = Math.min(...corners.map(({ x }) => x)) < icon.x && icon.x < Math.max(...corners.map(({ x }) => x)) && corners[0]!.y < icon.y && icon.y < corners[2]!.y;
+  check(over, "掲示板の手前の人のアイコンが、文字に重なって見える", { icon, corners });
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await touch(page, icon);
+  check(await personUntil(page, id, "p.plate?.name != null"), "掲示板の手前の人をタップすると、名前の札が出る", await personDrawn(page, id));
+  check(await dragWalks(page, me, icon), "掲示板の手前の人から指をなぞると、掲示板の文を送らずに歩く");
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+}
+
+// ほかの人は、ボクセルの住人と丸いアイコンで出る。歩いている間は歩く動き、止まると待機の動きになり、アイコンは頭の上についていく。
 async function people(port: number): Promise<void> {
   const page = await Page.open(port, "about:blank");
   // 町との WebSocket を覚えておき、あとでボイスの知らせが届いたことにする（手元のサーバーは、ボイスの鍵がないと送らない）。
@@ -416,32 +547,40 @@ async function people(port: number): Promise<void> {
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
   const mine = await walkOnMap(page, me, { x: 20, y: 21 });
-  check((await plateAboveHead(page, me, mine)).ok, "自分の頭の上に、名前の札が出る", await plateAboveHead(page, me, mine));
+  await mouseAway(page);
+  const own = await plateAboveHead(page, me, mine);
+  check(own.ok && own.person?.plate?.name === "広場の人", "自分の頭の上に、名前の札が出る", own);
 
   // アイコンが読めるよう、GitHub のドキュメントの見本の人（octocat）の ID で入る（check:avatars と同じ）。
   const octocat = "583231";
   const friend = await Peer.connect(ws, "octocat", octocat, { town });
   await friend.next("snapshot");
   check(await personUntil(page, octocat, "p?.leg != null"), "町に入った人の、3D の住人が出る");
-  check((await personDrawn(page, octocat))?.plate === null, "画面の外にいる人の札は出さない", await personDrawn(page, octocat));
+  check((await personDrawn(page, octocat))?.plate === null, "画面の外にいる人のアイコンは出さない", await personDrawn(page, octocat));
 
   const tile = { x: 18, y: 22 };
   const motion = await sendTo(friend, octocat, tile);
   check(await personUntil(page, octocat, 'p.gait === "walk" && Math.abs(p.leg) > 0.5'), "歩いている間は、足を振る");
-  check(await personUntil(page, octocat, "p.plate !== null", 30000), "画面に入ると、名前の札が出る");
+  check(await personUntil(page, octocat, "p.plate !== null", 30000), "画面に入ると、アイコンが出る");
   check(await personUntil(page, octocat, 'p.gait === "idle" && Math.abs(p.leg) < 0.1', 30000), "着くと、待機の動きになる");
   const [from, to] = motion.path.slice(-2) as [Tile, Tile];
   const heading = Math.atan2(to.x - from.x, to.y - from.y);
   check(await personUntil(page, octocat, `Math.cos(p.facing - ${heading}) > 0.99`), "進んだ向きを向いて止まる", { heading, person: await personDrawn(page, octocat) });
   const before = await plateAboveHead(page, octocat, tile);
-  check(before.ok && before.person?.plate?.name === "octocat", "止まった人の頭の上に、名前の札がある", before);
-  check(await personUntil(page, octocat, "p.plate?.hasIcon", 15000), "札に GitHub のアイコンが出る");
+  const above = before.person?.plate && middleOf(before.person.plate.icon);
+  check(before.ok && before.person?.plate?.name === null && Math.abs(above!.x - before.person.head!.x) < 1, "止まった人の頭の上に、アイコンだけがある", before);
+  check(await personUntil(page, octocat, "p.plate?.hasIcon", 15000), "アイコンは、GitHub のアイコンになる");
   for (let i = 0; i < 2; i++) await page.click("#turn-right");
   check(await settled(page), "90 度回す");
   const after = await plateAboveHead(page, octocat, tile);
-  check(after.ok && Math.hypot(after.feet.x - before.feet.x, after.feet.y - before.feet.y) > 48, "回したあとも、札は頭の上についている", { before, after });
+  check(after.ok && Math.hypot(after.feet.x - before.feet.x, after.feet.y - before.feet.y) > 48, "回したあとも、アイコンは頭の上についている", { before, after });
   for (let i = 0; i < 2; i++) await page.click("#turn-left");
   check(await settled(page), "向きを戻す");
+  await namesOnDemand(page, me, { peer: friend, id: octocat, tile });
+  await inFrontOfBoard(page, me, { peer: friend, id: octocat });
+  // 2 人とも、元のマスに戻る。
+  await walkOnMap(page, me, mine);
+  await page.waitFor(`window.drawnAt > ${walkEndsAt(await sendTo(friend, octocat, tile)) + 300}`, 30000);
 
   // 大勢いても、住人は 1 回でまとめて描く。
   const drawing = async () => {
@@ -449,9 +588,9 @@ async function people(port: number): Promise<void> {
     return page.evaluate<{ calls: number; triangles: number }>("(({ calls, triangles }) => ({ calls, triangles }))(window.town3d.info())");
   };
   const two = await drawing();
-  // 自分のまわりの、1 つおきのマスに立たせる。
+  // 自分のまわりの、1 つおきのマスに立たせる。自分と octocat のマスは空けておく。
   const spots: Tile[] = [];
-  for (let y = 18; y <= 25; y++) for (let x = 16 + (y % 2); x <= 24; x += 2) if (OUTDOOR.walkable({ x, y }) && !(x === mine.x && y === mine.y)) spots.push({ x, y });
+  for (let y = 18; y <= 25; y++) for (let x = 16 + (y % 2); x <= 24; x += 2) if (OUTDOOR.walkable({ x, y }) && ![mine, tile].some((taken) => x === taken.x && y === taken.y)) spots.push({ x, y });
   const crowd = await Promise.all(Array.from({ length: 28 }, async (_, i) => {
     const id = freshMemberId();
     const peer = await Peer.connect(ws, `旅人 ${i + 1}`, id, { town });
@@ -463,16 +602,37 @@ async function people(port: number): Promise<void> {
   const thirty = await drawing();
   // 鴎と煙は動いて画面に出入りするので、その分は数回ゆれる。28 人を別々に描けば、28 回より多く増える。
   check(thirty.calls <= two.calls + 5, `30 人いても、描く回数は 2 人のときとほぼ同じ（2 人 ${two.calls} 回・三角形 ${two.triangles}、30 人 ${thirty.calls} 回・三角形 ${thirty.triangles}）`, { two, thirty });
+  await mouseAway(page);
   await shot(page, "people-plaza");
+  check((await peopleDrawn(page)).every((p) => p.plate === null || (p.plate.name !== null) === (p.memberId === me)), "30 人いても、名前が出ているのは自分だけ", await peopleDrawn(page));
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await touch(page, (await bodyAndIcon(page, octocat, tile)).icon);
+  check(await personUntil(page, octocat, 'p.plate?.name === "octocat"'), "人の間でも、タップした人の名前が出る");
+  await shot(page, "people-tapped");
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
   for (let i = 0; i < 3; i++) await page.click("#turn-right");
   await settled(page);
   await shot(page, "people-plaza-right-135");
+  for (let i = 0; i < 3; i++) await page.click("#turn-left");
+  await settled(page);
 
-  const mics = async () => ((await nextFrame(page)), [(await personDrawn(page, me))?.plate?.mic, (await personDrawn(page, octocat))?.plate?.mic]);
-  check(JSON.stringify(await mics()) === "[null,null]", "ボイスを使えないときは、札にマイクの印を出さない", await mics());
+  const mics = async () => ((await nextFrame(page)), (await peopleDrawn(page)).filter((p) => p.plate !== null));
+  check((await mics()).every((p) => p.plate!.mic === null), "ボイスを使えないときは、札にもアイコンにもマイクの印を出さない", await mics());
   const voice = JSON.stringify({ t: "voice", speakers: [{ memberId: octocat, sessionId: "check" }] });
   await page.evaluate(`void window.townSocket.dispatchEvent(new MessageEvent("message", { data: ${JSON.stringify(voice)} }))`);
-  check(JSON.stringify(await mics()) === "[false,true]", "ボイスを使えるときは、マイクの入と切の印を札に出す", await mics());
+  const marked = await mics();
+  check(marked.length > 10 && marked.every((p) => p.plate!.mic?.on === (p.memberId === octocat)) && marked.some((p) => p.memberId === octocat), "ボイスを使えるときは、マイクの入と切の印を、札にもアイコンにも出す", marked);
+  // アイコンの右下の隅に重ね、アイコンの絵を隠さない大きさにする。
+  check(marked.filter((p) => p.memberId !== me).every(({ plate }) => {
+    const { icon } = plate!, mic = plate!.mic!, at = middleOf(mic), middle = middleOf(icon);
+    return overlap(mic, icon) && at.x > middle.x + 5 && at.y > middle.y + 5 && mic.right - mic.left <= 14;
+  }), "アイコンだけの人のマイクの印は、右下の隅に小さく出す", marked);
+
+  // 大勢の間でも、見えている地面を押せば、そこへ歩く。人は 1 つおきのマスにいるので、マスの境目のあたりは、体の間から地面が見える。
+  await page.tap(await page.evaluate<Point>("window.tileOnScreen({ x: 19.45, y: 23 })"));
+  const between = await page.next("moved", 3000, (m) => m.memberId === me);
+  const reached = between?.motion.path.at(-1);
+  check(reached?.x === 19 && reached.y === 23, "30 人の間でも、見えている地面を押すと、そこへ歩く", between?.motion.path);
 
   for (const { peer } of crowd) await peer.close();
   await friend.close();

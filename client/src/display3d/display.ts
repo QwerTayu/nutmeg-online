@@ -33,7 +33,7 @@ export class Display3D {
     scene: Scene,
     private readonly camera: PerspectiveCamera,
     private readonly town: TownConnection,
-    people: People,
+    private readonly people: People,
     world: TownWorld,
   ) {
     this.talk = new TalkLayer(parent, town, people);
@@ -71,12 +71,13 @@ export class Display3D {
     this.talk.show(size, covered, now);
   }
 
-  // 掲示板の文字の上か。ここを押したときは、歩かずに文を送る。
-  holds({ clientX, clientY }: MouseEvent): boolean {
+  // 掲示板の文字の上か（手前に立っている人の上は除く）。ここを押したときは、歩かずに文を送る。
+  holds(event: MouseEvent): boolean {
     if (!this.board.visible) return false;
+    const { clientX, clientY } = event;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
     this.caster.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), this.camera);
-    return this.news.holds(this.caster);
+    return this.news.holds(this.caster) && this.people.at(event) === null;
   }
 
   private listen(): void {

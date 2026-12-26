@@ -8,17 +8,30 @@ import {
   roleHex,
   settle,
 } from "@nutmeg/shared";
-import { Mesh, MeshBasicMaterial, type PerspectiveCamera, RingGeometry, type Scene, Vector3 } from "three";
+import {
+  InstancedMesh,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  PerspectiveCamera,
+  Raycaster,
+  RingGeometry,
+  type Scene,
+  Vector2,
+  Vector3,
+} from "three";
 import type { TownConnection } from "../connection";
 import type { Size } from "../framing";
+import { stickDirection } from "../stick";
 import { VOXELS, worldOf } from "../view3d";
 import { Crowd } from "./crowd";
 import { dice, lookOf } from "./look";
 import { type Gait, pose } from "./motion";
-import { NAMEPLATE_HEIGHT, Nameplate, nameplateLayer } from "./nameplate";
+import { ICON_SIZE, NAMEPLATE_HEIGHT, Nameplate, nameplateLayer } from "./nameplate";
+import { type Badge, LEVEL, type Naming, badgeAt, levelOf } from "./naming";
 import { type Figure, build } from "./rig";
 
-// 3D の町にいる人（ボットを含む）。ボクセルの住人と、頭の上の名前の札と、自分の足元の輪を描く。
+// 3D の町にいる人（ボットを含む）。ボクセルの住人と、頭の上の名前の札（ほかの人は、ふだんは丸いアイコンだけ）と、自分の足元の輪を描く。
 // 毎フレーム、show（人を動かす）→ カメラを置く → label（札を頭の上に置く）の順に呼ぶ（client/src/town3d.ts）。
 
 // 向きを変える速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
@@ -37,7 +50,7 @@ export type Head = {
   // 頭のすぐ上（名前の札の下の端の真ん中）。
   readonly x: number;
   readonly y: number;
-  // 名前の札の上の端。吹き出しとスタンプは、ここから上に積む。
+  // 名前の札の上の端。吹き出しとスタンプは、ここから上に積む。アイコンだけを出しているときも同じ高さなので、名前を出しても動かない。
   readonly top: number;
   // 頭が画面の中にあるか。外なら、名前の札は出していない。
   readonly onScreen: boolean;
@@ -60,7 +73,12 @@ type Person = {
   gait: Gait;
   gaitSeconds: number;
   head: Head | null;
+  // カメラに近いほど大きい（label が決める）。
+  near: number;
 };
+
+// 町の canvas の上の場所（CSS px。左上が 0,0）。
+type Spot = { readonly x: number; readonly y: number };
 
 // 進む向き。歩き終えていれば、最後に進んだ向き。扉をくぐったあとのように、1 歩も歩いていなければ undefined。
 export function headingOf({ path }: Motion, next: number): number | undefined {
@@ -77,6 +95,7 @@ export function turnToward(facing: number, heading: number, rate: number): numbe
 
 export class People {
   private readonly town: TownConnection;
+  private readonly scene: Scene;
   private readonly crowd = new Crowd();
   private readonly layer: HTMLElement;
   private readonly ring = new Mesh(
@@ -87,11 +106,21 @@ export class People {
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
   private shownAt: number | undefined;
   private readonly above = new Vector3();
+  // 最後に描いたときのカメラと、画面の大きさと、頭の上に出したもの。押した人は、今見えている絵の上で選ぶ。
+  private camera = new PerspectiveCamera();
+  private size: Size = { width: 0, height: 0 };
+  private badges: readonly Badge[] = [];
+  private readonly caster = new Raycaster();
+  // 町の上にあるマウスの場所。なければ undefined。
+  private mouse: Spot | undefined;
+  private tapped: Naming["tapped"];
 
-  constructor(parent: HTMLElement, scene: Scene, town: TownConnection) {
+  constructor(parent: HTMLElement, canvas: HTMLCanvasElement, scene: Scene, town: TownConnection) {
     this.town = town;
+    this.scene = scene;
     this.layer = nameplateLayer(parent);
     scene.add(this.crowd.mesh, this.ring);
+    this.listen(canvas);
   }
 
   // 全員を、今いるところに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人は消す。
@@ -138,9 +167,10 @@ export class People {
   }
 
   // 名前の札を、頭の上に置く。カメラを置いたあとに呼ぶ。size は町の canvas の CSS の大きさ。
-  label(camera: PerspectiveCamera, { width, height }: Size): void {
-    const { above } = this;
-    for (const person of this.people.values()) {
+  label(camera: PerspectiveCamera, size: Size): void {
+    const { above } = this, { you, said } = this.town, { width, height } = size;
+    const badges: Badge[] = [];
+    for (const [memberId, person] of this.people) {
       person.head = null;
       above.copy(person.feet).setY(person.feet.y + (person.figure?.top ?? USUAL_TOP) + PLATE_GAP);
       const distance = above.distanceTo(camera.position);
@@ -150,9 +180,32 @@ export class People {
         const x = ((above.x + 1) / 2) * width, y = ((1 - above.y) / 2) * height;
         person.head = { x, y, top: y - NAMEPLATE_HEIGHT, onScreen: x >= 0 && x <= width && y >= 0 && y <= height };
       }
-      if (person.head?.onScreen) person.plate.place(person.head.x, person.head.y, Math.round(camera.far - distance));
-      else person.plate.hide();
+      person.near = camera.far - distance;
+      if (!person.head?.onScreen) continue;
+      const { x, y } = person.head, center = { memberId, x, y: y - NAMEPLATE_HEIGHT / 2 };
+      // ほかの人は、名前を出している間も、アイコンの丸だけを押したと見る。名前の下に隠れた隣の人へも、マウスを動かせば移れる。
+      badges.push(memberId === you
+        ? { ...center, width: person.plate.width, radius: NAMEPLATE_HEIGHT / 2, order: LEVEL.named * camera.far + person.near }
+        : { ...center, width: ICON_SIZE, radius: ICON_SIZE / 2, order: person.near });
     }
+    this.camera = camera;
+    this.size = size;
+    this.badges = badges;
+    const hovered = this.mouse === undefined ? null : this.seenAt(this.mouse);
+    for (const [memberId, { head, near, plate }] of this.people) {
+      if (!head?.onScreen) {
+        plate.hide();
+        continue;
+      }
+      const level = levelOf(memberId, { you, hovered, tapped: this.tapped, said }, this.shownAt ?? 0);
+      plate.place(head.x, head.y, Math.round(level * camera.far + near), level !== LEVEL.icon);
+    }
+  }
+
+  // 町の canvas のここに見えている、ほかの人。いなければ（自分のときも）null。ここを押したときは、歩かずに名前を出す。
+  at({ offsetX, offsetY }: MouseEvent): MemberId | null {
+    const memberId = this.seenAt({ x: offsetX, y: offsetY });
+    return memberId === this.town.you ? null : memberId;
   }
 
   // 頭の上に吹き出しやスタンプを出すときの、その人の頭の位置。label のあとに読む。
@@ -171,6 +224,50 @@ export class People {
     }));
   }
 
+  // マウスを重ねている人と、タップした人を覚える。
+  private listen(canvas: HTMLCanvasElement): void {
+    // 人の上に置いた指でも、なぞればジョイスティックで歩ける（client/src/stick.ts）。倒さずに離したときだけ、タップと見る。
+    let press: (Spot & { readonly pointerId: number; readonly memberId: MemberId }) | undefined;
+    canvas.addEventListener("pointerdown", event => {
+      const memberId = event.pointerType === "mouse" ? null : this.at(event);
+      if (memberId !== null) press = { pointerId: event.pointerId, memberId, x: event.offsetX, y: event.offsetY };
+    });
+    canvas.addEventListener("pointermove", event => {
+      if (event.pointerType === "mouse") this.mouse = { x: event.offsetX, y: event.offsetY };
+      else if (press?.pointerId === event.pointerId && stickDirection(event.offsetX - press.x, event.offsetY - press.y)) press = undefined;
+    });
+    canvas.addEventListener("pointerleave", event => { if (event.pointerType === "mouse") this.mouse = undefined; });
+    canvas.addEventListener("pointercancel", event => { if (press?.pointerId === event.pointerId) press = undefined; });
+    canvas.addEventListener("pointerup", event => {
+      if (press?.pointerId !== event.pointerId) return;
+      this.tapped = { memberId: press.memberId, at: this.shownAt ?? 0 };
+      press = undefined;
+    });
+  }
+
+  // 画面のこの場所に見えている人（自分も含む）。
+  private seenAt({ x, y }: Spot): MemberId | null {
+    const { caster, camera, size, crowd, scene } = this;
+    // 札とアイコンは HTML で重ねているので、どの体よりも手前に見える。
+    const badge = badgeAt(this.badges, x, y);
+    if (badge !== null) return badge;
+    // だれも映っていない（画面の大きさが 0 のあいだも）。
+    if (this.badges.length === 0) return null;
+    caster.far = Infinity;
+    caster.setFromCamera(new Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), camera);
+    const hit = crowd.at(caster);
+    if (hit === null) return null;
+    // 建物・壁・掲示板に隠れた体は、見えていないので選ばない。透かしている物の向こうは見える。
+    // 木や街灯（InstancedMesh）は見ない。映るものだけを詰め直す（client/src/town3d-world/scatter.ts）ので、three.js が覚えている囲む球と合わない。
+    const solid: Mesh[] = [];
+    scene.traverseVisible(thing => {
+      if (thing instanceof Mesh && !(thing instanceof InstancedMesh) && thing !== crowd.mesh && !(thing.material as Material).transparent) solid.push(thing);
+    });
+    caster.far = hit.distance;
+    if (caster.intersectObjects(solid, false).length > 0) return null;
+    return [...this.people].find(([, { figure }]) => figure === hit.figure)?.[0] ?? null;
+  }
+
   private meet({ memberId }: Presence): Person {
     const person: Person = {
       plate: new Nameplate(this.layer, memberId, memberId === this.town.you),
@@ -183,6 +280,7 @@ export class People {
       gait: "idle",
       gaitSeconds: GAIT_SECONDS,
       head: null,
+      near: 0,
     };
     this.people.set(memberId, person);
     return person;
