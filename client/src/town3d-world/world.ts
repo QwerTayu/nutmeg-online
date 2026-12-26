@@ -69,6 +69,7 @@ export class TownWorld {
   private readonly ship = new Group();
   // 掲示板。文字の面は、町の表示物（client/src/display3d/）が付ける。
   readonly board = new Group();
+  private boardVeiled: Veiled | undefined;
   // 鐘楼。中の形は showBelfry で替える。
   readonly tower = new Group();
   private readonly root = new Group();
@@ -165,7 +166,13 @@ export class TownWorld {
     if (this.root.visible) this.renderer.shadowMap.needsUpdate = true;
   }
 
-  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいなければ undefined）。
+  // from から見て、掲示板の上の点 to が、建物や木の向こうに隠れているか。半透明にしている物は、見えると数える。
+  // 掲示板の屋根と柱は数えない。かさは粗い格子なので、見えている面の縁のそばまで、隠れたことになる。
+  hidesBoard(from: Vector3, to: Vector3): boolean {
+    return this.veil.hides(from, to, this.boardVeiled);
+  }
+
+  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいないときと、自分を見せなくてよいときは undefined）。
   frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
     if (!this.root.visible) return;
     if (!this.calm.matches) this.time += seconds;
@@ -199,9 +206,12 @@ export class TownWorld {
       this.spare.add(new Mesh(point, faint));
     }
     this.renderer.compile(this.spare, camera, this.scene);
+    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
+    this.renderer.compile(this.board, camera, this.scene);
   }
 
   // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
+  // 掲示板に寄ったときだけは水平に見るので空が映り、背景の色（client/src/town3d.ts）がそのまま空になる。
   private light(scene: Scene): void {
     const { key, rim, renderer } = this, { shadow } = key, center = new Vector3(SIZE / 2, 0, SIZE / 2);
     key.target.position.copy(center);
@@ -246,7 +256,7 @@ export class TownWorld {
   private furnish(): void {
     const { builder, materials } = this;
     this.furnished = true;
-    this.make(builder("shape", ["board"]), packed => this.stand(packed, 0, 0, this.board));
+    this.make(builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
     this.make(builder("shape", ["caravel"]), packed => {
       // 船体の底は、海の面より 9 ボクセル下
       const { group } = this.stand(packed, 0, 0, this.ship);
