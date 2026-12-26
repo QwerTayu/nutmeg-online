@@ -25,9 +25,10 @@ export class Harbor {
   }
 
   // ほかの人が船に乗った。自分が町に入る前に出た船は、泊まっているところを見せているので、途中からは動かさない。
+  // 自分がまだ船の上にいる間に出た船も見せない。覚え替えると、一緒に乗っている人が甲板から消える。
   join(voyage: Voyage): void {
     if (voyage.sailedAt !== this.voyage?.sailedAt) {
-      if (voyage.sailedAt < this.enteredAt) return;
+      if (voyage.sailedAt < Math.max(this.enteredAt, this.landedAt)) return;
       this.rejoined.clear();
     }
     this.voyage = voyage;

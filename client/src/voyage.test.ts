@@ -41,6 +41,19 @@ describe("着いた知らせ", () => {
     expect(harbor.takeArrived(1000 + MOORED_MS, members, me)).toEqual([]);
   });
 
+  test("自分の船が港に着く前に、ほかの船が出ても、一緒に乗っている人を忘れない", () => {
+    const harbor = new Harbor();
+    harbor.enter({ sailedAt: 1000, riders: [me, ann] }, 1500);
+    // 描き始めるのが遅れて、自分の船旅は 20 秒に終わる。
+    harbor.landedAt = 20_000;
+    harbor.join({ sailedAt: 9000, riders: [ben] });
+    expect(harbor.voyage?.riders).toEqual([me, ann]);
+    expect(harbor.takeArrived(20_000, members, me)).toEqual(["octocat"]);
+    // 着いたあとに出た船は、いつもどおり見せる。
+    harbor.join({ sailedAt: 21_000, riders: [ben] });
+    expect(harbor.voyage?.riders).toEqual([ben]);
+  });
+
   test("文は、人数に合わせる", () => {
     expect(arrivalNews(["octocat"])).toBe("octocatさんが船で着きました");
     expect(arrivalNews(["octocat", "旅人"])).toBe("octocatさんと旅人さんが船で着きました");
