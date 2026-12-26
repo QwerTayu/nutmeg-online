@@ -21,7 +21,7 @@ async function walk(page: Page, other: Page) {
   await reload();
   const hint = 'document.querySelector("#stick-hint").offsetWidth > 0';
   const hidden = '!document.querySelector("#stick").offsetWidth';
-  check(await page.evaluate<boolean>(hint + " && " + hidden), "初回は案内だけが出る");
+  check(await page.waitFor(hint + " && " + hidden), "初回は案内だけが出る");
   let x = 195, y = 422;
   const touch = (type: string, dx = 0, dy = 0) => page.send("Input.dispatchTouchEvent", {
     type, touchPoints: type === "touchEnd" ? [] : [{ x: x + dx, y: y + dy }],

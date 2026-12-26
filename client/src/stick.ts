@@ -39,13 +39,21 @@ export function listenForStick(turn: (step?: Tile) => void, blocked: () => unkno
   const hint = document.querySelector<HTMLElement>("#stick-hint")!;
   const hideHint = () => { hint.hidden = true; };
   if (matchMedia("(pointer: coarse)").matches) {
-    try {
-      if (firstHint(localStorage)) {
-        hint.hidden = false;
-        const timer = setTimeout(hideHint, 6000);
-        signal.addEventListener("abort", () => clearTimeout(timer));
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // 案内は 1 回しか出さない。船の画面（client/loading/）の下に出して終わらないように、開くまで待つ。
+    const offer = () => {
+      if (window.loading?.over === false) {
+        timer = setTimeout(offer, 200);
+        return;
       }
-    } catch { /* 保存できない端末では案内を省く。 */ }
+      try {
+        if (!firstHint(localStorage)) return;
+        hint.hidden = false;
+        timer = setTimeout(hideHint, 6000);
+      } catch { /* 保存できない端末では案内を省く。 */ }
+    };
+    offer();
+    signal.addEventListener("abort", () => clearTimeout(timer));
   }
   const input = stickInput(step => {
     if (step) hideHint();

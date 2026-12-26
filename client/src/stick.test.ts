@@ -77,3 +77,29 @@ test.each([[195, 422], [2, 3]])("指を置いた (%i, %i) を中心にし、離�
     vi.unstubAllGlobals();
   }
 });
+
+test("初めの案内は、船の画面（client/loading/）が開いてから出し、6 秒で消す", () => {
+  vi.useFakeTimers();
+  const canvas = Object.assign(new EventTarget(), { hasPointerCapture: () => false });
+  const hint = { hidden: true }, base = { hidden: true, style: {}, querySelector: () => ({ style: {} }) }, saved = new Map<string, string>();
+  const parts: Record<string, unknown> = { "#game canvas": canvas, "#stick": base, "#stick-hint": hint };
+  const page = Object.assign(new EventTarget(), { loading: { over: false } }), controller = new AbortController();
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  vi.stubGlobal("document", { querySelector: (selector: string) => parts[selector] });
+  vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
+  try {
+    listenForStick(() => {}, () => false, () => false, controller.signal);
+    vi.advanceTimersByTime(10_000);
+    expect([hint.hidden, saved.size]).toEqual([true, 0]);
+    page.loading.over = true;
+    vi.advanceTimersByTime(1000);
+    expect(hint.hidden).toBe(false);
+    vi.advanceTimersByTime(6000);
+    expect(hint.hidden).toBe(true);
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
