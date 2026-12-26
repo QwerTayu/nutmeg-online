@@ -39,6 +39,8 @@ import { type Figure, build } from "./rig";
 const TURN_SPEED = 14;
 // 歩く動きと待機の動きを切り替えるときに、前の姿勢から移る時間（秒）。
 const GAIT_SECONDS = 0.12;
+// マウスがだれの上にあるかを調べ直す間隔（ミリ秒）。
+const HOVER_MS = 100;
 // 頭のいちばん高いところと、札の間（ボクセル）。カメラは斜め上から見下ろすので、頭の奥の縁や帽子のつばは、頭の真ん中より上に映る。その分を空ける。
 const PLATE_GAP = 5;
 // まだ組み立てていない人の背（ボクセル）。
@@ -118,6 +120,8 @@ export class People {
   private readonly caster = new Raycaster();
   // 町の上にあるマウスの場所。なければ undefined。
   private mouse: Spot | undefined;
+  // マウスを重ねている人と、それを調べた時刻。
+  private hovered: { readonly memberId: MemberId | null; readonly at: number } | undefined;
   private tapped: Naming["tapped"];
 
   constructor(parent: HTMLElement, canvas: HTMLCanvasElement, scene: Scene, town: TownConnection) {
@@ -176,6 +180,8 @@ export class People {
   label(camera: PerspectiveCamera, size: Size): void {
     const { above } = this, { you, said } = this.town, { width, height } = size;
     const badges: Badge[] = [];
+    // マウスを重ねた人のほかの、重なる順。押したところの人も、この見えている順で選ぶ。
+    const levelFor = (memberId: MemberId, hovered: MemberId | null) => levelOf(memberId, { you, hovered, tapped: this.tapped, said }, this.shownAt ?? 0);
     for (const [memberId, person] of this.people) {
       person.head = null;
       above.copy(person.feet).setY(person.feet.y + (person.figure?.top ?? USUAL_TOP) + PLATE_GAP);
@@ -188,22 +194,26 @@ export class People {
       }
       person.near = camera.far - distance;
       if (!person.head?.onScreen) continue;
-      const { x, y } = person.head, center = { memberId, x, y: y - NAMEPLATE_HEIGHT / 2 };
+      const { x, y } = person.head, center = { memberId, x, y: y - NAMEPLATE_HEIGHT / 2, order: levelFor(memberId, null) * camera.far + person.near };
       // ほかの人は、名前を出している間も、アイコンの丸だけを押したと見る。名前の下に隠れた隣の人へも、マウスを動かせば移れる。
       badges.push(memberId === you
-        ? { ...center, width: person.plate.width, radius: NAMEPLATE_HEIGHT / 2, order: LEVEL.named * camera.far + person.near }
-        : { ...center, width: ICON_SIZE, radius: ICON_SIZE / 2, order: person.near });
+        ? { ...center, width: person.plate.width, radius: NAMEPLATE_HEIGHT / 2 }
+        : { ...center, width: ICON_SIZE, radius: ICON_SIZE / 2 });
     }
     this.camera = camera;
     this.size = size;
     this.badges = badges;
-    const hovered = this.mouse === undefined ? null : this.seenAt(this.mouse);
+    // だれの上かを調べるには、人と町の形をひととおり見るので、毎フレームは調べない。つなぎ直すと、時計は戻ることがある。
+    const now = this.shownAt ?? 0;
+    if (this.mouse === undefined) this.hovered = undefined;
+    else if (this.hovered === undefined || Math.abs(now - this.hovered.at) >= HOVER_MS) this.hovered = { memberId: this.seenAt(this.mouse), at: now };
+    const hovered = this.hovered?.memberId ?? null;
     for (const [memberId, { head, near, plate }] of this.people) {
       if (!head?.onScreen) {
         plate.hide();
         continue;
       }
-      const level = levelOf(memberId, { you, hovered, tapped: this.tapped, said }, this.shownAt ?? 0);
+      const level = levelFor(memberId, hovered);
       plate.place(head.x, head.y, Math.round(level * camera.far + near), level !== LEVEL.icon);
     }
   }

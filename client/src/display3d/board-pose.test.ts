@@ -40,6 +40,13 @@ describe("boardWidth", () => {
   });
 });
 
+test.each([[390, 844], [844, 390]])("%i×%i の画面で、「戻る」を出していなければ、欄の間いっぱいに収める", (width, height) => {
+  const face = boardWidth({ width, height }, covered, undefined);
+  expect(face).toBeGreaterThanOrEqual(widthOn(width, height));
+  expect(face).toBeLessThanOrEqual(width - 8);
+  expect(face / ASPECT).toBeLessThanOrEqual(height - covered.top - covered.bottom);
+});
+
 describe("boardPose", () => {
   test.each([[390, 844], [844, 390], [1440, 900]])("%i×%i の画面で、面の 4 つの角が、決めた幅の長方形に映る", (width, height) => {
     const center = new Vector3(494.5, 39, 393.1), face = widthOn(width, height), camera = cameraOf(boardPose(center, face, height), { width, height });

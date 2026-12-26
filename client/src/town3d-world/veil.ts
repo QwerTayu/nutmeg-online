@@ -87,11 +87,12 @@ export function faintOf(material: Material, opacity: number): Material {
   return copy;
 }
 // root の下の Mesh を、まとめて半透明にする。root に あとから足した Mesh（看板の文字など）も一緒に変わる。
+// 自分で濃さを決めている Mesh（掲示板に寄ったときに重ねる面）は、userData.ownOpacity を付けて外す。
 export function fader(root: Group): (opacity: number) => void {
   const own = new Map<Mesh | InstancedMesh, Material>();
   return opacity => {
     root.traverse(thing => {
-      if (!(thing instanceof Mesh) || Array.isArray(thing.material)) return;
+      if (!(thing instanceof Mesh) || Array.isArray(thing.material) || thing.userData.ownOpacity) return;
       const mesh = thing as Mesh, was = own.get(mesh);
       if (opacity === 1) {
         if (was === undefined) return;

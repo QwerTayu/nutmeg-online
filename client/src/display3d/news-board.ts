@@ -164,6 +164,8 @@ export class NewsBoard {
     this.overMaterial.depthWrite = false;
     this.over.position.set(0, 0, LIFT);
     this.over.visible = false;
+    // 掲示板を半透明にするとき（client/src/town3d-world/veil.ts）に、材質を差し替えさせない。
+    this.over.userData.ownOpacity = true;
     this.face.add(this.over);
   }
 

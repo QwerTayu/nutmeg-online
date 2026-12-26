@@ -14,10 +14,15 @@ export class CloseUp {
   private progress = 0;
   // 寄る前に、フォーカスがあったところ。
   private before: HTMLElement | undefined;
+  // 寄っている間に、フォーカスを「戻る」からほかの欄へ移したか。
+  private moved = false;
 
   // onLeave は、戻り始めるときに呼ぶ。
   constructor(private readonly onLeave: () => void) {
     this.back.addEventListener("click", () => this.leave());
+    // 板や地面を押して外れただけのとき（relatedTarget が null）は、移したと見ない。
+    this.back.addEventListener("focus", () => { this.moved = false; });
+    this.back.addEventListener("blur", event => { this.moved ||= event.relatedTarget !== null; });
     window.addEventListener("keydown", event => {
       // 日本語の変換を取り消す Esc と、開いている欄を閉じる Esc では戻らない。
       if (event.key === "Escape" && !event.isComposing && document.querySelector("dialog[open]") === null) this.leave();
@@ -33,11 +38,11 @@ export class CloseUp {
     return this.opened && this.progress === 1;
   }
 
-  // before は、掲示板を押す前にフォーカスがあったところ。戻ったときに返す。
+  // before は、掲示板を押す前にフォーカスがあったところ。戻ったときに返す。文字の欄には返さない（スマホではキーボードが開き、PC では矢印キーで歩けなくなる）。
   enter(before: HTMLElement | undefined): void {
     if (this.opened) return;
     this.opened = true;
-    this.before = before;
+    this.before = before?.matches("input, textarea, select") ? undefined : before;
     this.back.hidden = false;
     this.back.focus({ preventScroll: true });
   }
@@ -46,7 +51,7 @@ export class CloseUp {
     if (!this.opened) return;
     this.opened = false;
     // 寄っている間に、ひとことの欄などへ移したフォーカスは動かさない。
-    const { activeElement } = document, idle = activeElement === this.back || activeElement === document.body;
+    const { activeElement } = document, idle = activeElement === this.back || (activeElement === document.body && !this.moved);
     this.back.hidden = true;
     if (idle && this.before?.isConnected) this.before.focus({ preventScroll: true });
     this.before = undefined;

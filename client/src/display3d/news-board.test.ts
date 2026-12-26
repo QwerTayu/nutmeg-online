@@ -1,5 +1,7 @@
 import type { NewsItem } from "@nutmeg/shared";
+import { Group, type Mesh, type MeshLambertMaterial } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { fader } from "../town3d-world/veil";
 import { NewsBoard } from "./news-board";
 
 afterEach(() => { vi.unstubAllGlobals(); });
@@ -49,6 +51,23 @@ describe("掲示板に寄っている間", () => {
     board.show(news);
     return { board, far: board.drawn(), approach: (share = 1, face = 382) => board.approach(share, face, 3) };
   }
+
+  test("掲示板が半透明になっても、重ねた面は濃いままで、次に寄ったときは新しい絵を出す", () => {
+    const { board, approach } = near(), group = new Group().add(board.face), fade = fader(group);
+    const over = board.face.children[0] as Mesh<never, MeshLambertMaterial>;
+    approach();
+    const first = over.material.map!, dispose = vi.spyOn(first, "dispose");
+    board.leave();
+    fade(0.5);
+    expect(board.face.material.opacity).toBe(0.5);
+    expect(over.material.opacity).toBe(1);
+    board.putAway();
+    expect(dispose).toHaveBeenCalled();
+    approach();
+    expect(over.visible).toBe(true);
+    expect(over.material.map).not.toBe(first);
+    expect(over.material.opacity).toBe(1);
+  });
 
   test("小さい字に書き直して、8 行を出す。戻り終えると、もとの 4 行に戻る", () => {
     const { board, far, approach } = near();

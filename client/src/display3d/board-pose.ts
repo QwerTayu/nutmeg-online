@@ -14,11 +14,12 @@ const ASPECT = FACE_VOXELS.width / FACE_VOXELS.height;
 
 // 寄ったときの、文字の面の幅（CSS px）。上と下の欄の間に、真ん中をそろえて収まるいちばん大きい幅。
 // back は、左下の「戻る」のボタンの、右の端と上の端（canvas の左上から）。板がボタンの下に入らないように、
-// ボタンの右に収めるか、ボタンの上に収めるかの、大きく見せられる方にする。
-export function boardWidth({ width, height }: Size, { top, bottom }: Covered, back: { readonly right: number; readonly top: number }): number {
+// ボタンの右に収めるか、ボタンの上に収めるかの、大きく見せられる方にする。ボタンを出していなければ undefined で、よけない。
+export function boardWidth({ width, height }: Size, { top, bottom }: Covered, back: { readonly right: number; readonly top: number } | undefined): number {
   const middle = (top + height - bottom) / 2;
   const fit = (left: number, lower: number) => Math.min(width - 2 * (left + SIDE), 2 * (lower - ABOVE - middle) * ASPECT);
-  return Math.max(NARROWEST, Math.floor(Math.max(fit(back.right, height - bottom), fit(0, back.top))));
+  const face = back === undefined ? fit(0, height - bottom) : Math.max(fit(back.right, height - bottom), fit(0, back.top));
+  return Math.max(NARROWEST, Math.floor(face));
 }
 
 // 文字の面を、幅 faceCss（CSS px）で正面から見る置き方。center は面の真ん中。板は南（yaw が 0 のカメラの側）を向いている。
