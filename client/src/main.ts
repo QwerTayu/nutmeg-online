@@ -28,7 +28,10 @@ if (login === null || status === null || logout === null) throw new Error("index
 
 // 町は three.js の 3D で描く。WebGL を作れない端末と、メニューで 2D を選んだ端末、URL に ?town3d=0 を付けたときは、Phaser の 2D の町を出す（段階 24。PLAN.md）。
 // three.js と Phaser は、使う方だけを、町につなぐ前に読み込む。
-const wants3d = !choseFlat() && new URLSearchParams(location.search).get("town3d") !== "0";
+const asked = new URLSearchParams(location.search).get("town3d");
+// iPhone の実機で確かめるまで、本番では、?town3d=1 を付けた人にだけ 3D の町を出す（package.json の deploy:prod）。
+const offers3d = import.meta.env.VITE_TOWN3D_ON_REQUEST === undefined || asked === "1";
+const wants3d = asked === "1" || (offers3d && asked !== "0" && !choseFlat());
 // 3D のファイルを読み込み、続けて Worker に、地面と海岸線を作らせ始める。
 const load3d = () =>
   import("./town3d").then((view3d) => ({ view3d, ground: view3d.groundwork() })).catch((error: unknown) => void console.error(error));
@@ -55,7 +58,7 @@ const enter = async (): Promise<void> => {
   if (wants3d) rememberVisit(renderer !== null);
   const flat = renderer === null ? await import("./flat-game") : undefined;
   // 3D の町を描けなかった端末には、切り替えを出さない。
-  if (renderer !== null || !wants3d) offerOther(wants3d);
+  if (offers3d && (renderer !== null || !wants3d)) offerOther(wants3d);
   new Menu().show();
   const online = new OnlineBar(() => town.send({ t: "history" }));
   const toast = new Toast();
