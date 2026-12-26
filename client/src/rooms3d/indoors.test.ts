@@ -341,4 +341,15 @@ describe("シェーダー", () => {
     inside(OFFICE);
     expect([gpu.used, rooms.waiting]).toEqual([2, false]);
   });
+
+  test("描画がいったん止まって戻ったあとも、覚えている部屋の扉へ歩き出したときに、入る前に作り直す", async () => {
+    const { rooms, compiled, canvas, outside, finishAll } = visit();
+    outside(DOOR[OFFICE]);
+    await finishAll();
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    const before = compiled.length;
+    outside(DOOR[TAVERN]);
+    expect(compiled.slice(before).map(({ lights }) => lights).sort()).toEqual([2, 2, 4, 4]);
+    expect(rooms.prepared(TAVERN, [])).toBe(true);
+  });
 });

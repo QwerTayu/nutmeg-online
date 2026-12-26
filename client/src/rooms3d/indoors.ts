@@ -113,7 +113,11 @@ export class Rooms {
       if (this.kept.size <= KEPT) break;
       this.kept.delete(oldest);
     }
-    if (entry === old) return;
+    if (entry === old) {
+      // 形は覚えていても、描画がいったん止まって戻ると、シェーダーは消えている。
+      if (entry.packed !== undefined) this.shaders.ready(entry.packed.glows.length);
+      return;
+    }
     this.builder("room", room).then(packed => {
       entry.packed ??= packed;
       this.shaders.ready(packed.glows.length);
