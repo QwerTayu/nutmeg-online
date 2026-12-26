@@ -141,6 +141,22 @@ test("掲示板の後ろに立つと、あとから付けた文字の面も一�
   for (const { material } of meshes(world.board)) expect(material.opacity).toBeCloseTo(0.16);
 });
 
+test("掲示板は、手前の建物の向こうでは隠れ、その建物が半透明の間は見える。自分の屋根や柱では隠れない", async () => {
+  const { world, build, finishAll, standBehind } = town(), [x, z] = centerOf(OUTDOOR.lots.find(({ name }) => name === "酒場")!);
+  build();
+  await finishAll();
+  const eye = new Vector3(x, 120, z + 200), behind = new Vector3(x, 20, z - 85);
+  expect(world.hidesBoard(eye, behind)).toBe(true);
+  expect(world.hidesBoard(eye, new Vector3(x, 20, z + 100))).toBe(false);
+  standBehind([x, z], 85);
+  expect(world.hidesBoard(eye, behind)).toBe(false);
+  // 文字の面の 4 つの角の近くを、南と、南から 45 度ずつ回ったところの、いつもの高さのカメラから見る。
+  for (const turn of [-1, 0, 1]) for (const across of [-28, 28]) for (const up of [24, 54]) {
+    const from = new Vector3(BOARD[0] + Math.sin((turn * Math.PI) / 4) * 450, 330, BOARD[1] + Math.cos((turn * Math.PI) / 4) * 450);
+    expect(world.hidesBoard(from, new Vector3(BOARD[0] + across, up, BOARD[1] + 2.1)), `${turn} ${across} ${up}`).toBe(false);
+  }
+});
+
 test("作れなかった工房と鐘楼は、次に町が変わったときに頼み直す", async () => {
   const { world, queue, build, finishAll } = town();
   vi.spyOn(console, "error").mockImplementation(() => {});

@@ -24,6 +24,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   NearestFilter,
+  type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   SRGBColorSpace,
@@ -43,7 +44,7 @@ import { People } from "./people3d/people";
 import { Rooms } from "./rooms3d/room";
 import { deviceRatio } from "./scale";
 import { TownWorld } from "./town3d-world/world";
-import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
+import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面（段階 24 の 1 つ目の PR の土台）。URL に ?town3d=1 を付けたときだけ、Phaser の町の画面の代わりに使う（client/src/main.ts）。
@@ -53,6 +54,7 @@ import "./town3d.css";
 // 空と光は、昼の光（docs/design/tokens.json の daylight.day。見本と同じ値）。
 const DAY = DAYLIGHT.day;
 // 3D の canvas の細かさの上限（端末の px と CSS px の比）。見本と同じく 2 倍までにして、描く手間を抑える。
+// 掲示板に寄って止まっている間だけは、字がにじまないように、端末の細かさのまま描く（fit）。
 const MAX_PIXEL_RATIO = 2;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
 const TURN_SPEED = 8;
@@ -122,7 +124,9 @@ export class Town3D {
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
+    // 掲示板に寄っている間は歩かない（押したままのキーは、frame で離したことにする）。
     listenForWalk(step => {
+      if (this.display.reading) return;
       this.held = step;
       this.walkByKey(step && turnStep(step, this.turns));
     }, event => this.display.holds(event));
@@ -174,9 +178,17 @@ export class Town3D {
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
-        // 今出している部屋（屋外では null）と、GPU に載せている形と絵の数。
+        // 今出している部屋（屋外では null）。
         room: () => this.rooms.drawn(this.camera.position, this.focus),
-        memory: () => this.renderer.info.memory,
+        // GPU にある形と絵の数。画面にまだ映っていない屋外の物は、初めて映ったときに載る。先に全部を 1 回描いて、数をそろえる。
+        memory: () => {
+          const culled: Object3D[] = [];
+          this.scene.traverse(object => { if (object.frustumCulled) culled.push(object); });
+          for (const object of culled) object.frustumCulled = false;
+          this.renderer.render(this.scene, this.camera);
+          for (const object of culled) object.frustumCulled = true;
+          return { ...this.renderer.info.memory };
+        },
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
@@ -200,6 +212,11 @@ export class Town3D {
     const seconds = Math.max(0, Math.min(0.1, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     const now = this.town.serverNow();
+    // キーを押したまま掲示板に寄ったら、そこで止まる。
+    if (this.display.reading && this.held !== undefined) {
+      this.held = undefined;
+      this.walkByKey();
+    }
     if (this.continueAt && now >= this.continueAt.time) this.walkByKey(this.continueAt.step);
     // 大きさは、このフレームで DOM を書き換える前に読む。
     const size = this.fit();
@@ -225,7 +242,7 @@ export class Town3D {
     const goal = this.turns * TURN;
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
-    this.aim(size);
+    this.aim(size, seconds);
     this.people.label(this.camera, size);
     this.rooms.look(this.camera.position, this.focus);
     // 町に入る（snapshot が届く）までは、工房と鐘楼の段が分からない。
@@ -233,7 +250,8 @@ export class Town3D {
       this.world.showBelfry(this.town.facility.stage);
       this.world.sync(this.town.layout, this.town.workshops);
     }
-    this.world.frame(this.camera, aboard?.feet ?? (me && worldOf(positionAt(me.motion, now))), seconds);
+    // 掲示板に寄っている間は、自分を見せなくてよいので、半透明にした物を元に戻す。
+    this.world.frame(this.camera, this.display.reading ? undefined : aboard?.feet ?? (me && worldOf(positionAt(me.motion, now))), seconds);
     // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋の中では drawGround が決める。
     if (this.here.id === OUTDOOR.id && this.ground !== undefined) this.ground.visible = !this.world.paved;
     this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);
@@ -242,10 +260,10 @@ export class Town3D {
     this.onFrame();
   }
 
-  // canvas を parent いっぱいにし、中は端末の解像度（2 倍まで）で描く。canvas の CSS の大きさを返す。
+  // canvas を parent いっぱいにし、中は端末の解像度（掲示板に寄っているときのほかは 2 倍まで）で描く。canvas の CSS の大きさを返す。
   private fit(): Size {
     const canvas = this.renderer.domElement;
-    const ratio = Math.min(deviceRatio(), MAX_PIXEL_RATIO);
+    const ratio = this.display.still ? deviceRatio() : Math.min(deviceRatio(), MAX_PIXEL_RATIO);
     const width = this.parent.clientWidth;
     const height = this.parent.clientHeight;
     if (this.renderer.getPixelRatio() !== ratio) this.renderer.setPixelRatio(ratio);
@@ -254,15 +272,19 @@ export class Town3D {
   }
 
   // カメラを、自分（注視点）を追う位置に置く。自分は、上と下の欄に隠れない範囲の真ん中に見せる（Phaser の画面の framing と同じ考え）。
-  private aim({ width, height }: Size): void {
+  // 掲示板に寄っている間は、自分の代わりに掲示板を見る（client/src/display3d/display.ts の view）。
+  private aim(size: Size, seconds: number): void {
+    const { width, height } = size;
     // 親が一時的に 0×0 になったとき（隠したときなど）は、縦横比が NaN になるので、カメラを動かさない。
     if (width === 0 || height === 0) return;
     const covered = (this.covered ??= coveredByBars(this.renderer.domElement.getBoundingClientRect()));
-    const distance = cameraDistance(height);
-    Object.assign(this.fog, fogRange(distance, DAY));
+    const usual = cameraDistance(height);
+    // 霧は、寄っている間も変えない。掲示板はいつもの注視点より近くなるので、霧はかからない。
+    Object.assign(this.fog, fogRange(usual, DAY));
+    const { focus, yaw, elevation, distance } = this.display.view({ focus: this.focus, yaw: this.yaw, elevation: ELEVATION, distance: usual }, size, covered, seconds);
     this.camera.aspect = width / height;
-    this.camera.position.copy(this.focus).add(cameraOffset(this.yaw, distance));
-    this.camera.lookAt(this.focus);
+    this.camera.position.copy(focus).add(cameraOffset(yaw, distance, elevation));
+    this.camera.lookAt(focus);
     // 注視点は、絵の真ん中に写る。絵を (上 - 下) / 2 だけ上にずらして切り出すと、注視点が隠れない範囲の真ん中に来る。
     this.camera.setViewOffset(width, height, 0, -(covered.top - covered.bottom) / 2, width, height);
     this.camera.updateMatrixWorld();

@@ -46,7 +46,9 @@ async function open(page: Page, name: string, touch = false): Promise<string> {
 }
 
 // 3D の町を描き始めて、歩けるまで待つ。仮のメンバーは初めて町に来るので、船で着いて、船着場に降りるまでは歩けない（client/src/display3d/arrival.ts）。
-const canWalk = (page: Page) => page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000);
+// 建物と小物を置き終えるのも待つ。組み立てている間はフレームが遅く、カメラは描いたフレームの数だけ回るので、回し終えるのを待ちきれない。
+const canWalk = async (page: Page) =>
+  (await page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000)) && (await page.waitFor(RAISED, 60000));
 
 // 新しいタブで ?town3d=1 を開き、3D の町を描き始めるまで待つ。
 async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
@@ -544,8 +546,6 @@ async function people(port: number): Promise<void> {
   });
   const me = await open(page, "広場の人");
   check(await canWalk(page), "広場の人: 3D の町を描き始める");
-  // カメラは描いたフレームの数だけ回る。町を組み立てている間はフレームが遅いので、置き終えてから確かめる。
-  await page.waitFor(RAISED, 60000);
   const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
@@ -1004,9 +1004,14 @@ async function talking(page: Page, me: string, friends: readonly { peer: Peer; i
     const late = await page.evaluate<number>("window.drawnAt") - at;
     return { ok: early.there && early.now - at < shownMs && late >= shownMs && late < shownMs + 1500, early: early.now - at, late };
   };
-  const stampGone = await gone(traveler.id, "stamp", stamped.at, STAMP_SHOWN_MS);
+  // 写真を撮って回す間に、込んだ機械では 6 秒を超える。測る分は、ここで送り直す。
+  octocat.peer.send({ t: "say", text: "荷を降ろし終えました" });
+  traveler.peer.send({ t: "stamp", id: "clap" });
+  const [lastSaid, lastStamped] = [await said(octocat.id), await page.next("stamped", 3000, (m) => m.memberId === traveler.id)];
+  check(lastSaid !== undefined && lastStamped !== undefined && (await talkUntil(page, octocat.id, "t?.bubble?.text.includes('降ろし終え')")) && (await talkUntil(page, traveler.id, "t?.stamp != null")), "もう一度送ると、新しいひとこととスタンプが出る");
+  const stampGone = await gone(traveler.id, "stamp", lastStamped.at, STAMP_SHOWN_MS);
   check(stampGone.ok, `スタンプは ${STAMP_SHOWN_MS / 1000} 秒で消える`, stampGone);
-  const bubbleGone = await gone(octocat.id, "bubble", first.at, SAY_SHOWN_MS);
+  const bubbleGone = await gone(octocat.id, "bubble", lastSaid.at, SAY_SHOWN_MS);
   check(bubbleGone.ok, `吹き出しは ${SAY_SHOWN_MS / 1000} 秒で消える`, bubbleGone);
   for (let i = 0; i < 2; i++) await page.click("#turn-left");
   await settled(page);
@@ -1159,15 +1164,265 @@ async function displays(port: number): Promise<void> {
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
+// 掲示板の文字の面の 4 つの角（左上・右上・左下・右下）。
+type Corners = readonly [Point, Point, Point, Point];
+const boardCorners = (page: Page) => page.evaluate<Corners>("window.display3d.board()");
+const boardMiddle = async (page: Page): Promise<Point> => {
+  const [a, b, c, d] = await boardCorners(page);
+  return { x: (a.x + b.x + c.x + d.x) / 4, y: (a.y + b.y + c.y + d.y) / 4 };
+};
+// 寄っている間に画面に出ているもの。chrome は、隠すもの（回すボタン・小さい地図・人・名前の札と吹き出し）が見えているか。
+const closeUpNow = (page: Page) => page.evaluate<{ reading: boolean; still: boolean; back: boolean; focus: string; chrome: boolean[] }>(`(() => {
+  const shown = (id) => { const e = document.getElementById(id); return e.offsetWidth > 0 && getComputedStyle(e).visibility !== "hidden"; };
+  const { reading, still, people } = window.display3d.closeUp();
+  return { reading, still, back: shown("board-back"), focus: document.activeElement.id, chrome: [shown("turn"), shown("minimap"), people, ...[".nameplates", ".talks"].map((s) => getComputedStyle(document.querySelector(s)).opacity !== "0")] };
+})()`);
+// 寄り終えるまで待つ。名前の札と吹き出しは、0.15 秒で消える。
+const zoomed = (page: Page) => page.waitFor('window.display3d.closeUp().still && getComputedStyle(document.querySelector(".nameplates")).opacity === "0"', 10000);
+
+// 寄った掲示板の面が、正面から見た長方形で、上と下の欄の間の真ん中に、画面いっぱいに収まっているか。
+async function boardFills(page: Page) {
+  const corners = await boardCorners(page), [a, b, c, d] = corners;
+  const bars = await page.evaluate<{ top: number; bottom: number; width: number; back: { right: number; top: number } }>(`(() => {
+    const r = (id) => document.getElementById(id).getBoundingClientRect(), back = r("board-back");
+    return { top: Math.max(r("status").bottom, r("menu-button").bottom, r("online").bottom), bottom: r("talk").top, width: innerWidth, back: { right: back.right, top: back.top } };
+  })()`);
+  const near = (x: number, y: number, by = 0.5) => Math.abs(x - y) < by, width = b.x - a.x;
+  const square = near(a.y, b.y) && near(c.y, d.y) && near(a.x, c.x) && near(b.x, d.x);
+  const middle = near((a.x + b.x) / 2, bars.width / 2) && near((a.y + c.y) / 2, (bars.top + bars.bottom) / 2, 1);
+  const inside = a.x >= 0 && b.x <= bars.width && a.y >= bars.top && c.y <= bars.bottom && (a.x >= bars.back.right || c.y <= bars.back.top);
+  return { ok: square && middle && inside, width, corners, bars };
+}
+
+// 広場の掲示板を押すと、カメラが正面へ寄って大きく読める。「戻る」・板の外・Esc で、押す前の見え方に戻る。
+async function boardCloseUp(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.WebSocket = class extends WebSocket { constructor(...args) { super(...args); if (new URL(this.url).pathname === "/ws") window.townSocket = this; } }`,
+  });
+  const me = await open(page, "速報を読む人");
+  check(await canWalk(page), "速報を読む人: 3D の町を描き始める");
+  await walkOnMap(page, me, { x: 20, y: 21 });
+  const grew = (id: number, text: string) => receive(page, { t: "grew", workshops: [], facility: { stage: 2, progress: 1 }, news: { id, at: Date.now(), text }, headline: false });
+  for (let i = 1; i <= 9; i++) await grew(i, i % 3 === 0 ? `octocat が ${i} つ目の PR をマージして、工房「道具屋」が 2 段目になった` : `octocat が hello-world に ${i} 回目の push をした`);
+  await nextFrame(page);
+  await page.evaluate(`document.getElementById("say").value = "寄る前のひとこと"; document.getElementById("talk").requestSubmit()`);
+  await talkUntil(page, me, "t?.bubble?.text === '寄る前のひとこと'");
+  await shot(page, "board-before");
+
+  const middle = await boardMiddle(page), was = await boardCorners(page), far = await newsDrawn(page), moves = page.movesSent;
+  const programs = () => page.evaluate<number>("window.townWorld.programs()"), shaders = await programs();
+  await page.drag(middle, { x: middle.x, y: middle.y - 30 });
+  await nextFrame(page);
+  const dragged = await newsDrawn(page);
+  check(!(await closeUpNow(page)).reading && dragged.top > 0, "遠くの掲示板は、なぞると送れて、離しても寄らない", dragged);
+  await page.wheel(middle, -500);
+  await page.waitFor("window.display3d.news().top === 0");
+
+  // 押す前にフォーカスがあったところへ、戻ったときに返す。寄る途中のフレームも数える。
+  await page.evaluate(`(() => {
+    document.getElementById("menu-button").focus();
+    window.approaching = 0;
+    let drawn = 0;
+    const count = () => {
+      const { reading, still } = window.display3d.closeUp();
+      if (reading && !still && window.drawnAt !== drawn) window.approaching += 1;
+      drawn = window.drawnAt;
+      requestAnimationFrame(count);
+    };
+    requestAnimationFrame(count);
+  })()`);
+  await page.tap(middle);
+  check(await zoomed(page), "掲示板を押すと、正面へ寄る", await closeUpNow(page));
+  const smooth = await page.evaluate<number>("window.approaching");
+  check(smooth >= 4, `途中のフレームを描いて、なめらかに寄る（${smooth} フレーム）`);
+  const fills = await boardFills(page);
+  check(fills.ok && fills.width > 370, "寄ると、板が正面を向いて、画面の幅いっぱいになる", fills);
+  const close = await closeUpNow(page);
+  check(close.back && close.focus === "board-back" && close.chrome.every((shown) => !shown), "寄っている間は、人・名前の札・吹き出し・回すボタン・小さい地図を隠し、「戻る」にフォーカスを移す", close);
+  const near = await newsDrawn(page);
+  check(near.visible === 8 && near.top === 0 && near.rows.length < far.rows.length, "小さい字に書き直して、8 行を出す", near);
+  check((await programs()) === shaders, "寄るときに、新しいシェーダーを作らない", { before: shaders, after: await programs() });
+  await shot(page, "board-close");
+
+  await staysWhileReading(page);
+  check(page.movesSent === moves, "寄っている間は、押しても・キーでも・指でなぞっても歩かない", { moves: page.movesSent - moves });
+
+  // 閉じ方のどれでも、押す前と同じ見え方に戻る。
+  const back = async (how: string, focus: string) => {
+    await page.waitFor("window.display3d.closeUp().people && !window.display3d.closeUp().reading", 10000);
+    const same = await page.waitFor(`window.display3d.board().every((p, i) => Math.hypot(p.x - ${JSON.stringify(was)}[i].x, p.y - ${JSON.stringify(was)}[i].y) < 1) && getComputedStyle(document.querySelector(".nameplates")).opacity === "1"`, 10000);
+    const now = await closeUpNow(page), view = await centered(page);
+    check(same && view.ok && !now.back && now.focus === focus && now.chrome.every((shown) => shown), `${how}と、押す前の見え方に戻る`, { now, view, corners: await boardCorners(page) });
+  };
+  await page.click("#board-back");
+  await back("「戻る」を押す", "menu-button");
+  await shot(page, "board-after");
+  await page.evaluate("document.activeElement.blur()");
+  await page.tap(middle);
+  await zoomed(page);
+  await page.tap({ x: 195, y: (await boardFills(page)).bars.top + 40 });
+  await back("板の外を押す", "");
+  await page.tap(middle);
+  await zoomed(page);
+  await pressKey(page, "Escape", 27);
+  await back("Esc を押す", "");
+
+  // 指で押しても、指を離したあとにブラウザが送る mousedown で、「戻る」からフォーカスが外れない。
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [middle] });
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  check((await zoomed(page)) && (await closeUpNow(page)).focus === "board-back", "指で押しても寄り、「戻る」にフォーカスが残る", await closeUpNow(page));
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+
+  await page.resize({ width: 844, height: 390, deviceScaleFactor: 3, mobile: true });
+  check(await fillsAgain(page), "寄っている間に画面を横にしても、板が欄の間に収まる", await boardFills(page));
+  await page.resize({ width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
+  check((await fillsAgain(page)) && (await boardFills(page)).width > 370, "縦に戻すと、また幅いっぱいになる", await boardFills(page));
+  await page.evaluate("window.dropSocket()");
+  check((await page.next("snapshot", 15000)) !== undefined && (await page.waitFor("window.display3d.news() !== null")), "寄っている間に、つなぎ直す");
+  await nextFrame(page);
+  check((await closeUpNow(page)).still && (await boardFills(page)).ok, "つなぎ直しても、寄ったまま読める", await closeUpNow(page));
+  await page.click("#board-back");
+  await back("画面の大きさを変えて、つなぎ直したあとに「戻る」を押す", "");
+
+  // 動きを減らす設定の端末では、途中を見せない。押してから次のフレームまでの間だけ、寄り終えていない。
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await page.evaluate("window.approaching = 0");
+  await page.tap(middle);
+  const jumped = (await zoomed(page)) && (await page.evaluate<number>("window.approaching"));
+  check(jumped !== false && jumped <= 1, "動きを減らす設定の端末では、すぐ切り替える", { frames: jumped });
+  await page.click("#board-back");
+  await back("動きを減らす設定で「戻る」を押す", "");
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+  check(page.movesSent === moves, "どの戻り方でも、押したところへ歩き出さない", { moves: page.movesSent - moves });
+
+  await readsPastPerson(page, me);
+  await throughDoorWhileReading(page, me);
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
+const pressKey = async (page: Page, key: string, windowsVirtualKeyCode: number, heldMs = 0) => {
+  await page.send("Input.dispatchKeyEvent", { type: "keyDown", code: key, key, windowsVirtualKeyCode });
+  await sleep(heldMs);
+  await page.send("Input.dispatchKeyEvent", { type: "keyUp", code: key, key, windowsVirtualKeyCode });
+};
+// 画面の大きさを変えたあと、測り直したフレームで、板が収まるまで待つ。
+async function fillsAgain(page: Page): Promise<boolean> {
+  for (let i = 0; i < 20; i++) {
+    await nextFrame(page);
+    if ((await boardFills(page)).ok) return true;
+  }
+  return false;
+}
+
+// 寄っている間の、読み方。なぞる・ホイール・新しい速報が届いたとき。
+async function staysWhileReading(page: Page): Promise<void> {
+  const grew = (id: number, text: string) => receive(page, { t: "grew", workshops: [], facility: { stage: 2, progress: 1 }, news: { id, at: Date.now(), text }, headline: false });
+  const middle = await boardMiddle(page), row = ({ rows, top }: NewsDrawn) => rows[top];
+  await grew(10, "octocat が 10 回目の push をした");
+  await nextFrame(page);
+  const top = await newsDrawn(page);
+  check(top.top === 0 && top.rows[0]!.includes("10 回目"), "いちばん上を読んでいる間に速報が届くと、新しい速報を出す", top);
+  await page.drag(middle, { x: middle.x, y: middle.y - 70 });
+  const read = await newsDrawn(page);
+  check(read.top >= 2 && read.top <= 4, "寄っている間も、上へなぞった分だけ、古い速報へ送れる", read);
+  await grew(11, "octocat が 11 回目の push をした");
+  await nextFrame(page);
+  const kept = await newsDrawn(page);
+  check(kept.top > read.top && row(kept) === row(read), "下を読んでいる間に速報が届いても、行は動かない", { read, kept });
+  await page.wheel(middle, 500);
+  check(await page.waitFor("(({ top, rows, visible }) => top === rows.length - visible)(window.display3d.news())"), "ホイールでも、いちばん古い速報まで送れる", await newsDrawn(page));
+  await page.wheel(middle, -1000);
+  check(await page.waitFor("window.display3d.news().top === 0"), "逆に回すと、新しい速報へ戻る", await newsDrawn(page));
+
+  // 板の上・板の外をなぞっても、キーを押しても、歩かず、寄ったまま。
+  await page.tap(middle);
+  await pressKey(page, "ArrowRight", 39, 300);
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  const outside = { x: 195, y: 640 };
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [outside] });
+  for (const dx of [10, 30, 60]) await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...outside, x: outside.x + dx }] });
+  await sleep(300);
+  const stick = await page.evaluate<boolean>('document.querySelector("#stick").offsetWidth > 0');
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await nextFrame(page);
+  check(!stick && (await closeUpNow(page)).still, "板を押しても、板の外をなぞっても、寄ったままで、ジョイスティックは出ない", { stick, now: await closeUpNow(page) });
+}
+
+// 掲示板の手前に人が立っているとき。その人を押すと、名前を出して、寄らない。寄っている間は、その人を出さず、マウスでも指でも選べない。
+async function readsPastPerson(page: Page, me: string): Promise<void> {
+  const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
+  const id = freshMemberId(), tile = { x: 21, y: 19 };
+  const peer = (await Peer.connect(ws, "旅人 1", id, { town: cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)!.value })).stay();
+  await peer.next("snapshot");
+  await walkOnMap(page, me, { x: 21, y: 27 });
+  await mouseAway(page);
+  await page.waitFor(`window.drawnAt > ${walkEndsAt(await sendTo(peer, id, tile)) + 300}`, 60000);
+  const { icon } = await bodyAndIcon(page, id, tile), [a, b, c] = await boardCorners(page), moves = page.movesSent;
+  const named = async () => (await personDrawn(page, id))?.plate?.name ?? null;
+  const press = async (at: Point) => {
+    await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await touch(page, at);
+    await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  };
+  // アイコンの丸の、上寄りのところ。掲示板の文字に重なっている。
+  const over = { x: icon.x, y: icon.y - 4 };
+  check(a.x < over.x && over.x < b.x && a.y < over.y && over.y < c.y, "人のアイコンが、掲示板の文字に重なって見える", { over, a, b, c });
+  await press(over);
+  check((await personUntil(page, id, "p.plate?.name != null")) && !(await closeUpNow(page)).reading, "手前の人を押すと、名前が出て、掲示板には寄らない", await closeUpNow(page));
+  check(await personUntil(page, id, "p.plate?.name == null", 10000), "しばらくすると、手前の人の名前は消える");
+
+  await press({ x: a.x + 8, y: (a.y + c.y) / 2 });
+  check((await zoomed(page)) && !(await closeUpNow(page)).chrome.some((shown) => shown), "人の横の、掲示板の文字を押すと寄り、手前の人は出さない", await closeUpNow(page));
+  // 寄ったカメラと掲示板の間に、その人が立っている。
+  const head = (await personDrawn(page, id))!.head!, hovered: (string | null)[] = [];
+  for (const y of [head.y - 16, head.y + 24, head.y + 60]) {
+    await pointAt(page, { x: head.x, y });
+    await nextFrame(page);
+    hovered.push(await named());
+  }
+  check(head.onScreen && hovered.every((name) => name === null), "寄っている間は、人のいるところにマウスを重ねても選ばれない", { head, hovered });
+  await mouseAway(page);
+  await press({ x: head.x, y: Math.min(head.y - 16, (await boardCorners(page))[2].y - 8) });
+  await nextFrame(page);
+  const still = (await closeUpNow(page)).still;
+  await page.click("#board-back");
+  await page.waitFor('window.display3d.closeUp().people && getComputedStyle(document.querySelector(".nameplates")).opacity === "1"', 10000);
+  await mouseAway(page);
+  check(still && (await named()) === null && page.movesSent === moves, "寄っている間に人のいるところを押しても、戻ったあとに名前は出ず、歩きもしない", { still, name: await named(), moves: page.movesSent - moves });
+  await peer.close();
+}
+
+// 歩いている途中で掲示板を押すと、歩きながら寄る。そのまま扉をくぐったら、寄るのをやめて、部屋の中の自分を映す。
+// 扉のマスと掲示板が両方映るように、PC の大きさの画面で確かめる。
+async function throughDoorWhileReading(page: Page, me: string): Promise<void> {
+  const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
+  await walkOnMap(page, me, { x: 20, y: 21 });
+  await page.resize({ width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  await nextFrame(page);
+  await becomesCentered(page);
+  await clickTile(page, me, door.tile);
+  // 南西へ歩くので、掲示板は画面の右上へ動いていく。読んだ場所を押すまでに動いても外れないよう、文字の面の右上の角の近くを押す。
+  const [, corner] = await boardCorners(page);
+  await page.tap({ x: corner.x - 15, y: corner.y + 12 });
+  check((await zoomed(page)) && (await boardFills(page)).ok, "扉へ歩いている途中でも、掲示板を押すと寄る", await boardFills(page));
+  const inside = await standsAt(page, "tavern", door.to.tile);
+  await nextFrame(page);
+  check(inside && (await becomesCentered(page)), "寄ったまま扉をくぐると、部屋の中の自分が真ん中に映る", { at: await where(page), view: await centered(page) });
+  const now = await closeUpNow(page);
+  check(!now.reading && !now.back && now.chrome[2] === true, "部屋の中では、寄るのをやめている", now);
+}
+
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
   await people(port);
   await buildings(port);
   await displays(port);
+  await boardCloseUp(port);
   const { page, me } = await enter(port, "旅人");
-  // 町を組み立てている間は、込んだ機械と同じくフレームが遅い。置き終えてから確かめる。
-  await page.waitFor(RAISED, 60000);
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
   await audioPanelHidesTurn(page);

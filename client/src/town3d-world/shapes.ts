@@ -27,7 +27,8 @@ export function guildRamp(hex: string): Ramp {
 }
 
 export const JOBS = {
-  shape: ([name, ...args]: Recipe): PackedShape => packShape((GRIDS[name] as (...a: unknown[]) => Grid)(...args)),
+  // 掲示板は、押すとカメラが正面から寄る（client/src/display3d/board-pose.ts）ので、下を向いた面も残す。
+  shape: ([name, ...args]: Recipe): PackedShape => packShape((GRIDS[name] as (...a: unknown[]) => Grid)(...args), {}, name === "board"),
   // west なら左右を裏返す（扉のマスが右に寄る工房）。
   workshop: (style: WorkshopStyle, guild: string, west: boolean): PackedShape => {
     const grid = workshop(style), tint: Tint = { [GUILD_PAINT]: guildRamp(guild) };

@@ -153,6 +153,22 @@ describe("だれを押したか", () => {
     expect(people.at(event("pointerdown", chest(near)))).toBe(near);
   });
 
+  test("掲示板に寄っていて、人を隠している間は、押しても、マウスを重ねても、だれも選ばない", () => {
+    const { people, canvas, frame, event, chest, shown } = townWith(new Map([[near, [20, 20]]]));
+    people.root.visible = false;
+    expect(people.at(event("pointerdown", chest(near)))).toBeNull();
+    for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(event(type, chest(near)));
+    canvas.dispatchEvent(event("pointermove", chest(near), { pointerType: "mouse" }));
+    frame(1100);
+    expect(shown(near)?.named).toBe(false);
+    // 戻ると、また選べる。隠している間に押した人の名前は、出てこない。
+    canvas.dispatchEvent(event("pointerleave", chest(near), { pointerType: "mouse" }));
+    people.root.visible = true;
+    frame(1200);
+    expect(shown(near)?.named).toBe(false);
+    expect(people.at(event("pointerdown", chest(near)))).toBe(near);
+  });
+
   test("初めにいた場所から遠くへ歩いた人も選べる", () => {
     const { people, members, frame, event } = townWith(new Map([[near, [20, 20]]]));
     const before = new Vector3(20.5 * 23, 16, 20.5 * 23);

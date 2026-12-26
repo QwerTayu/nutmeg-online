@@ -9,6 +9,7 @@ import {
   settle,
 } from "@nutmeg/shared";
 import {
+  Group,
   InstancedMesh,
   type Material,
   Mesh,
@@ -96,6 +97,8 @@ export function turnToward(facing: number, heading: number, rate: number): numbe
 }
 
 export class People {
+  // 住人と、自分の足元の輪。掲示板に寄っている間は、まとめて隠す（client/src/display3d/display.ts）。
+  readonly root = new Group();
   private readonly town: TownConnection;
   private readonly scene: Scene;
   private readonly crowd = new Crowd();
@@ -121,7 +124,8 @@ export class People {
     this.town = town;
     this.scene = scene;
     this.layer = nameplateLayer(parent);
-    scene.add(this.crowd.mesh, this.ring);
+    this.root.add(this.crowd.mesh, this.ring);
+    scene.add(this.root);
     this.listen(canvas);
   }
 
@@ -251,6 +255,8 @@ export class People {
 
   // 画面のこの場所に見えている人（自分も含む）。
   private seenAt({ x, y }: Spot): MemberId | null {
+    // 掲示板に寄っている間は、だれも見えていない。
+    if (!this.root.visible) return null;
     const { caster, camera, size, crowd, scene } = this;
     // 札とアイコンは HTML で重ねているので、どの体よりも手前に見える。
     const badge = badgeAt(this.badges, x, y);
