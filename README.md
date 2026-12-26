@@ -12,7 +12,7 @@ Node 24 と pnpm を使う。
    - `SESSION_SECRET`: ログインの Cookie に署名する鍵。`openssl rand -hex 32` で作る。
    - `GITHUB_WEBHOOK_SECRET`: webhook の署名を確かめる secret。`openssl rand -hex 32` で作る。
 3. 手元の D1 に表を作る。`pnpm db:migrate` を打つ（`server/migrations/` の SQL を、まだ当てていない分だけ当てる）。表を足したときも、もう一度打つ。段階 4 で `0002_activity.sql`（活動を読む希望の列と、数えた活動の表 `activities`）を、段階 6 で `0003_record_visits.sql`（町に来た時刻を記録するかの列）を足したので、前から動かしている人も打つ。段階 7 の `0004_settings.sql` は既存の人も未確認にし、活動を読む希望をいったんオフにする。wrangler dev を動かしたままで打てる。
-4. ターミナルを 2 つ開き、片方で `pnpm dev:server`（wrangler dev、ポート 8787）を、もう片方で `pnpm dev:client`（Vite、ポート 5173）を動かす。
+4. ターミナルを 2 つ開き、片方で `pnpm dev:server`（wrangler dev、ポート 8787）を、もう片方で `pnpm dev:client`（Vite、ポート 5173）を動かす。Vite は `/ws` と `/auth` を 8787 番の wrangler dev に取り次ぐ。別の worktree で別のポートの wrangler dev を使うときは、`WRANGLER_URL=http://127.0.0.1:<ポート> pnpm dev:client` のように取り次ぐ先を渡す。
 5. ブラウザで http://localhost:5173 を開き、「GitHub でログイン」を押す。GitHub で nutmeg-online を認可すると町に戻り、自分の丸が GitHub の表示名（なければログイン名）で出る。画面は自分の丸のまわりを寄せて映し、丸が歩くとついていく。自分の丸は、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く（`client/src/framing.ts`）。町の端まで歩いても、端のマスは欄の下に隠れない。マウスでマスをクリックすると、自分の丸が壁を回り込んでそこまで歩く。壁や、行けないマスをクリックしても歩かない。別の GitHub アカウントで別のブラウザかシークレットウィンドウから入ると、2 つの丸が同期して動く。同じブラウザのタブどうしは同じ人になり、あとから開いたタブに切り替わる（前のタブには「ほかの画面で開いています」と出る）。
 
 画面の `/ws` と `/auth` は、Vite が Host を変えずに wrangler dev に取り次ぐ。ブラウザで開くのは Vite の URL だけでよい。

@@ -22,7 +22,8 @@ function devGuest(): Plugin {
   };
 }
 
-const target = process.env.VOICE_CHECK === "1" ? "http://127.0.0.1:8797" : "http://127.0.0.1:8787";
+// /ws と /auth を取り次ぐ wrangler dev。WRANGLER_URL で変えられる（別の worktree で、別のポートの wrangler dev を使うとき）。
+const target = process.env.WRANGLER_URL ?? (process.env.VOICE_CHECK === "1" ? "http://127.0.0.1:8797" : "http://127.0.0.1:8787");
 
 export default defineConfig({
   worker: { format: "es" },
