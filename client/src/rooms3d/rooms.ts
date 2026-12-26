@@ -21,6 +21,9 @@ export type Pane = { readonly x: number; readonly y: number; readonly z: number;
 // 自分や部屋の中を隠すかもしれない、まっすぐな面。from から to まで、height の高さで立つ。
 // inward は、壁が部屋の中を向く向き。両側が部屋の物（仕切り・ピアノ）には付けない。
 export type Screen = { readonly from: Spot; readonly to: Spot; readonly height: number; readonly inward?: Spot };
+// 壁や仕切りの端の、厚みの面。壁に沿った向きから見ると、面の線とは交わらず、この端の面が自分を隠す。
+const ends = (tips: readonly Spot[], [a, b]: readonly [Spot, Spot], height: number): Screen[] =>
+  tips.map(([x, z]) => ({ from: [x + a[0], z + a[1]], to: [x + b[0], z + b[1]], height }));
 // 一緒に消したり透かしたりするひとまとまり。床と家具で 1 つ、壁は 1 枚ごとに 1 つ（掛けた物も一緒に消す）。
 export type Part = {
   readonly at: { readonly x: number; readonly z: number; readonly turn: number };
@@ -90,9 +93,10 @@ function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, ski
   g.box(0, 0, -thick + 1, length - 1, WALL, 0, (u, y, d) => (y === WALL ? "lime:2.5" : d === 0 ? skin(u, y) : d === -thick + 1 ? "lime:1.5" : "lime:1"));
   g.box(0, 0, 1, length - 1, 3, 1, "timber:0.75");
   for (const [a, b, y0, y1] of niches) g.cut(a, y0, -thick + 1, b, y1, 1);
+  const from: Spot = [x, z], to: Spot = [x + along[0] * length, z + along[1] * length];
   const part: Part = {
     at: { x, z, turn }, pieces: [], glass: [],
-    screens: [{ from: [x, z], to: [x + along[0] * length, z + along[1] * length], height: WALL, inward }],
+    screens: [{ from, to, height: WALL, inward }, ...ends([from, to], [[0, 0], [-inward[0] * thick, -inward[1] * thick]], WALL)],
   };
   for (const [u, y, w, h] of windows) {
     opening(f, u, y, { w, h, kind: "round", depth: thick, rim: 2, inside: (a, b) => (a === 0 || mod(b, 9) === 8 ? "timber:1" : null) });
@@ -107,7 +111,8 @@ function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, ski
 function divider(x: number, z0: number, z1: number, skin: Skin): Part {
   const g = new Grid(0, 0, z0, 9, 30, z1);
   g.box(0, 0, z0, 8, 28, z1, (a, y, b) => (y === 28 ? "timber:2.25" : y === 27 ? "timber:1.25" : a === 0 || a === 8 || b === z1 ? skin(b + 200, y) : "lime:1"));
-  const part = loose([{ from: [x, z0], to: [x, z1 + 1], height: 29 }]);
+  const from: Spot = [x, z0], to: Spot = [x, z1 + 1];
+  const part = loose([{ from, to, height: 29 }, ...ends([from, to], [[-4, 0], [5, 0]], 29)]);
   put(part, g, x - 4, 0, 0);
   return part;
 }

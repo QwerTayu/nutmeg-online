@@ -1,4 +1,4 @@
-import { TOWN, type TownMap, type Workshop, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
+import { TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
@@ -74,9 +74,10 @@ describe.each(cases)("%s", (_, plan, map) => {
     expect(wrong).toEqual([]);
   });
 
-  test("どの歩けるマスに立っても、8 方向のどこからでも、体の 1/4 以上が見える", () => {
+  test("歩ける所のどこ（1/4 マス刻み）に立っても、8 方向のどこからでも、体の 1/4 以上が見える", () => {
     const at = occupancy(built, map, { seats: true }), up = new Vector3(0, 1, 0), hidden: string[] = [];
-    for (const { x, y } of tiles.filter(map.walkable)) for (let k = 0; k < 8; k++) {
+    const spots = Array.from({ length: map.width * map.height * 16 }, (_, i) => ({ x: (i % (map.width * 4)) / 4, y: Math.floor(i / (map.width * 4)) / 4 }));
+    for (const { x, y } of spots.filter(spot => clear(map, spot))) for (let k = 0; k < 8; k++) {
       const me = new Vector3(center(x), 6, center(y)), eye = cameraOffset((k * Math.PI) / 4, cameraDistance(844)).add(me);
       // 消した壁と、透かした物は、体を隠さない。
       const mask = built.parts.reduce((bits, { screens }, i) => (screens.every(s => lookOf(s, eye, me) === "shown") ? bits | (1 << i) : bits), 0);
