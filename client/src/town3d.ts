@@ -60,6 +60,8 @@ const DAY = DAYLIGHT.day;
 const MAX_PIXEL_RATIO = 2;
 // 動きが止まってから、描く回数を減らすまでの時間（ms）。歩き終わりの足の動きと、続けて歩く間のすき間を、なめらかに見せる。
 const SETTLE_MS = 500;
+// 足元が、画面の端（1）からこの分だけ外にいる人までを、映っていると見る。頭や手が、足元より先に画面に入る。
+const EDGE = 1.3;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
 const TURN_SPEED = 8;
 
@@ -292,7 +294,12 @@ export class Town3D {
   // なめらかに見せたい動きがあるか。
   private moving(now: number, goal: number): boolean {
     if (!this.loading.over || this.yaw !== goal || this.display.moving) return true;
-    for (const { map, motion } of this.town.members.values()) if (map === this.here.id && now < walkEndsAt(motion)) return true;
+    // 画面に映っていない人は数えない。町に人がいる間は、ボットがどこかを歩いている。
+    for (const { map, motion } of this.town.members.values()) {
+      if (map !== this.here.id || now >= walkEndsAt(motion)) continue;
+      const at = worldOf(positionAt(motion, now)).project(this.camera);
+      if (at.z < 1 && Math.abs(at.x) < EDGE && Math.abs(at.y) < EDGE) return true;
+    }
     return false;
   }
 

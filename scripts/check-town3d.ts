@@ -809,7 +809,9 @@ async function people(port: number): Promise<void> {
   const tile = { x: 18, y: 22 };
   const motion = await sendTo(friend, octocat, tile);
   check(await personUntil(page, octocat, 'p.gait === "walk" && Math.abs(p.leg) > 0.5'), "歩いている間は、足を振る");
+  check(await page.evaluate<boolean>("!window.town3d.busy()"), "画面の外を歩いている人がいても、描く回数は減らしたまま");
   check(await personUntil(page, octocat, "p.plate !== null", 30000), "画面に入ると、アイコンが出る");
+  check(await page.waitFor("window.town3d.busy()", 2000), "画面の中を歩いている間は、多く描く");
   check(await personUntil(page, octocat, 'p.gait === "idle" && Math.abs(p.leg) < 0.1', 30000), "着くと、待機の動きになる");
   const [from, to] = motion.path.slice(-2) as [Tile, Tile];
   const heading = Math.atan2(to.x - from.x, to.y - from.y);
