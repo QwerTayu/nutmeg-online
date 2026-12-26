@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import type { Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
+import { SAY_SHOWN_MS, STAMP_SHOWN_MS } from "../shared/src/talk.ts";
 import { mapOf } from "../shared/src/town-map.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
@@ -17,7 +18,7 @@ const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "
 const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
 // ほかの人が町につなぐ先（wrangler dev）。
 const ws = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
-// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中・広場に人がいるところ）。
+// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中・広場に人がいるところ・船で着くところ・吹き出しとスタンプ・掲示板）。
 const shots = process.env.TOWN3D_SHOTS;
 
 // 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。フォルダがまだなければ作る。
@@ -39,11 +40,14 @@ async function open(page: Page, name: string, touch = false): Promise<string> {
   return me;
 }
 
+// 3D の町を描き始めて、歩けるまで待つ。仮のメンバーは初めて町に来るので、船で着いて、船着場に降りるまでは歩けない（client/src/display3d/arrival.ts）。
+const canWalk = (page: Page) => page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000);
+
 // 新しいタブで ?town3d=1 を開き、3D の町を描き始めるまで待つ。
 async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
   const page = await Page.open(port, "about:blank");
   const me = await open(page, name, touch);
-  check(await page.waitFor("typeof window.town3d === 'object' && typeof window.drawnAt === 'number' && window.whereAmI() !== null", 15000), `${name}: 3D の町を描き始める`);
+  check(await canWalk(page), `${name}: 3D の町を描き始める`);
   return { page, me };
 }
 
@@ -402,7 +406,7 @@ async function people(port: number): Promise<void> {
     source: `window.WebSocket = class extends WebSocket { constructor(...args) { super(...args); if (new URL(this.url).pathname === "/ws") window.townSocket = this; } }`,
   });
   const me = await open(page, "広場の人");
-  check(await page.waitFor("typeof window.town3d === 'object' && typeof window.drawnAt === 'number' && window.whereAmI() !== null", 15000), "広場の人: 3D の町を描き始める");
+  check(await canWalk(page), "広場の人: 3D の町を描き始める");
   const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
@@ -470,10 +474,248 @@ async function people(port: number): Promise<void> {
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
+// 町の表示物（client/src/display3d/display.ts が開発中だけ置く window.display3d）。位置はページの上の CSS px。
+type Box = { left: number; right: number; top: number; bottom: number };
+type TalkDrawn = {
+  memberId: string;
+  bubble: (Box & { text: string; elements: number; opacity: number }) | null;
+  stem: Box | null;
+  stamp: (Box & { stampId: string; hasImage: boolean }) | null;
+};
+const talks = (page: Page) => page.evaluate<TalkDrawn[]>("window.display3d.talks()");
+const talkUntil = (page: Page, id: string, condition: string, timeoutMs?: number) =>
+  page.waitFor(`(() => { const t = window.display3d.talks().find((t) => t.memberId === ${JSON.stringify(id)}); return ${condition}; })()`, timeoutMs);
+const overlap = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+// 出ている吹き出しとスタンプが、話した人の頭の上にあり、互いに重ならず、画面の横の端に収まっているか。
+async function talksAboveHeads(page: Page) {
+  await nextFrame(page);
+  const { shown, people } = await page.evaluate<{ shown: TalkDrawn[]; people: PersonDrawn[] }>("({ shown: window.display3d.talks(), people: window.town3d.people() })");
+  const boxes = shown.flatMap(({ bubble, stamp }) => [bubble, stamp].filter((box) => box !== null));
+  const ok = shown.every(({ memberId, bubble, stem, stamp }) => {
+    const head = people.find((p) => p.memberId === memberId)?.head;
+    if (!head) return false;
+    // しっぽの先は吹き出しの 8 px 下。そこから名前の札の上まで、すき間は 2 px か、線でつなぐ。
+    const above = bubble === null || (bubble.left < head.x && head.x < bubble.right && Math.abs((stem?.bottom ?? bubble.bottom + 8) - (head.top - 2)) < 1);
+    return above && (stamp === null || (Math.abs((stamp.left + stamp.right) / 2 - head.x) < 1 && stamp.bottom < head.top));
+  });
+  const apart = boxes.every((a, i) => boxes.every((b, j) => i <= j || !overlap(a, b)));
+  const inside = boxes.every(({ left, right }) => left >= 0 && right <= 390);
+  return { ok: ok && apart && inside, shown, heads: people.map(({ memberId, head }) => ({ memberId, head })) };
+}
+
+// 初めて町に来た人は、船で着く。降りるまでは、キーでもクリックでも歩けず、降りたら歩ける。
+async function arrivesByShip(page: Page): Promise<string> {
+  const me = await open(page, "旅人");
+  check(await page.waitFor("window.arrivalOnScreen?.()?.landed === false", 15000), "初めて来た人は、船で着く");
+  const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowUp", key: "ArrowUp", windowsVirtualKeyCode: 38 });
+  await key("keyDown");
+  await page.tap({ x: 195, y: 300 });
+  await shot(page, "ship");
+  const sailing = await page.evaluate<boolean>("window.arrivalOnScreen()?.landed === false");
+  check(sailing && page.movesSent === 0, "降りるまでは、キーでもクリックでも歩けない", { sailing, moves: page.movesSent });
+  await key("keyUp");
+  check(await page.waitFor("window.arrivalOnScreen()?.landed === true", 8000), "船着場に降りる");
+  await shot(page, "ship-landed");
+  // 降りるマスは、サーバーが出発点（TOWN.spawn）の近くから選ぶ。
+  const { tile } = (await where(page))!;
+  const landed = await plateAboveHead(page, me, tile);
+  check(landed.ok && (await centered(page)).ok, "町が決めたマスに降りる", landed);
+  await clickTile(page, me, [-1, 1].map((dx) => ({ x: tile.x + dx, y: tile.y })).find(OUTDOOR.walkable)!);
+  check(await page.waitFor("window.arrivalOnScreen() === null", 8000), "船は海へ戻って消える");
+  return me;
+}
+
+// ひとこととスタンプ。
+async function talking(page: Page, me: string, friends: readonly { peer: Peer; id: string }[]): Promise<void> {
+  const [octocat, traveler] = friends as [(typeof friends)[number], (typeof friends)[number]];
+  const said = (id: string) => page.next("said", 3000, (m) => m.memberId === id);
+  octocat.peer.send({ t: "say", text: "まだ船着場にいます" });
+  check((await said(octocat.id)) !== undefined, "画面の外の人のひとことが届く");
+  await nextFrame(page);
+  check((await talks(page)).length === 0, "画面の外の人の吹き出しは出さない", await talks(page));
+
+  // 自分のまわりの、隣り合うマスに立たせる。
+  const ends = await Promise.all([sendTo(octocat.peer, octocat.id, { x: 19, y: 20 }), sendTo(traveler.peer, traveler.id, { x: 20, y: 20 })]);
+  await page.waitFor(`window.drawnAt > ${Math.max(...ends.map(walkEndsAt)) + 300}`, 30000);
+  const text = "<b>荷</b>を降ろしたら <img src=x> 広場に行きます";
+  octocat.peer.send({ t: "say", text });
+  const first = await said(octocat.id);
+  // 歩いて画面に入ってきたので、前のひとことの吹き出しがまだ出ている。新しい文に替わるまで待つ。
+  check(first !== undefined && (await talkUntil(page, octocat.id, "t?.bubble?.text.includes('降ろしたら')")), "ひとことを送ると、吹き出しが出る");
+  const bubble = (await talks(page)).find((t) => t.memberId === octocat.id)?.bubble;
+  check(bubble?.elements === 0 && bubble.text.replace(/\s/g, "") === text.replace(/\s/g, ""), "< と > を含む文は、そのまま文字で出る", bubble);
+  check((await talksAboveHeads(page)).ok, "吹き出しは、話した人の頭の上に出る", await talksAboveHeads(page));
+
+  traveler.peer.send({ t: "say", text: "鐘楼がもう 3 段目まで建っていますね" });
+  traveler.peer.send({ t: "stamp", id: "clap" });
+  const stamped = await page.next("stamped", 3000, (m) => m.memberId === traveler.id);
+  check(stamped !== undefined && (await talkUntil(page, traveler.id, "t?.stamp?.hasImage && t.bubble !== null")), "スタンプが、絵で出る");
+  await page.evaluate(`(() => { document.getElementById("say").value = "ここが広場ですね"; document.getElementById("talk").requestSubmit(); })()`);
+  check(await talkUntil(page, me, "t?.bubble?.text === 'ここが広場ですね'"), "自分のひとことも出る");
+  const beside = await talksAboveHeads(page);
+  check(beside.ok && beside.shown.length === 3, "並んで話しても、吹き出しとスタンプは重ならない", beside);
+  await shot(page, "talk");
+  for (const degrees of [45, 90]) {
+    await page.click("#turn-right");
+    const turned = (await settled(page)) && (await talksAboveHeads(page));
+    check(turned && turned.ok, `${degrees} 度回しても、吹き出しは頭の上についていき、重ならない`, turned);
+  }
+
+  // 消える時刻は、送られた時刻から数える。1 フレームに時間のかかる機械があるので、消えたのは遅れ 1.5 秒までを認める。
+  const gone = async (id: string, part: "bubble" | "stamp", at: number, shownMs: number) => {
+    const early = await page.evaluate<{ now: number; there: boolean }>(`({ now: window.drawnAt, there: window.display3d.talks().some((t) => t.memberId === ${JSON.stringify(id)} && t.${part} !== null) })`);
+    await talkUntil(page, id, `t?.${part} == null`, shownMs + 3000);
+    const late = await page.evaluate<number>("window.drawnAt") - at;
+    return { ok: early.there && early.now - at < shownMs && late >= shownMs && late < shownMs + 1500, early: early.now - at, late };
+  };
+  const stampGone = await gone(traveler.id, "stamp", stamped.at, STAMP_SHOWN_MS);
+  check(stampGone.ok, `スタンプは ${STAMP_SHOWN_MS / 1000} 秒で消える`, stampGone);
+  const bubbleGone = await gone(octocat.id, "bubble", first.at, SAY_SHOWN_MS);
+  check(bubbleGone.ok, `吹き出しは ${SAY_SHOWN_MS / 1000} 秒で消える`, bubbleGone);
+  for (let i = 0; i < 2; i++) await page.click("#turn-left");
+  await settled(page);
+  check(await page.waitFor("window.display3d.talks().length === 0 && document.querySelectorAll('.talks > *').length === 0", 12000), "消えた吹き出しとスタンプは、ページに残さない");
+}
+
+// サーバーから知らせが届いたことにする。people と同じく、window.townSocket は open の前に覚えさせておく。
+const receive = (page: Page, message: object) =>
+  page.evaluate(`void window.townSocket.dispatchEvent(new MessageEvent("message", { data: ${JSON.stringify(JSON.stringify(message))} }))`);
+
+type NewsDrawn = { rows: string[]; top: number; visible: number; scroll: { offset: number; max: number } };
+const newsDrawn = (page: Page) => page.evaluate<NewsDrawn>("window.display3d.news()");
+
+// 活動が届くと、掲示板に速報が載り、鐘楼の札が変わる。段が上がると、画面の上にも速報を出し、段のところが光る。
+async function plazaNews(page: Page): Promise<void> {
+  check((await newsDrawn(page)).rows.join() === "速報はまだありません", "速報がないときの掲示板", await newsDrawn(page));
+  const grew = (id: number, text: string, stage: number, progress: number, headline = false) =>
+    receive(page, { t: "grew", workshops: [], facility: { stage, progress }, news: { id, at: Date.now(), text }, headline });
+  for (let i = 1; i <= 4; i++) await grew(i, `octocat が hello-world に ${i} 回目の push をして、鐘楼が育った`, 2, i + 5);
+  await nextFrame(page);
+  // 0 段から 2 段に上がったので、光る。消えるのを待つ。
+  await page.waitFor("window.display3d.facility()?.lit === false");
+  const facility = () => page.evaluate<{ label: string; bar: number; lit: boolean } | null>("window.display3d.facility()");
+  const growing = await facility();
+  check(growing?.label === "鐘楼 2/5" && growing.bar === 0.9 && !growing.lit, "鐘楼の札に、名前・段・進み具合が出る", growing);
+  check(await page.evaluate<boolean>('!document.getElementById("toast").textContent.includes("octocat")'), "段が上がらない活動は、画面の上には出さない");
+  await grew(5, "octocat がマージして、鐘楼が 1 段建った（3/5）", 3, 0, true);
+  check(await page.waitFor("window.display3d.facility()?.lit"), "段が上がると、段のところが光る");
+  const built = await facility();
+  check(built?.label === "鐘楼 3/5" && built.bar === 0, "段が上がると、札も変わる", built);
+  check(await page.waitFor('(() => { const t = document.getElementById("toast"); return t.textContent.includes("鐘楼が 1 段建った（3/5）") && getComputedStyle(t).opacity > 0.9; })()'), "段が上がると、画面の上に速報を出す");
+  check(await page.waitFor("window.display3d.facility()?.lit === false"), "光は消える");
+
+  const before = await newsDrawn(page);
+  check(/^\d+:\d\d octocat が/.test(before.rows[0]!) && before.rows.join("").includes("（3/5）") && before.top === 0 && before.scroll.max > 0, "掲示板は、新しい速報を時刻付きで上に出す", before);
+  await shot(page, "news");
+  const corners = await page.evaluate<Point[]>("window.display3d.board()");
+  const middle = { x: corners.reduce((sum, { x }) => sum + x, 0) / 4, y: corners.reduce((sum, { y }) => sum + y, 0) / 4 };
+  const moves = page.movesSent;
+  await page.wheel(middle, 30);
+  check(await page.waitFor("window.display3d.news().top > 0"), "掲示板の上でホイールを回すと、古い速報へ送れる", await newsDrawn(page));
+  await page.wheel(middle, -500);
+  check(await page.waitFor("window.display3d.news().top === 0"), "逆に回すと、新しい速報へ戻る", await newsDrawn(page));
+  await page.drag(middle, { x: middle.x, y: middle.y - 200 });
+  const read = await newsDrawn(page);
+  check(read.top === read.rows.length - read.visible && page.movesSent === moves, "上へなぞると、いちばん古い速報まで送れる。その間は歩かない", { read, moves: page.movesSent - moves });
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [middle] });
+  for (const dy of [10, 40, 200]) await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: middle.x, y: middle.y + dy }] });
+  const back = await page.waitFor("window.display3d.news().top === 0");
+  const stick = await page.evaluate<boolean>('document.querySelector("#stick").offsetWidth > 0');
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  check(back && !stick && page.movesSent === moves, "指でなぞっても送れて、ジョイスティックは出ない", { stick, news: await newsDrawn(page) });
+}
+
+// 右下の小さい地図は、カメラを回しても回らない。
+async function mapStaysNorthUp(page: Page): Promise<void> {
+  const map = () => page.evaluate<string>(`(() => {
+    const dot = document.querySelector("#chart .you"), chart = document.querySelector("#chart"), { left, top, width } = dot.getBoundingClientRect(), box = chart.getBoundingClientRect();
+    return JSON.stringify([left - box.left, top - box.top, width, box.left, box.top, getComputedStyle(chart).transform, getComputedStyle(chart).rotate]);
+  })()`);
+  const before = await map();
+  for (let i = 0; i < 2; i++) await page.click("#turn-right");
+  check((await settled(page)) && (await map()) === before, "カメラを回しても、右下の地図は北が上のまま", { before, after: await map() });
+  for (let i = 0; i < 2; i++) await page.click("#turn-left");
+  await settled(page);
+}
+
+// 扉をくぐると、暗いところから明るくなる。続けてくぐっても、暗いまま残らない。違うマップの人の吹き出しは出ない。
+async function doorsFade(page: Page, me: string, friend: { peer: Peer; id: string }): Promise<void> {
+  const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
+  const exit = mapOf(TOWN, door.to.map).doors.find((d) => d.to.map === OUTDOOR.id)!;
+  await walkOnMap(page, me, door.tile);
+  const inside = walkEndsAt(await sendTo(friend.peer, friend.id, door.tile));
+  await page.waitFor(`window.drawnAt > ${inside + 100}`, 30000);
+  friend.peer.send({ t: "say", text: "酒場の中にいます" });
+  check((await page.next("said", 3000, (m) => m.memberId === friend.id)) !== undefined, "酒場の中の人のひとことが届く");
+  await nextFrame(page);
+  check((await talks(page)).length === 0, "違うマップの人の吹き出しは出さない", await talks(page));
+
+  // 幕の動きが始まるたびに、始まりの濃さを覚えておく。描くたびに読むと、1 フレームが 0.3 秒より長い機械で見落とす。
+  await page.evaluate(`(() => {
+    const curtain = document.querySelector(".door-fade"), animate = curtain.animate.bind(curtain);
+    window.curtains = [];
+    curtain.animate = (...args) => {
+      const playing = animate(...args);
+      window.curtains.push(Number(getComputedStyle(curtain).opacity));
+      return playing;
+    };
+  })()`);
+  const curtains = () => page.evaluate<number[]>("window.curtains");
+  const pass = async (into: boolean) => {
+    // 前にくぐった扉の向こうを、カメラが映してから押す。
+    await nextFrame(page);
+    await clickTile(page, me, into ? door.tile : exit.tile);
+    const passed = await (into ? standsAt(page, "tavern", door.to.tile) : standsAt(page, OUTDOOR.id, exit.to.tile));
+    await nextFrame(page);
+    return passed;
+  };
+  const bright = 'getComputedStyle(document.querySelector(".door-fade")).opacity === "0" && document.querySelector(".door-fade").getAnimations().length === 0';
+  for (let i = 0; i < 5; i++) {
+    const passed = await pass(i % 2 === 0);
+    const dark = await curtains();
+    check(passed && dark.length === i + 1 && dark[i]! > 0.9, `${i + 1} 回目の扉をくぐると、暗いところから始まる`, { passed, dark });
+    if (i === 0) check(await talkUntil(page, friend.id, "t?.bubble?.text === '酒場の中にいます'"), "酒場に入ると、中の人の吹き出しが出る", await talks(page));
+  }
+  check(await page.waitFor(bright, 1000), "続けて 5 回くぐっても、暗いまま残らない");
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  const calm = await pass(false);
+  check(calm && (await curtains()).length === 5, "動きを減らす設定の端末では、明暗を付けない", { calm, dark: await curtains() });
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+}
+
+// 町の表示物: 船で着くところ・吹き出しとスタンプ・広場の掲示板・鐘楼の札・右下の地図・扉の明暗。
+async function displays(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.WebSocket = class extends WebSocket { constructor(...args) { super(...args); if (new URL(this.url).pathname === "/ws") window.townSocket = this; } }`,
+  });
+  const me = await arrivesByShip(page);
+  const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
+  const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
+  check(town !== undefined, "画面と同じ町を選ぶ");
+  await walkOnMap(page, me, { x: 20, y: 21 });
+  const friends = await Promise.all(["octocat", "旅人 1"].map(async (name) => {
+    const id = freshMemberId();
+    const peer = await Peer.connect(ws, name, id, { town });
+    await peer.next("snapshot");
+    return { peer, id };
+  }));
+  await talking(page, me, friends);
+  await plazaNews(page);
+  await mapStaysNorthUp(page);
+  await doorsFade(page, me, friends[0]!);
+  for (const { peer } of friends) await peer.close();
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
   await people(port);
+  await displays(port);
   const { page, me } = await enter(port, "旅人");
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
