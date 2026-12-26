@@ -108,6 +108,8 @@ export class TownWorld {
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
     this.light(scene);
+    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵は消えている。three.js は描き直さない。
+    renderer.domElement.addEventListener("webglcontextrestored", () => this.refreshShadows());
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;

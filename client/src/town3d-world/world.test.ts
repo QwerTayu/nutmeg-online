@@ -31,7 +31,8 @@ function town() {
     }
   });
   const compiled: Object3D[] = [], shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
-  const renderer = { shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
+  const canvas = new EventTarget();
+  const renderer = { domElement: canvas, shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
   const scene = new Scene(), world = new TownWorld(scene, renderer, new DirectionalLight());
   const build = (...shops: Workshop[]) => world.sync(withWorkshops(TOWN, shops), shops);
   // 残りの仕事を、頼まれた順に全部終わらせる。
@@ -50,7 +51,7 @@ function town() {
     scene.updateMatrixWorld(true);
     world.frame(camera, feet, seconds);
   };
-  return { world, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
+  return { world, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
 }
 
 const shop: Workshop = { plot: 4, name: "青葉", kind: "PJ", color: "#2f8f83", members: 5, stage: 1, progress: 0, built: 0 };
@@ -63,6 +64,21 @@ const meshes = (root: Object3D) => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("描画がいったん止まって戻ったら、影を描き直す。部屋の中なら、外に出たときにする", async () => {
+  const { world, canvas, shadowMap, build, finishAll } = town();
+  build();
+  await finishAll();
+  shadowMap.needsUpdate = false;
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(shadowMap.needsUpdate).toBe(true);
+  shadowMap.needsUpdate = false;
+  world.show(false);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.show(true);
+  expect(shadowMap.needsUpdate).toBe(true);
 });
 
 test("形が 1 つもできなくても、毎フレーム材質を作り直さず、何かが建ったときに 1 回だけ作る", async () => {
