@@ -59,8 +59,10 @@ export type Head = {
   readonly onScreen: boolean;
 };
 
-// 自分が船に乗っている間の、足元の場所と、歩いて降りる向き（甲板に立っている間は undefined）。client/src/display3d/arrival.ts が決める。
+// 船に乗っている間の、足元の場所と、歩いて降りる向き（甲板に立っている間は undefined）。client/src/display3d/arrival.ts が決める。
 export type Aboard = { readonly feet: Vector3; readonly heading: number | undefined };
+// 船で着く途中の人たち。null の人は、船が沖へ迎えに行くまで、まだどこにも見せない。
+export type Riders = ReadonlyMap<MemberId, Aboard | null>;
 
 type Person = {
   readonly plate: Nameplate;
@@ -132,8 +134,8 @@ export class People {
   }
 
   // 全員を、今いるところに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人は消す。
-  // aboard を渡すと、自分だけは船の上に置く。
-  show(here: TownMap, now: number, aboard: Aboard | null = null): void {
+  // riders の人は、地図の上のマスではなく、船の上に置く。
+  show(here: TownMap, now: number, riders: Riders = new Map()): void {
     const { members, you } = this.town;
     for (const [memberId, { plate, figure }] of this.people) {
       if (members.has(memberId)) continue;
@@ -148,13 +150,13 @@ export class People {
     const waiting: MemberId[] = [];
     for (const presence of members.values()) {
       const person = this.people.get(presence.memberId) ?? this.meet(presence);
-      const { map, motion } = settle(this.town.layout, presence, now);
-      if (map !== here.id) {
+      const { map, motion } = settle(this.town.layout, presence, now), aboard = riders.get(presence.memberId);
+      if (map !== here.id || aboard === null) {
         if (person.here && person.figure) this.crowd.hide(person.figure);
         person.here = false;
         continue;
       }
-      this.move(person, motion, now, seconds, presence.memberId === you ? aboard : null);
+      this.move(person, motion, now, seconds, aboard);
       if (person.figure) this.draw(person, now, seconds);
       else waiting.push(presence.memberId);
       person.plate.showName(presence.name);
@@ -232,8 +234,10 @@ export class People {
 
   // 確かめるスクリプト（scripts/check-town3d.ts）が読む、同じマップにいる人の姿と札。
   drawn() {
-    return [...this.people].filter(([, { here }]) => here).map(([memberId, { plate, figure, gait, facing, head }]) => ({
+    return [...this.people].filter(([, { here }]) => here).map(([memberId, { plate, figure, gait, facing, head, feet }]) => ({
       memberId, gait, facing, head,
+      // 足元の場所（3D の町の点）。
+      feet: feet.toArray(),
       // 足の振り（ラジアン）。まだ組み立てていなければ null。
       leg: figure?.joints.legL.rotation.x ?? null,
       plate: plate.drawn(),
@@ -305,7 +309,7 @@ export class People {
   }
 
   // 位置と、向きと、歩いているかを、道と時刻から決める。
-  private move(person: Person, motion: Motion, now: number, seconds: number, aboard: Aboard | null): void {
+  private move(person: Person, motion: Motion, now: number, seconds: number, aboard: Aboard | undefined): void {
     const { point, next } = locate(motion, now);
     person.feet.copy(aboard?.feet ?? worldOf(point));
     person.heading = aboard?.heading ?? headingOf(motion, next) ?? person.heading;

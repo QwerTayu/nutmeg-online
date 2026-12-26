@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { Guild, MapId, Tile } from "@nutmeg/shared";
+import { isDeepStrictEqual } from "node:util";
+import type { Guild, MapId, Tile, Voyage } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
 import { SAY_SHOWN_MS, STAMP_SHOWN_MS } from "../shared/src/talk.ts";
 import { mapOf, withWorkshops, workshopId, workshopLayout } from "../shared/src/town-map.ts";
+import { MOORED_MS, OUTBOUND_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1 } from "./local-d1.ts";
@@ -372,6 +374,7 @@ type PersonDrawn = {
   gait: "walk" | "idle";
   facing: number;
   leg: number | null;
+  feet: [x: number, y: number, z: number];
   head: { x: number; y: number; top: number; onScreen: boolean } | null;
   // name は、今出ている名前（丸いアイコンだけなら null）。icon は、アイコンの丸の場所。order は、重ねる順（大きいほど手前）。
   // mic は、マイクの印が入（on）か切かと、その場所。印がなければ null。
@@ -727,6 +730,9 @@ async function rooms(port: number): Promise<void> {
   }
 }
 
+// 地図の 1 マスの長さ（ボクセル。docs/design/tokens.json の scale）。
+const TILE_VOXELS = 23;
+
 // 屋外の町の建物と小物（client/src/town3d-world/）。何がどこに立っているか・半透明の濃さは、画面が開発中だけ置く window.townWorld から読む。
 // 置いた場所・自分が後ろに立った建物の半透明・町を開いたまま建つ工房・扉・描く量を確かめる。工房を建ててから消すので、手元の D1 にギルドがあると、始めずに止まる。
 type Standing = { name: string; shape: string; at: [number, number] | null; opacity: number | null };
@@ -738,7 +744,7 @@ async function buildings(port: number): Promise<void> {
   check(await page.waitFor(RAISED, 60000), "町の建物と小物を置き終える", await page.evaluate("window.townWorld.lots()"));
   await shot(page, "dock");
 
-  const TILE_VOXELS = 23, lots = await page.evaluate<Standing[]>("window.townWorld.lots()");
+  const lots = await page.evaluate<Standing[]>("window.townWorld.lots()");
   const wrong = OUTDOOR.lots.filter((lot) => {
     const found = lots.find(({ name }) => name === lot.name);
     return found?.at?.[0] !== (lot.x + lot.width / 2) * TILE_VOXELS || found.at[1] !== (lot.y + lot.height / 2) * TILE_VOXELS || found.shape !== (lot.built ? lot.name : "site");
@@ -815,22 +821,137 @@ async function talksAboveHeads(page: Page) {
   return { ok: ok && apart && inside, shown, heads: people.map(({ memberId, head }) => ({ memberId, head })) };
 }
 
+// 港の船と人を、描いたフレームごとに書き留め始める。canWalk は、自分が町に降りて歩けるか。toast は、画面の上に出ている知らせ。
+type ShipFrame = {
+  at: number;
+  ship: { count: number; at: Point; moored: boolean };
+  people: { memberId: string; feet: [x: number, y: number, z: number] }[];
+  canWalk: boolean;
+  toast: string;
+};
+const shipFrames = (page: Page) => page.evaluate<ShipFrame[]>("window.shipFrames");
+const watchShip = (page: Page) => page.evaluate(`(() => {
+  cancelAnimationFrame(window.shipWatch);
+  window.shipFrames = [];
+  const toast = document.getElementById("toast");
+  const read = () => {
+    const at = window.drawnAt;
+    if (at !== undefined && at !== window.shipFrames.at(-1)?.at) window.shipFrames.push({
+      at, ship: window.townWorld.ship(), canWalk: window.display3d.canWalk(), toast: toast.hidden ? "" : toast.textContent,
+      people: window.town3d.people().map(({ memberId, feet }) => ({ memberId, feet })),
+    });
+    window.shipWatch = requestAnimationFrame(read);
+  };
+  read();
+})()`);
+// サーバーの時刻 at を過ぎたフレームを描くまで待つ。
+const drawnPast = (page: Page, at: number) => page.waitFor(`window.drawnAt > ${at}`, 20000);
+
+// 初めて来た人が船で着くところを、町にいるほかの人の画面で見る。船と人の場所は時刻だけから決まるので、フレームの遅い機械でも、フレームの時刻と比べる。
+async function newcomersByShip(page: Page, town: string): Promise<void> {
+  await page.waitFor(RAISED, 60000);
+  const berth = (await page.evaluate<ShipFrame["ship"]>("window.townWorld.ship()")).at;
+  const arrive = async (name: string) => {
+    const id = freshMemberId();
+    const peer = (await Peer.connect(ws, name, id, { town })).stay();
+    const { members, voyage } = await peer.next("snapshot");
+    return { peer, id, voyage: voyage!, landing: members.find((m) => m.memberId === id)!.motion.path[0] };
+  };
+  const feetOf = (frame: ShipFrame, id: string) => frame.people.find(({ memberId }) => memberId === id)?.feet;
+  const onPier = (frame: ShipFrame, id: string, { x, y }: Point) => {
+    const feet = feetOf(frame, id);
+    return feet !== undefined && Math.abs(feet[0] - (x + 0.5) * TILE_VOXELS) < 1e-6 && feet[1] === 0 && Math.abs(feet[2] - (y + 0.5) * TILE_VOXELS) < 1e-6;
+  };
+  // 甲板の上にいる。船の真ん中から、船の長さの半分（58 ボクセル）より近く、地面より高い。
+  const onDeck = (frame: ShipFrame, id: string) => {
+    const feet = feetOf(frame, id), { x, y } = frame.ship.at;
+    return feet !== undefined && Math.abs(feet[0] - (x + 0.5) * TILE_VOXELS) < 21 && Math.abs(feet[2] - (y + 0.5) * TILE_VOXELS) < 58 && feet[1] > 0;
+  };
+
+  await watchShip(page);
+  const first = await arrive("octocat"), { sailedAt } = first.voyage;
+  check(await page.waitFor(`window.display3d.voyage()?.sailedAt === ${sailedAt}`), "初めて来た人を迎えに出た船の時刻が、見ている人にも届く", first.voyage);
+  await drawnPast(page, sailedAt + VOYAGE_MS + 300);
+  const frames = (await shipFrames(page)).filter(({ at }) => at >= sailedAt);
+  const during = (from: number, to: number) => frames.filter(({ at }) => at >= sailedAt + from && at < sailedAt + to);
+  const out = during(0, OUTBOUND_MS), back = during(OUTBOUND_MS, MOORED_MS), after = during(VOYAGE_MS, Infinity), ys = (list: ShipFrame[]) => list.map(({ ship }) => ship.at.y);
+  const brief = frames.map((frame) => ({ at: frame.at - sailedAt, y: frame.ship.at.y, moored: frame.ship.moored, count: frame.ship.count, feet: feetOf(frame, first.id), toast: frame.toast }));
+  check(out.length > 2 && back.length > 2 && after.length > 0 && frames.every(({ ship }) => ship.count === 1), `見ている間、船はいつも 1 隻（${frames.length} フレーム）`, brief);
+  check(ys(out).every((y, i) => i === 0 || y >= ys(out)[i - 1]!) && Math.max(...ys(frames)) > OUTDOOR.height && ys(back).every((y, i) => i === 0 || y <= ys(back)[i - 1]!), "港の船が、沖へ出て戻る", brief);
+  // 船が出たのを知る前に、その人が船着場に見えることもない。
+  check(out.every((frame) => feetOf(frame, first.id) === undefined), "船が沖に着くまで、新しい人はまだ見えない", brief);
+  check(back.every((frame) => onDeck(frame, first.id)), "新しい人は、甲板に乗って戻ってくる", brief);
+  check(frames.every((frame) => onPier(frame, first.id, first.landing) === (frame.at >= sailedAt + VOYAGE_MS)), "船が出てから 4.9 秒で、桟橋に降りる", brief);
+  check(after.every(({ ship }) => ship.moored && isDeepStrictEqual(ship.at, berth)), "船は、元のところに泊まる", brief);
+  const told = frames.filter(({ toast }) => toast === "octocatさんが船で着きました");
+  check(told.length > 0 && told[0]!.at >= sailedAt + MOORED_MS && frames.every(({ at, toast }) => at >= sailedAt + MOORED_MS || !toast.includes("船で着きました")), "船が着くと、画面の上に知らせる", brief);
+  check(frames.every(({ canWalk }) => canWalk), "見ている人は、その間も歩ける");
+
+  // 続けて来た 2 人は、同じ船に乗る。動きを減らす設定の端末でも、船と人は同じように着く。
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await watchShip(page);
+  const pair = [await arrive("旅人 1"), await arrive("旅人 2")] as const, [early, leaver] = pair;
+  const joint = leaver.voyage;
+  check(early.voyage.sailedAt === joint.sailedAt && isDeepStrictEqual(joint.riders, pair.map(({ id }) => id)), "続けて来た 2 人は、同じ船に乗る", joint);
+  await drawnPast(page, joint.sailedAt + OUTBOUND_MS + 300);
+  const [together] = (await shipFrames(page)).filter(({ at }) => at >= joint.sailedAt + OUTBOUND_MS);
+  const [p, q] = pair.map(({ id }) => feetOf(together!, id));
+  check(pair.every(({ id }) => onDeck(together!, id)) && Math.hypot(p![0] - q![0], p![2] - q![2]) > 10, "2 人は、甲板の別のところに立つ", together);
+  // 2D の町の人は、3D の船が着く前に歩き出せる。
+  const walked = await sendTo(early.peer, early.id, { x: 14, y: 36 });
+  await leaver.peer.close();
+  await drawnPast(page, joint.sailedAt + VOYAGE_MS + 300);
+  const rest = (await shipFrames(page)).filter(({ at }) => at >= walked.startedAt + 500), last = rest.at(-1)!;
+  check(walked.startedAt < joint.sailedAt + MOORED_MS && rest.every((frame) => feetOf(frame, early.id)?.[1] === 0 && feetOf(frame, leaver.id) === undefined), "船が着く前に歩き出した人は本当の場所に出し、町を出た人は消す", { walked, rest });
+  check(rest.every(({ ship }) => ship.count === 1) && last.ship.moored && isDeepStrictEqual(last.ship.at, berth), "乗っている人がいなくなっても、船は戻って泊まる", last);
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+
+  // 写真は撮るのに時間がかかるので、画面の時計を止めて撮る。
+  if (shots !== undefined) {
+    // 沖の方を向くと、船が出てから着くまで画面に入る。
+    for (let i = 0; i < 3; i++) await page.click("#turn-right");
+    await settled(page);
+    // 前の船の知らせが消えてから、次の人を呼ぶ。
+    await page.waitFor('document.getElementById("toast").hidden', 15000);
+    const { peer, voyage } = await arrive("octocat");
+    await page.waitFor(`window.display3d.voyage()?.sailedAt === ${voyage.sailedAt}`);
+    await page.evaluate("window.realNow = Date.now");
+    for (const [name, elapsed] of [["ship-leaves", 900], ["ship-returns", OUTBOUND_MS + 1700], ["ship-arrives", MOORED_MS + 200]] as const) {
+      // 止めた時刻のフレームが見えるように、2 フレーム待つ。知らせは、濃くなるのを待つ。
+      await page.evaluate(`(() => { const at = ${voyage.sailedAt + elapsed} - window.clockOffset(); Date.now = () => at; })()`);
+      await sleep(1500);
+      await shot(page, name);
+    }
+    await page.evaluate("Date.now = window.realNow");
+    for (let i = 0; i < 3; i++) await page.click("#turn-left");
+    await settled(page);
+    await peer.close();
+  }
+  await first.peer.close();
+  await early.peer.close();
+  await nextFrame(page);
+}
+
 // 初めて町に来た人は、船で着く。降りるまでは、キーでもクリックでも歩けず、降りたら歩ける。
 async function arrivesByShip(page: Page): Promise<string> {
   const me = await open(page, "旅人");
   check(await page.waitFor("window.arrivalOnScreen?.()?.landed === false", 15000), "初めて来た人は、船で着く");
+  await watchShip(page);
   const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowUp", key: "ArrowUp", windowsVirtualKeyCode: 38 });
   await key("keyDown");
   await page.tap({ x: 195, y: 300 });
   await nextFrame(page);
-  // 船は 3 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
-  const { sailing, moored } = await page.evaluate<{ sailing: boolean; moored: boolean }>("({ sailing: window.arrivalOnScreen()?.landed === false, moored: window.townWorld.moored() })");
+  // 船は 5 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
+  const { sailing, ship } = await page.evaluate<{ sailing: boolean; ship: ShipFrame["ship"] }>("({ sailing: window.arrivalOnScreen()?.landed === false, ship: window.townWorld.ship() })");
   check(sailing && page.movesSent === 0, "降りるまでは、キーでもクリックでも歩けない", { sailing, moves: page.movesSent });
-  check(!moored, "着く途中は、港に泊まっている船を隠す（船が 2 隻にならない）");
+  check(!ship.moored && ship.count === 1, "着く途中の船は、港に泊まっている船と同じ 1 隻", ship);
   await shot(page, "ship");
   await key("keyUp");
   check(await page.waitFor("window.arrivalOnScreen() === null && window.display3d.canWalk()", 8000), "船着場に降りる");
-  check(await page.evaluate<boolean>("window.townWorld.moored()"), "降りたあとの船は、港に泊まっている");
+  check(await page.evaluate<boolean>("window.townWorld.ship().moored"), "降りたあとの船は、港に泊まっている");
+  // ほかの人の画面（newcomersByShip）と同じく、船が出てから 4.9 秒で降りる。
+  const { sailedAt } = await page.evaluate<Voyage>("window.display3d.voyage()"), frames = await shipFrames(page);
+  check(frames.every(({ at, canWalk }) => canWalk === (at >= sailedAt + VOYAGE_MS)), "降りる時刻は、ほかの人の画面とそろう", frames.map(({ at, ship, canWalk }) => [at - sailedAt, ship.at.y, canWalk]));
   await shot(page, "ship-landed");
   // 降りるマスは、サーバーが出発点（TOWN.spawn）の近くから選ぶ。
   const { tile } = (await where(page))!;
@@ -928,7 +1049,7 @@ async function plazaNews(page: Page): Promise<void> {
   const facility = () => page.evaluate<{ label: string; bar: number; lit: boolean } | null>("window.display3d.facility()");
   const growing = await facility();
   check(growing?.label === "鐘楼 2/5" && growing.bar === 0.9 && !growing.lit, "鐘楼の札に、名前・段・進み具合が出る", growing);
-  check(await page.evaluate<boolean>('!document.getElementById("toast").textContent.includes("octocat")'), "段が上がらない活動は、画面の上には出さない");
+  check(await page.evaluate<boolean>('!document.getElementById("toast").textContent.includes("hello-world")'), "段が上がらない活動は、画面の上には出さない");
   await grew(5, "octocat がマージして、鐘楼が 1 段建った（3/5）", 3, 0, true);
   check(await page.waitFor("window.display3d.facility()?.lit"), "段が上がると、段のところが光る");
   const built = await facility();
@@ -1027,6 +1148,7 @@ async function displays(port: number): Promise<void> {
   const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
+  await newcomersByShip(page, town);
   await walkOnMap(page, me, { x: 20, y: 21 });
   const friends = await Promise.all(["octocat", "旅人 1"].map(async (name) => {
     const id = freshMemberId();

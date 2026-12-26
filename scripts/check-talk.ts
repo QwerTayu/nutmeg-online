@@ -113,7 +113,8 @@ async function main(): Promise<void> {
   const spoken = [saidAtB.text, afterIgnored.text, fromA.text, reopened.text, ...burst.flatMap((m) => (m.t === "say" ? [m.text] : []))];
   const d = await Peer.connect(BASE_URL, "テスト D", freshMemberId());
   const dSnapshot = await d.next("snapshot");
-  const keys = { snapshot: Object.keys(dSnapshot).sort(), members: [...new Set(dSnapshot.members.flatMap((m) => Object.keys(m)))].sort() };
+  // voyage は、D が港の船に乗れたときだけ付く。
+  const keys = { snapshot: Object.keys(dSnapshot).filter((key) => key !== "voyage").sort(), members: [...new Set(dSnapshot.members.flatMap((m) => Object.keys(m)))].sort() };
   const json = JSON.stringify(dSnapshot);
   check(
     JSON.stringify(keys) === JSON.stringify({ snapshot: ["byShip", "facility", "members", "news", "serverNow", "t", "workshops", "you"], members: ["map", "memberId", "motion", "name"] }) &&

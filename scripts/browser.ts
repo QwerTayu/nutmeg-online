@@ -10,7 +10,7 @@ import { within } from "./peer.ts";
 // 確かめるスクリプトが、ヘッドレスの Chrome で画面を開き、DevTools から操作して読むための道具。
 
 export const TIMEOUT_MS = 5000;
-// 船で着いてから、船着場に降りるまで（client/src/ship.ts の SAIL_MS と STEP_MS）より長く。
+// 船で着いてから、船着場に降りるまで（shared/src/voyage.ts の VOYAGE_MS。2D の町では SAIL_MS と STEP_MS）より長く。
 const ARRIVAL_MS = 8000;
 const TAP_TRIES = 5;
 // ページを読み込んで、load が来るまで。Vite の開発サーバーは、初めて読むときに依存をまとめるので長めに取る。

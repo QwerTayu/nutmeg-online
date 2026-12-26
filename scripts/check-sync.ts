@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { Motion, Path, Presence, Tile, TownMap } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { positionAt, snap, pathLength } from "../shared/src/motion.ts";
+import { OUTBOUND_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
 import { freshMemberId, freshTown } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
@@ -264,6 +265,39 @@ async function main(): Promise<void> {
   const a3Left = await b2.next("left");
   check(a3Left.memberId === aSnapshot.you, "置き換えた A が閉じると、B に A の left が届く", a3Left);
   await b2.close();
+  await voyages();
+}
+
+// 初めて来た人を、港の船が迎えに出る。船が出た時刻と乗った人が、本人の snapshot と、ほかの人の joined に、同じ値で届く。
+async function voyages(): Promise<void> {
+  const town = freshTown();
+  // 町につなぎ、snapshot と、先に来た人たちに届いた joined を読む。
+  const enter = async (name: string, others: readonly Peer[], id = freshMemberId()) => {
+    const peer = await Peer.connect(BASE_URL, name, id, { town });
+    const snapshot = await peer.next("snapshot");
+    const joined = await Promise.all(others.map((other) => other.next("joined", (m) => m.presence.memberId === id)));
+    return { peer, id, snapshot, voyages: [snapshot, ...joined].map(({ voyage }) => voyage) };
+  };
+  const a = await enter("テスト A", []);
+  const first = a.snapshot.voyage;
+  check(a.snapshot.byShip && first !== undefined && isDeepStrictEqual(first.riders, [a.id]), "初めて来た A を迎えに、船が出る", a.snapshot);
+  check(first.sailedAt <= a.snapshot.serverNow && a.snapshot.serverNow - first.sailedAt < 100, "船が出たのは、A がつないだ時刻", { first, serverNow: a.snapshot.serverNow });
+  await sleep(first.sailedAt + VOYAGE_MS - a.peer.serverNow() + 50);
+
+  const b = await enter("テスト B", [a.peer]);
+  const second = b.snapshot.voyage;
+  check(second !== undefined && second.sailedAt >= first.sailedAt + VOYAGE_MS && isDeepStrictEqual(second.riders, [b.id]), "船が戻って泊まってから来た B には、次の船が出る", { first, second });
+  check(b.voyages.every((voyage) => isDeepStrictEqual(voyage, second)), "A に届く船の時刻と乗った人は、B の snapshot と同じ", b.voyages);
+  const c = await enter("テスト C", [a.peer, b.peer]);
+  check(c.voyages.every((voyage) => isDeepStrictEqual(voyage, { sailedAt: second.sailedAt, riders: [b.id, c.id] })), "続けて来た C は、B と同じ船に乗る", c.voyages);
+
+  await sleep(second.sailedAt + OUTBOUND_MS - a.peer.serverNow() + 50);
+  const d = await enter("テスト D", [a.peer, b.peer, c.peer]);
+  check(d.snapshot.byShip && d.voyages.every((voyage) => voyage === undefined), "船が戻り始めてから来た D は、その船に乗らない", d.voyages);
+  await c.peer.close();
+  const c2 = await enter("テスト C", [a.peer], c.id);
+  check(!c2.snapshot.byShip && c2.voyages.every((voyage) => voyage === undefined), "船の上でつなぎ直した C は、もう船着場にいる", c2.voyages);
+  await Promise.all([a, b, c2, d].map(({ peer }) => peer.close()));
 }
 
 main().catch((error: unknown) => {

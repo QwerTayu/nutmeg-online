@@ -16,6 +16,7 @@ try {
   const bots = snapshot.members.filter(p => p.bot);
   for (const bot of bots) ids.add(bot.memberId);
   check(snapshot.members.length === 4 && ids.size === 3 && !ids.has(memberId), "人が 1 人、ボットが 3 人いる");
+  check(snapshot.voyage?.riders.join() === memberId, "港の船に乗って来るのは人だけで、ボットは乗らない", snapshot.voyage);
   let previous = snapshot.serverNow;
   for (const bot of bots) {
     const { alarm } = await readState();

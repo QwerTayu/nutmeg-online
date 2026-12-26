@@ -2,7 +2,7 @@ import { OUTDOOR, type Placed, TOWN, type TownMap } from "@nutmeg/shared";
 import { type Group, type PerspectiveCamera, Raycaster, type Scene, Vector2, Vector3 } from "three";
 import type { TownConnection } from "../connection";
 import type { Covered, Size } from "../framing";
-import type { Aboard, People } from "../people3d/people";
+import type { People, Riders } from "../people3d/people";
 import { deviceRatio } from "../scale";
 import type { TownWorld } from "../town3d-world/world";
 import type { Pose } from "../view3d";
@@ -56,7 +56,7 @@ export class Display3D {
   ) {
     this.talk = new TalkLayer(parent, town, people);
     this.sign = new BelfrySign(scene, TOWN.structures.tower);
-    this.arrival = new ShipArrival(scene, town, moored => world.moor(moored));
+    this.arrival = new ShipArrival(town, world);
     // 幕は、吹き出しと名前の札の上に掛ける。
     this.fade = new DoorFade(parent);
     this.board = world.board;
@@ -64,11 +64,11 @@ export class Display3D {
     this.center = this.news.face.getWorldPosition(new Vector3()).add(new Vector3(0, 0, LIFT));
     this.closeUp = new CloseUp(() => this.news.leave());
     this.listen();
-    this.report();
+    this.report(world);
   }
 
-  // 自分が船の上にいる間は、その足元を返す。降りたあとは null。
-  sail(me: Placed | undefined, now: number): Aboard | null {
+  // 港の船を動かし、船で着く途中の人たち（自分も含む）を返す。
+  sail(me: Placed | undefined, now: number): Riders {
     this.started ||= me !== undefined;
     return this.arrival.sail(me, now);
   }
@@ -173,7 +173,7 @@ export class Display3D {
   }
 
   // 確かめるスクリプト（scripts/check-town3d.ts）が読む、出ているもの。開発中だけ置く。
-  private report(): void {
+  private report(world: TownWorld): void {
     // 中身ごと、本番の組み立てから抜く。
     if (!import.meta.env.DEV) return;
     // 3D の町の点が、ページのどこ（CSS px）に描かれているか。
@@ -181,11 +181,8 @@ export class Display3D {
       const { x, y } = point.project(this.camera), { left, top, width, height } = this.canvas.getBoundingClientRect();
       return { x: left + ((x + 1) / 2) * width, y: top + ((1 - y) / 2) * height };
     };
-    // 着く途中の船の真ん中と、降り終えたか。2D の町（client/src/town-scene.ts）と同じ形で、船で着いていなければ null。
-    const arrivalOnScreen = () => {
-      const { at, sailing } = this.arrival;
-      return at && { ship: onScreen(at), landed: !sailing };
-    };
+    // 自分が船で着く途中の、船の真ん中。2D の町（client/src/town-scene.ts）と同じ形で、降りたら null。
+    const arrivalOnScreen = () => (this.arrival.sailing ? { ship: onScreen(world.onDeck(0, 0)), landed: false } : null);
     const display3d = {
       talks: () => this.talk.drawn(),
       avoided: () => this.talk.avoided(),
@@ -197,6 +194,8 @@ export class Display3D {
       facility: () => this.sign.drawn(),
       // 町に入り、船で来たなら降り終えて、歩けるようになったか。
       canWalk: () => this.started && !this.arrival.sailing,
+      // この画面で見せている（見せ終えた）、いちばん新しい航海。
+      voyage: () => this.town.harbor.voyage,
     };
     Object.assign(window, { arrivalOnScreen, display3d });
   }

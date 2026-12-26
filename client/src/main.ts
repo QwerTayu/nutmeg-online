@@ -10,6 +10,7 @@ import { deviceRatio } from "./scale";
 import { TalkBar } from "./talk-bar";
 import { Toast } from "./toast";
 import { TownScene } from "./town-scene";
+import { arrivalNews } from "./voyage";
 
 // 段階 0 の画面が保存していた、ブラウザで作った仮の ID と、打った名前。ログインに替えたので、開いたときに消す。
 const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
@@ -57,9 +58,15 @@ const enter = async (): Promise<void> => {
     const rows = onlineRows(town.members.values(), town.you, town.serverNow(), town.layout);
     online.show(rows, town.voice?.speakers);
   };
+  // 町を描くたびに呼ぶ。
+  const onFrame = (): void => {
+    showOnline();
+    const arrived = town.harbor.takeArrived(town.serverNow(), town.members, town.you);
+    if (arrived.length > 0) toast.show(arrivalNews(arrived));
+  };
   const parent = element("game", HTMLDivElement);
   if (view3d !== undefined && renderer !== null) {
-    new view3d.Town3D(parent, renderer, town, showOnline);
+    new view3d.Town3D(parent, renderer, town, onFrame);
     return;
   }
   // 画面いっぱいに描き、カメラで自分の丸のまわりを寄せて見せる（client/src/town-scene.ts）。
@@ -71,7 +78,7 @@ const enter = async (): Promise<void> => {
     scale: { mode: Phaser.Scale.NONE },
     scene: new TownScene(town),
   });
-  game.events.on(Phaser.Core.Events.POST_STEP, showOnline);
+  game.events.on(Phaser.Core.Events.POST_STEP, onFrame);
   const fit = (): void => fitCanvas(game, parent);
   fit();
   window.addEventListener("resize", fit);
