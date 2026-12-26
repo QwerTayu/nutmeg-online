@@ -155,3 +155,16 @@ test("作れなかった工房と鐘楼は、次に町が変わったときに�
   await finishAll();
   expect(world.tower.children).toHaveLength(1);
 });
+
+test("先に作っておく半透明の材質は、町の建物の形と文字の絵を持ち続けない", async () => {
+  const { scene, compiled, build, finishAll, standBehind } = town();
+  build(shop);
+  await finishAll();
+  standBehind(BOARD, 40);
+  const shown = meshes(scene), spare = meshes(compiled[0]!);
+  expect(spare.some(({ material }) => material.map !== null)).toBe(true);
+  for (const { geometry, material } of spare) {
+    expect(shown.some(mesh => mesh.geometry === geometry)).toBe(false);
+    if (material.map !== null) expect(shown.some(mesh => mesh.material.map === material.map)).toBe(false);
+  }
+});

@@ -188,7 +188,14 @@ export class TownWorld {
       const mesh = part as Mesh<BufferGeometry, Material>;
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
-    for (const { geometry, material } of kinds.values()) this.spare.add(new Mesh(geometry, faintOf(material, 1)));
+    // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
+    const blank = new DataTexture(new Uint8Array(4), 1, 1), empty = new BufferGeometry();
+    blank.colorSpace = SRGBColorSpace;
+    for (const { material } of kinds.values()) {
+      const faint = faintOf(material, 1);
+      if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = blank;
+      this.spare.add(new Mesh(empty, faint));
+    }
     this.renderer.compile(this.spare, camera, this.scene);
   }
 
