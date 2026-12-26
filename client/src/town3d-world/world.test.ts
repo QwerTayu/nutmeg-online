@@ -163,7 +163,12 @@ test("先に作っておく半透明の材質は、町の建物の形と文字�
   standBehind(BOARD, 40);
   const shown = meshes(scene), spare = meshes(compiled[0]!);
   expect(spare.some(({ material }) => material.map !== null)).toBe(true);
-  for (const { geometry, material } of spare) {
+  // three.js は、形が持つ属性の種類でもシェーダーを分ける。代わりの形の属性は、町のどれかの形とそろえる。
+  const kind = (mesh: Mesh) => Object.entries(mesh.geometry.attributes).map(([name, { itemSize }]) => `${name}:${itemSize}`).sort().join();
+  const kinds = new Set(shown.map(kind));
+  for (const mesh of spare) {
+    const { geometry, material } = mesh;
+    expect(kinds).toContain(kind(mesh));
     expect(shown.some(mesh => mesh.geometry === geometry)).toBe(false);
     if (material.map !== null) expect(shown.some(mesh => mesh.material.map === material.map)).toBe(false);
   }

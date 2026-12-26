@@ -189,12 +189,14 @@ export class TownWorld {
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
     // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
-    const blank = new DataTexture(new Uint8Array(4), 1, 1), empty = new BufferGeometry();
+    // three.js は、形が持つ属性の種類でもシェーダーを分けるので、代わりの形にも同じ属性を持たせる。
+    const blank = new DataTexture(new Uint8Array(4), 1, 1);
     blank.colorSpace = SRGBColorSpace;
-    for (const { material } of kinds.values()) {
-      const faint = faintOf(material, 1);
+    for (const { geometry, material } of kinds.values()) {
+      const faint = faintOf(material, 1), point = new BufferGeometry();
+      for (const [name, { itemSize, normalized }] of Object.entries(geometry.attributes)) point.setAttribute(name, new BufferAttribute(new Float32Array(itemSize), itemSize, normalized));
       if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = blank;
-      this.spare.add(new Mesh(empty, faint));
+      this.spare.add(new Mesh(point, faint));
     }
     this.renderer.compile(this.spare, camera, this.scene);
   }
