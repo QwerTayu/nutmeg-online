@@ -806,6 +806,8 @@ async function people(port: number): Promise<void> {
   check(await personUntil(page, octocat, "p?.leg != null"), "町に入った人の、3D の住人が出る");
   check((await personDrawn(page, octocat))?.plate === null, "画面の外にいる人のアイコンは出さない", await personDrawn(page, octocat));
 
+  // 町に入った人を迎えに出た船が、泊まるまで待つ。
+  check(await page.waitFor("!window.town3d.busy()", 15000), "だれも動いていなければ、描く回数を減らす");
   const tile = { x: 18, y: 22 };
   const motion = await sendTo(friend, octocat, tile);
   check(await personUntil(page, octocat, 'p.gait === "walk" && Math.abs(p.leg) > 0.5'), "歩いている間は、足を振る");
