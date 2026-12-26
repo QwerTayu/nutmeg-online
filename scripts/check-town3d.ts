@@ -661,11 +661,13 @@ async function arrivesByShip(page: Page): Promise<string> {
   const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowUp", key: "ArrowUp", windowsVirtualKeyCode: 38 });
   await key("keyDown");
   await page.tap({ x: 195, y: 300 });
-  await shot(page, "ship");
-  const sailing = await page.evaluate<boolean>("window.arrivalOnScreen()?.landed === false");
+  await nextFrame(page);
+  // 船は 3 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
+  const { sailing, moored } = await page.evaluate<{ sailing: boolean; moored: boolean }>("({ sailing: window.arrivalOnScreen()?.landed === false, moored: window.townWorld.moored() })");
   check(sailing && page.movesSent === 0, "降りるまでは、キーでもクリックでも歩けない", { sailing, moves: page.movesSent });
+  check(!moored, "着く途中は、港に泊まっている船を隠す（船が 2 隻にならない）");
+  await shot(page, "ship");
   await key("keyUp");
-  check(!(await page.evaluate<boolean>("window.townWorld.moored()")), "着く途中は、港に泊まっている船を隠す（船が 2 隻にならない）");
   check(await page.waitFor("window.arrivalOnScreen() === null && window.display3d.canWalk()", 8000), "船着場に降りる");
   check(await page.evaluate<boolean>("window.townWorld.moored()"), "降りたあとの船は、港に泊まっている");
   await shot(page, "ship-landed");
