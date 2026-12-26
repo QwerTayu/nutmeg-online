@@ -36,7 +36,8 @@ export class BelfrySign {
     this.canvas.height = SIGN.height * SHARP;
     this.map = new CanvasTexture(this.canvas);
     this.map.colorSpace = SRGBColorSpace;
-    this.sign = new Sprite(new SpriteMaterial({ map: this.map, fog: false }));
+    // 角の透明なところが、後ろの半透明の物（段の光・人を隠す建物）を切り抜かないように、奥行きは書かない。
+    this.sign = new Sprite(new SpriteMaterial({ map: this.map, fog: false, depthWrite: false }));
     this.sign.scale.set(SIGN.width / PER_VOXEL, SIGN.height / PER_VOXEL, 1);
     this.sign.visible = false;
     scene.add(this.sign);
