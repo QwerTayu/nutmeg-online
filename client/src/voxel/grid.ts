@@ -91,9 +91,9 @@ export class Grid {
 const RAMPS: Readonly<Record<string, Ramp>> = MATERIAL_RAMPS;
 // "素材:段" の色。毎回新しい Color を返すので、受け取った側で書き換えてもほかに響かない。
 export function color(name: string): Color {
-  const [material = "", stage] = name.split(":");
-  const ramp = RAMPS[material], level = Math.max(0, Math.min(3, Number(stage)));
-  if (ramp === undefined || Number.isNaN(level)) throw new Error(`ボクセルの色の名前が "素材:段" でない: ${name}`);
+  const [material = "", stage, ...rest] = name.split(":");
+  const ramp = RAMPS[material], level = Math.max(0, Math.min(3, Number(stage || NaN)));
+  if (ramp === undefined || Number.isNaN(level) || rest.length > 0) throw new Error(`ボクセルの色の名前が "素材:段" でない: ${name}`);
   const i = Math.min(2, Math.floor(level));
   return new Color(ramp[i]).lerp(new Color(ramp[i + 1]), level - i);
 }

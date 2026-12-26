@@ -91,4 +91,6 @@ describe("町と部屋で混ざらない", () => {
 test("色の名前が違えば、名前を出して止まる", () => {
   expect(() => color("nothing:1")).toThrow("nothing:1");
   expect(() => color("lime")).toThrow("lime");
+  expect(() => color("lime:")).toThrow("lime:");
+  expect(() => color("lime:1:2")).toThrow("lime:1:2");
 });
