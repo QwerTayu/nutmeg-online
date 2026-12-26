@@ -141,8 +141,8 @@ export class People {
       above.copy(person.feet).setY(person.feet.y + (person.figure?.top ?? USUAL_TOP) + PLATE_GAP);
       const distance = above.distanceTo(camera.position);
       above.project(camera);
-      // z が 1 より大きい点は、カメラの後ろにある。
-      if (person.here && above.z < 1) {
+      // z が 1 より大きい点は、カメラの後ろにある。大きさが 0 のあいだ（隠れているときなど）は、場所が決まらない。
+      if (person.here && above.z < 1 && width > 0 && height > 0) {
         const x = ((above.x + 1) / 2) * width, y = ((1 - above.y) / 2) * height;
         person.head = { x, y, top: y - NAMEPLATE_HEIGHT, onScreen: x >= 0 && x <= width && y >= 0 && y <= height };
       }
@@ -152,7 +152,7 @@ export class People {
   }
 
   // 頭の上に吹き出しやスタンプを出すときの、その人の頭の位置。label のあとに読む。
-  // 町にいない人・自分と違うマップにいる人・カメラの後ろにいる人は null。
+  // 町にいない人・自分と違うマップにいる人・カメラの後ろにいる人は null。町の画面の大きさが 0 のあいだは、全員 null。
   headOf(memberId: MemberId): Head | null {
     return this.people.get(memberId)?.head ?? null;
   }

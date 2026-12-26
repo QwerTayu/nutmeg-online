@@ -42,3 +42,17 @@ test("歩いている人は、初めて描くフレームから、歩く姿勢�
   expect(Math.abs(walking.legL.rotation.x)).toBeGreaterThan(0.1);
   expect(people.drawn()[0]?.leg).toBeCloseTo(walking.legL.rotation.x);
 });
+
+test("町の画面の大きさが 0 のあいだは、札を出さず、頭の位置も返さない", () => {
+  const people = peopleWith({ path: [{ x: 20, y: 20 }], startedAt: 1000, speed: 4 });
+  people.show(OUTDOOR, 1000);
+  const camera = new PerspectiveCamera(40, 390 / 844, 4, 9000);
+  camera.position.set(20 * 23, 300, 20 * 23 + 400);
+  camera.lookAt(20 * 23, 0, 20 * 23);
+  camera.updateMatrixWorld();
+  people.label(camera, { width: 390, height: 844 });
+  expect(people.headOf(id)?.onScreen).toBe(true);
+  people.label(camera, { width: 0, height: 0 });
+  expect(people.headOf(id)).toBeNull();
+  expect(people.drawn()[0]?.plate).toBeNull();
+});
