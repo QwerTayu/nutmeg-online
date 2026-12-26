@@ -1,0 +1,43 @@
+/* 1em は、390×844 の画面での 100px。画面の幅と高さの小さい方に合わせて、全体を縮める。%名前% は inline.ts が埋める。 */
+#loading { --p: 0; --u: min(100vw / 3.9, (100svh - 100px) / 5.4, 130px); --y: calc((100svh - 4.5 * var(--u) - 70px) * .77); position: fixed; inset: 0; z-index: 99; overflow: hidden; contain: strict; background: %DEEP%; font-size: var(--u); transition: opacity .5s ease-in; user-select: none; -webkit-user-select: none; }
+#loading[hidden] { display: none; }
+#loading * { position: absolute; margin: 0; background-repeat: no-repeat; background-size: 100% 100%; }
+/* 空と海は、なめらかなぼかしにせず、段のある帯にする */
+#loading .sky { inset: 0 0 auto; height: calc(var(--y) + 1px); background-size: auto; background: linear-gradient(%SKY%); }
+#loading .stars { inset: 0; background: url("%STARS%") 50% 0 / 5.2em 2.6em repeat-x; }
+#loading .sea { inset: var(--y) 0 0; background: linear-gradient(%SEA%); }
+#loading .wave { left: 0; width: calc(100% + 5.2em); background-size: 5.2em 100%; background-repeat: repeat-x; animation: loading-drift 40s linear infinite; will-change: transform; }
+/* すぐに町が見えるときは、船も言葉も出さない */
+#loading .scene { inset: 0; opacity: 0; animation: loading-appear .5s %SHOW%ms forwards; }
+/* 進み具合（--p、0〜1）に合わせて、港が大きくなる */
+#loading .port { left: 50%; top: var(--y); width: 0; height: 0; transition: transform 1.8s cubic-bezier(.2, .6, .3, 1); }
+#loading .far { transform: scale(calc(.8 + .26 * var(--p))); }
+#loading .near { transform: scale(calc(.64 + .42 * var(--p))); }
+#loading .far b { left: -4.75em; top: -.8em; width: 7.7em; height: 2.3em; background-image: url("%FAR%"); }
+/* 広い画面では、同じ丘を左右に続ける */
+#loading .far b + b { transform: translateX(-6.4em); }
+#loading .far b + b + b { transform: translateX(6.4em); }
+#loading .near b { left: -2.65em; top: .3em; width: 5.352em; height: 1.664em; background-image: url("%NEAR%"); -webkit-mask: linear-gradient(90deg, #0000, #000 17% 83%, #0000); mask: linear-gradient(90deg, #0000, #000 17% 83%, #0000); }
+/* 港の灯り。進み具合に合わせて、4 つに分けた絵を順に出す */
+#loading i { top: .5em; height: 1.68em; overflow: hidden; opacity: clamp(0, calc((var(--p) - var(--at)) * 9), 1); transition: opacity .7s; }
+#loading i::before { content: ""; position: absolute; inset: 0; background: url("%LAMPS%") var(--x) 0 / 5.1533em 1.68em; }
+/* 船。港へ向かって奥へ進む */
+#loading .path { left: calc(50% - 1.35em); top: calc(var(--y) + 1.42em); width: 2.85em; height: 2.94em; transform: translate(calc((var(--p) - .5) * 1.1em), calc((.5 - var(--p)) * .56em)) scale(calc(1.1 - .2 * var(--p))); transform-origin: 50% 84%; transition: transform 2.4s cubic-bezier(.2, .6, .3, 1); }
+/* 進み具合が止まっている間も、少しずつ進める */
+#loading .creep { inset: 0; animation: loading-creep 40s cubic-bezier(0, .4, .4, 1) both; }
+#loading :is(.heave, .roll) { inset: 0; transform-origin: 42% 84%; animation: loading-heave 2.1s ease-in-out infinite alternate; }
+#loading .roll { animation: loading-roll 2.7s ease-in-out -1s infinite alternate; }
+#loading .ship { left: .53em; top: .135em; width: 1.915em; height: 2.445em; background-image: url("%SHIP%"); }
+#loading .wake { left: .52em; top: 2.2em; width: 1.99em; height: .95em; background-image: url("%WAKE%"); image-rendering: pixelated; animation: loading-lap 1.9s ease-in-out infinite alternate; }
+#loading p { left: 0; right: 0; top: calc(var(--y) + 4.72 * var(--u)); text-align: center; color: %TEXT%; font: 600 16px/1.5 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; letter-spacing: .04em; }
+#loading.gone { opacity: 0; pointer-events: none; }
+/* 動きを減らす設定では、進み具合で変わるのは灯りだけにする */
+#loading.calm * { animation-duration: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+#loading.calm :is(.wave, .creep, .heave, .roll, .wake) { animation: none !important; }
+#loading.calm :is(.far, .near) { transform: none; }
+@keyframes loading-drift { to { transform: translateX(-5.2em); } }
+@keyframes loading-appear { to { opacity: 1; } }
+@keyframes loading-creep { to { transform: translate(.16em, -.035em); } }
+@keyframes loading-heave { from { transform: translateY(-.02em); } to { transform: translateY(.026em); } }
+@keyframes loading-roll { from { transform: rotate(-1.1deg); } to { transform: rotate(1.2deg); } }
+@keyframes loading-lap { from { transform: translateX(-.012em); } to { transform: translateX(.018em); } }

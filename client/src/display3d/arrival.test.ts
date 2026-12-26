@@ -10,7 +10,7 @@ const [me, ann, ben] = ["1", "2", "3"] as [MemberId, MemberId, MemberId];
 const pier = { x: 12, y: 36 };
 const standing = (memberId: MemberId, startedAt = 0, tile = pier): Presence => ({ memberId, name: memberId, map: OUTDOOR.id, motion: { path: [tile], startedAt, speed: 4 } });
 
-// 画面 1 つ。時刻 now のフレームを描くと、船の場所（泊まっていれば null）と、船で着く途中の人を返す。
+// 画面 1 つ。時刻 now のフレームを描くと、船の場所（泊まっていれば null）と、船で着く途中の人を返す。open は、船の画面が開いて、町が見えているか。
 function screen(you: MemberId, { byShip = false, voyage, enteredAt = 0 }: { byShip?: boolean; voyage?: Voyage; enteredAt?: number } = {}) {
   const harbor = new Harbor(), members = new Map([[you, standing(you, enteredAt)]]), clock = { now: enteredAt };
   harbor.enter(voyage, enteredAt);
@@ -24,9 +24,9 @@ function screen(you: MemberId, { byShip = false, voyage, enteredAt = 0 }: { bySh
     sail: at => { ship.at = at; },
     onDeck: (x, z) => worldOf(ship.at ?? { x: 0, y: 0 }, 2).add(new Vector3(x, 0, z)),
   });
-  const frame = (now: number) => {
+  const frame = (now: number, open = true) => {
     clock.now = now;
-    const riders = arrival.sail(members.get(you), now);
+    const riders = arrival.sail(members.get(you), now, open);
     return { ship: ship.at, riders, sailing: arrival.sailing };
   };
   // ほかの人が船に乗ってきた。
@@ -129,6 +129,32 @@ test("町を描き始めるのが遅れても、船が港に入ってくると�
   expect(frame(8000).ship!.y).toBeGreaterThan(OUTDOOR.height);
   expect(frame(8000 + SAIL_MS + STEP_MS - 1).sailing).toBe(true);
   expect(frame(8000 + SAIL_MS + STEP_MS)).toEqual({ ship: null, riders: new Map(), sailing: false });
+});
+
+test("船の画面が開くまでは、自分を乗せた船を沖で待たせ、開いてから港に入る", () => {
+  const { frame, harbor } = screen(me, { byShip: true, voyage: { sailedAt: 1000, riders: [me] }, enteredAt: 1000 });
+  const offshore = frame(1000 + OUTBOUND_MS, false).ship!;
+  // 開く前なら、着くはずの時刻を過ぎても、沖にいる。
+  for (const now of [1000 + VOYAGE_MS, 19_000]) expect(frame(now, false)).toMatchObject({ ship: offshore, sailing: true });
+  expect(harbor.mooredAt).toBe(19_000 + SAIL_MS);
+  expect(frame(19_100).ship!.y).toBeLessThan(offshore.y);
+  expect(frame(19_000 + SAIL_MS + STEP_MS - 1).sailing).toBe(true);
+  expect(frame(19_000 + SAIL_MS + STEP_MS)).toEqual({ ship: null, riders: new Map(), sailing: false });
+});
+
+test("船が沖に着く前に船の画面が開いたら、降りる時刻は、ほかの人の画面とそろう", () => {
+  const { frame } = screen(me, { byShip: true, voyage: { sailedAt: 1000, riders: [me] }, enteredAt: 1000 });
+  frame(1000 + OUTBOUND_MS - 100, false);
+  expect(frame(1000 + VOYAGE_MS - 1).sailing).toBe(true);
+  expect(frame(1000 + VOYAGE_MS).sailing).toBe(false);
+});
+
+test("船の画面が開くのを待っている間も、ほかの人の船旅は進む", () => {
+  const { frame, joins } = screen(me), at = 1000 + OUTBOUND_MS + 500;
+  joins(ann, { sailedAt: 1000, riders: [ann] });
+  const waiting = frame(at, false);
+  expect(waiting.riders.get(ann)).not.toBeNull();
+  expect(frame(at)).toEqual(waiting);
 });
 
 test("乗っているはずの人が歩き始めたら本当の場所に出し、町を出たら消す。船はそのまま港に戻る", () => {

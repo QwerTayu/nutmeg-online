@@ -56,6 +56,15 @@ function town() {
   return { world, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
 }
 
+// 広場から北を見る。目の前に掲示板があり、酒場と、手前の右の工房 9 は映らない。
+function fromPlaza() {
+  const feet = new Vector3(23.5 * 23, 0, 24.5 * 23), camera = new PerspectiveCamera(40, 390 / 844, 4, 9000);
+  camera.position.set(feet.x, 330, feet.z + 450);
+  camera.lookAt(feet);
+  camera.updateMatrixWorld();
+  return { camera, feet };
+}
+
 const shop: Workshop = { plot: 4, name: "青葉", kind: "PJ", color: "#2f8f83", members: 5, stage: 1, progress: 0, built: 0 };
 const meshes = (root: Object3D) => {
   const found: Mesh<never, MeshLambertMaterial>[] = [];
@@ -135,14 +144,10 @@ test("町に入る前に頼んだ地面ができなくても、受け取り手�
 
 test("画面に映る物から先に頼む。頼む物は、どこから見ても同じで、できなかった物の頼み直しも、映る物から先にする", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
-  // 広場から北を見る。目の前に掲示板があり、酒場と、手前の右の工房 9 は映らない。
-  const feet = new Vector3(23.5 * 23, 0, 24.5 * 23), camera = new PerspectiveCamera(40, 390 / 844, 4, 9000);
-  camera.position.set(feet.x, 330, feet.z + 450);
-  camera.lookAt(feet);
-  camera.updateMatrixWorld();
+  const view = fromPlaza();
   const shops = [1, 9].map(plot => ({ ...shop, plot })), sorted = town(), plain = town(), names = ({ queue }: typeof plain) => queue.map(({ job }) => JSON.stringify(job));
   plain.build(...shops);
-  const look = () => sorted.world.sync(withWorkshops(TOWN, shops), shops, { camera, feet });
+  const look = () => sorted.world.sync(withWorkshops(TOWN, shops), shops, view);
   for (let i = 0; i < 2; i++) {
     look();
     const asked = names(sorted), place = (part: string) => asked.findIndex(name => name.includes(part));
@@ -152,6 +157,40 @@ test("画面に映る物から先に頼む。頼む物は、どこから見て�
     for (const hidden of ["tavern", "workshop", "caravel"]) expect(place(hidden), hidden).toBeGreaterThan(place("outskirts"));
     for (const { fail } of sorted.queue.splice(0)) fail();
     await settled();
+  }
+});
+
+test("画面に映る物が全部置けたら 1 になる。映らない物は待たず、地面は必ず待つ", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { world, queue } = town(), view = fromPlaza(), shops = [1, 9].map(plot => ({ ...shop, plot }));
+  expect(world.placed(view)).toBe(0);
+  world.showBelfry(0);
+  world.sync(withWorkshops(TOWN, shops), shops, view);
+  expect(world.placed(view)).toBe(0);
+  // 頼んだ順に 1 つずつ届く。地面は、初めに頼んである。
+  const [carpet, ...rest] = queue.splice(0), seen: number[] = [];
+  expect(carpet!.job[0]).toBe("carpet");
+  carpet!.finish();
+  for (const { finish } of rest) {
+    await settled();
+    seen.push(world.placed(view));
+    if (seen.at(-1) === 1) break;
+    finish();
+  }
+  expect(seen).toEqual(seen.toSorted((a, b) => a - b));
+  expect(seen[0]).toBeGreaterThan(0);
+  expect(seen[0]).toBeLessThan(0.5);
+  expect(seen.at(-1)).toBe(1);
+  // 映らない酒場や船は、まだ届いていない。
+  expect(rest.slice(seen.length - 1).map(({ job }) => JSON.stringify(job)).filter(name => /tavern|caravel/.test(name))).toHaveLength(2);
+
+  // 映る物を作れなくても待ち続けない。地面を作れなければ、町は見えていない。
+  for (const [broken, share] of [["board", 1], ["carpet", 0]] as const) {
+    const other = town();
+    other.world.sync(withWorkshops(TOWN, shops), shops, view);
+    for (const { job, finish, fail } of other.queue.splice(0)) JSON.stringify(job).includes(broken) ? fail() : finish();
+    await settled();
+    expect(other.world.placed(view), broken).toBe(share);
   }
 });
 

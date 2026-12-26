@@ -2,6 +2,7 @@ import { cameBefore, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
+import { PROGRESS } from "./loading";
 import { Menu, welcome } from "./menu";
 import { onlineRows } from "./online";
 import { OnlineBar } from "./online-bar";
@@ -37,6 +38,7 @@ let loading3d = wants3d && cameBefore() ? load3d() : undefined;
 const enter = async (): Promise<void> => {
   // 読み込めなかったら、もう 1 回だけ試す。それでもだめなら、入れなくするのではなく、2D の町を出す。
   const loaded = (await loading3d) ?? (wants3d ? await load3d() : undefined);
+  window.loading.set(PROGRESS.loaded);
   const renderer = loaded?.view3d.makeRenderer() ?? null;
   if (wants3d) rememberVisit(renderer !== null);
   const flat = renderer === null ? await import("./flat-game") : undefined;
@@ -52,8 +54,14 @@ const enter = async (): Promise<void> => {
       status.dataset.status = next;
       if (next === "open") online.fit();
       talk.setOpen(next === "open");
+      if (next === "open") window.loading.set(PROGRESS.entered);
+      // ほかの画面で開いていると、町は描かれない。状態の文が見えるように、船の画面を開ける。
+      if (next === "replaced") window.loading.end();
       // 読み直すと、下の /auth/me が 401 になり、「GitHub でログイン」のボタンだけが出る。
-      if (next === "loggedOut") location.reload();
+      if (next === "loggedOut") {
+        rememberVisit(false);
+        location.reload();
+      }
     },
     onHeadline: (news) => toast.show(news.text),
     onHistory: (visitors) => online.showHistory(visitors, town.you),
@@ -72,10 +80,13 @@ const enter = async (): Promise<void> => {
   };
   const parent = element("game", HTMLDivElement);
   if (loaded !== undefined && renderer !== null) {
-    new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground);
+    new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground, window.loading);
     return;
   }
-  flat?.startFlatGame(parent, town, onFrame);
+  flat?.startFlatGame(parent, town, () => {
+    onFrame();
+    if (town.you !== null) window.loading.end();
+  });
   if (wants3d && loaded === undefined) toast.show("3D の町を読み込めなかったので、2D の町の画面で開きました。読み直すと、もう一度試します");
   else if (wants3d) toast.show("この端末では WebGL を使えないため、3D の町を描けません。2D の町の画面で開きました");
 };
@@ -94,20 +105,27 @@ bindSpeechSettings();
 const me = await fetch("/auth/me").catch(() => null);
 if (me?.ok) {
   if (wants3d) loading3d ??= load3d();
+  window.loading.set(PROGRESS.loggedIn);
   try {
     const profile = await me.json();
     element("my-name", HTMLElement).textContent = profile.name;
     element("my-login", HTMLElement).textContent = "@" + profile.login;
     await welcome();
+    if (wants3d) window.loading.show();
     await enter();
   } catch {
+    window.loading.end();
     element("startup-error", HTMLElement).textContent = "設定を読み込めません。読み直してください";
   }
 }
 else if (me?.status === 401) {
   rememberVisit(false);
+  window.loading.end();
   const info = await me.json().catch(() => null);
   if (typeof info?.org === "string") element("membership", HTMLElement).textContent = info.org + " のメンバーだけが入れます";
   login.hidden = false;
 }
-else element("startup-error", HTMLElement).textContent = "サーバーにつながりません。読み直してください";
+else {
+  window.loading.end();
+  element("startup-error", HTMLElement).textContent = "サーバーにつながりません。読み直してください";
+}

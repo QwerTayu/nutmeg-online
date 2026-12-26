@@ -67,10 +67,10 @@ export class Display3D {
     this.report(world);
   }
 
-  // 港の船を動かし、船で着く途中の人たち（自分も含む）を返す。
-  sail(me: Placed | undefined, now: number): Riders {
+  // 港の船を動かし、船で着く途中の人たち（自分も含む）を返す。open は、船の画面（client/loading/）が開いて、町が見えているか。
+  sail(me: Placed | undefined, now: number, open: boolean): Riders {
     this.started ||= me !== undefined;
-    return this.arrival.sail(me, now);
+    return this.arrival.sail(me, now, open);
   }
 
   // 船から降りるまで。この間は歩けない。
@@ -196,6 +196,8 @@ export class Display3D {
       canWalk: () => this.started && !this.arrival.sailing,
       // この画面で見せている（見せ終えた）、いちばん新しい航海。
       voyage: () => this.town.harbor.voyage,
+      // 船で着く自分の船が、港に泊まる時刻。
+      mooredAt: () => this.town.harbor.mooredAt,
     };
     Object.assign(window, { arrivalOnScreen, display3d });
   }

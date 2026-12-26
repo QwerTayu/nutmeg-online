@@ -13,20 +13,21 @@ export type View = { readonly camera: PerspectiveCamera; readonly feet: Vector3 
 // 木・街灯・小舟などの小物が入る箱。
 export const small = (x: number, z: number): Spot => ({ x, z, width: 2 * VOXELS, depth: 2 * VOXELS, height: 70 });
 
+// 町のどの 2 か所の間よりも長い。映らない物の順は、これだけ後ろにする。映る物と、場所が 1 つもない物の順は、これより小さい。
+export const HIDDEN = SIZE * 2;
+
 // 小さいほど先に頼む。置く場所がたくさんあれば、いちばん先になる場所で決める。
 // 場所が 1 つもない物（町の外の丘・鴎。どれも軽い）は、映る物のすぐあと。view がなければ、どれも同じ（渡した順のまま）。
 export function rankFrom(view: View | undefined): (spots: readonly Spot[]) => number {
   if (view === undefined) return () => 0;
   const { camera, feet } = view, box = new Box3();
   const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-  // 町のどの 2 か所の間よりも長い。映らない物は、これだけ後ろにする。
-  const hidden = SIZE * 2;
   return spots => {
-    let best = spots.length === 0 ? hidden - 1 : Infinity;
+    let best = spots.length === 0 ? HIDDEN - 1 : Infinity;
     for (const { x, z, width, depth, height } of spots) {
       box.min.set(x - width / 2, 0, z - depth / 2);
       box.max.set(x + width / 2, height, z + depth / 2);
-      best = Math.min(best, Math.hypot(x - feet.x, z - feet.z) + (frustum.intersectsBox(box) ? 0 : hidden));
+      best = Math.min(best, Math.hypot(x - feet.x, z - feet.z) + (frustum.intersectsBox(box) ? 0 : HIDDEN));
     }
     return best;
   };

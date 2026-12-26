@@ -3,11 +3,12 @@ import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import type { Guild, MapId, Tile, Voyage } from "@nutmeg/shared";
+import { CAME_KEY } from "../client/src/came-before.ts";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
 import { SAY_SHOWN_MS, STAMP_SHOWN_MS } from "../shared/src/talk.ts";
 import { mapOf, withWorkshops, workshopId, workshopLayout } from "../shared/src/town-map.ts";
-import { MOORED_MS, OUTBOUND_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
+import { MOORED_MS, OUTBOUND_MS, SAIL_MS, STEP_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1 } from "./local-d1.ts";
@@ -46,9 +47,10 @@ async function open(page: Page, name: string, touch = false): Promise<string> {
 }
 
 // 3D の町を描き始めて、歩けるまで待つ。仮のメンバーは初めて町に来るので、船で着いて、船着場に降りるまでは歩けない（client/src/display3d/arrival.ts）。
+// 船は、船の画面（client/loading/）が開くまで沖で待つ。開くのは、遅くても 20 秒後。
 // 建物と小物を置き終えるのも待つ。組み立てている間はフレームが遅く、カメラは描いたフレームの数だけ回るので、回し終えるのを待ちきれない。
 const canWalk = async (page: Page) =>
-  (await page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000)) && (await page.waitFor(RAISED, 60000));
+  (await page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 40000)) && (await page.waitFor(RAISED, 60000));
 
 // 新しいタブで町を開き、3D の町を描き始めるまで待つ。
 async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
@@ -116,6 +118,169 @@ async function readsAhead(port: number): Promise<void> {
   await askedToLogIn();
   await go(url);
   check((await askedToLogIn()) && (await read()).town3d === null, "ログインが切れていたら、次に開いたときからは、先に読まない", await read());
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
+// 船の画面（client/loading/）を出したとき・開けたときの様子を、window.loadingLog に書き留める。20 秒たって自分で開いたら、late とする。
+// unbuilt は、画面の中に真ん中が映っているのに、まだ建っていない区画。drawnAt は、開けたときに描き終えていたフレームの時刻（サーバーの時計）。
+type LoadingEvent = {
+  what: "show" | "end" | "late";
+  at: number;
+  answered: boolean;
+  unbuilt: string[];
+  drawnAt: number | null;
+  indoors: boolean;
+};
+const LOTS = OUTDOOR.lots.map(({ name, x, y, width, height }) => ({ name, tile: { x: x + (width - 1) / 2, y: y + (height - 1) / 2 } }));
+const WATCH_LOADING = `{
+  const log = window.loadingLog = [];
+  const note = (what) => {
+    const built = new Set(window.townWorld?.lots().filter(({ at }) => at !== null).map(({ name }) => name));
+    log.push({
+      what, at: performance.now(), drawnAt: window.drawnAt ?? null, indoors: window.town3d?.room() != null,
+      answered: performance.getEntriesByType("resource").some(({ name, responseEnd }) => new URL(name).pathname === "/auth/me" && responseEnd > 0),
+      unbuilt: window.whereAmI?.() == null ? [] : ${JSON.stringify(LOTS)}.filter(({ name, tile }) => {
+        const { x, y } = window.tileOnScreen(tile);
+        return !built.has(name) && x > 0 && x < innerWidth && y > 0 && y < innerHeight;
+      }).map(({ name }) => name),
+    });
+  };
+  let loading;
+  Object.defineProperty(window, "loading", { get: () => loading, set: (made) => {
+    loading = made;
+    let over = true;
+    const look = (what) => { if (over !== made.over) note(made.over ? what : "show"); over = made.over; };
+    look();
+    for (const name of ["show", "end"]) {
+      const run = made[name];
+      made[name] = () => { run(); look(name); };
+    }
+    setInterval(look, 50, "late");
+  } });
+}`;
+// 町の形を作る仕事を、Worker に渡さずにためておく。町が見えるまでに長くかかる端末のかわり。
+const HOLD_WORK = `window.heldWork = [];
+window.Worker = class extends Worker {
+  postMessage(message, ...rest) {
+    if (message?.job !== undefined && window.heldWork !== undefined) window.heldWork.push(() => super.postMessage(message, ...rest));
+    else super.postMessage(message, ...rest);
+  }
+}`;
+// 初回の設定をまだ済ませていないメンバーの返事をまねる。
+const UNCONFIRMED = `{
+  const real = window.fetch;
+  let confirmed = false;
+  window.fetch = (path, init) => {
+    if (path !== "/auth/me/activity") return real(path, init);
+    confirmed ||= init?.method === "POST";
+    return Promise.resolve(Response.json({ org: "example", confirmed, optedInAt: null }));
+  };
+}`;
+
+// 船の画面は、町に入る人にだけ出し、自分の周りが見えたら開ける。町が見えない場合は、わけや次の操作を隠さないように、すぐ開ける。
+async function loadingScreen(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank"), town = freshTown();
+  const inject = async (source: string) => ((await page.send("Page.addScriptToEvaluateOnNewDocument", { source })) as { identifier: string }).identifier;
+  const eject = (identifier: string) => page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
+  const go = (to = url) => page.loading(() => page.send("Page.navigate", { url: to }));
+  const signIn = async (memberId: string, name: string) => {
+    for (const [cookie, value] of [[SESSION_COOKIE, signedSession({ memberId, login: "octocat", name })], [DEV_TOWN_COOKIE, town]] as const) {
+      await page.send("Network.setCookie", { name: cookie, value, url, httpOnly: true, sameSite: "Lax" });
+    }
+  };
+  const log = () => page.evaluate<LoadingEvent[]>("window.loadingLog");
+  const events = async () => (await log()).map(({ what }) => what);
+  // 出してから、開いた。
+  const opened = () => page.waitFor("window.loadingLog.length > 1 && window.loading.over", 30000);
+  // 船の画面が消えて、町やボタンを押せる。
+  const cleared = () => page.waitFor('document.getElementById("loading").hidden && document.elementFromPoint(195, 300).closest("#loading") === null', 3000);
+  const logIn = '!document.getElementById("login").hidden', errorShown = 'document.getElementById("startup-error").textContent !== ""';
+  await inject(WATCH_LOADING);
+
+  await page.send("Network.clearBrowserCookies");
+  await go();
+  check((await page.waitFor(logIn, 15000)) && (await events()).length === 0 && (await cleared()), "ログインしていない人には、船の画面を出さない", await log());
+
+  const me = freshMemberId();
+  await signIn(me, "初めての端末");
+  await go();
+  await opened();
+  const [shown, ended, ...more] = await log();
+  check(shown?.what === "show" && shown.answered && ended?.what === "end" && more.length === 0, "初めての端末では、ログインしていると分かってから船の画面を出す", await log());
+  check(ended!.drawnAt !== null && ended!.unbuilt.length === 0, `画面に映る建物が全部建ってから開く（出してから ${Math.round(ended!.at - shown!.at)} ms）`, ended);
+  check(await cleared(), "開いたあとは、押す操作を遮らない");
+  check(await canWalk(page), "船の画面が開いたあとで、船着場に降りる");
+  const { sailedAt, mooredAt } = await page.evaluate<{ sailedAt: number; mooredAt: number }>("({ sailedAt: window.display3d.voyage().sailedAt, mooredAt: window.display3d.mooredAt() })");
+  check(mooredAt === Math.max(sailedAt + MOORED_MS, ended!.drawnAt! + SAIL_MS), "自分を乗せた船は、船の画面が開くまで沖で待つ", { sailedAt, mooredAt, ended });
+
+  const unconfirmed = await inject(UNCONFIRMED);
+  await go();
+  check(await page.waitFor('document.querySelector("#welcome").open', 15000), "初回の設定が開く");
+  check((await cleared()) && isDeepStrictEqual(await events(), ["show", "end"]), "初回の設定を見せる間は、船の画面を開けておく", await log());
+  await page.click("#enter");
+  await page.waitFor("window.loadingLog.length > 2", 15000);
+  await opened();
+  check(isDeepStrictEqual(await events(), ["show", "end", "show", "end"]), "設定を保存すると、町が見えるまで船の画面を出す", await log());
+  await eject(unconfirmed);
+
+  // 町の形ができないと、船の画面のまま待つ。
+  const held = await inject(HOLD_WORK);
+  await go();
+  check(await page.waitFor("window.whereAmI?.() != null", 30000), "前にも来た人: 町に入る");
+  await page.waitFor("performance.now() - window.loadingLog[0].at > 3000");
+  const waiting = await page.evaluate<{ over: boolean; words: string; covers: boolean; progress: number }>(`(() => {
+    const box = document.getElementById("loading"), { width, height } = box.getBoundingClientRect();
+    return {
+      over: window.loading.over, words: box.innerText.trim(), progress: Number(box.style.getPropertyValue("--p")),
+      covers: width === innerWidth && height === innerHeight && [[5, 5], [195, 420], [385, 839]].every(([x, y]) => document.elementFromPoint(x, y).closest("#loading") === box),
+    };
+  })()`);
+  check(!(await log())[0]!.answered, "前に 3D の町に入った端末では、ログインの返事を待たずに船の画面を出す", await log());
+  check(!waiting.over && waiting.covers && waiting.words === "港へ向かっています" && waiting.progress > 0.3 && waiting.progress < 1, "町ができるまで、画面いっぱいに船を出しておく", waiting);
+  await shot(page, "loading");
+  await opened();
+  const [first, last] = await log();
+  check(last?.what === "late" && last.unbuilt.length > 0 && Math.abs(last.at - first!.at - 20_000) < 3000, `町ができなくても、20 秒で開く（${Math.round(last!.at - first!.at)} ms）`, await log());
+  await page.evaluate("window.heldWork.splice(0).forEach((send) => send()), window.heldWork = undefined, 0");
+  check((await page.waitFor(RAISED, 60000)) && (await events()).length === 2, "そのあと町ができても、もう船の画面は出さない", await log());
+
+  await go();
+  await page.waitFor("window.whereAmI?.() != null", 30000);
+  const other = await Peer.connect(ws, "ほかの画面", me, { town });
+  check(await page.waitFor('document.getElementById("status").dataset.status === "replaced"', 5000), "同じ人が、ほかの画面で開く");
+  check((await events())[1] === "end" && (await cleared()), "ほかの画面で開いていると分かったら、すぐに開けて、状態の文を見せる", await log());
+  await eject(held);
+  await other.close();
+
+  // 建物の中から始まるときは、部屋ができたら開ける。
+  const guest = freshMemberId(), door = OUTDOOR.doors.find((d) => d.to.map === "harbor-office")!;
+  const peer = await Peer.connect(ws, "案内所の人", guest, { town });
+  await peer.next("snapshot");
+  const inside = walkEndsAt(await sendTo(peer, guest, door.tile));
+  await sleep(Math.max(0, inside - peer.serverNow()) + 300);
+  await peer.close();
+  await signIn(guest, "案内所の人");
+  await go();
+  await opened();
+  const start = await where(page), room = (await log())[1];
+  check(start?.map === "harbor-office" && room?.what === "end" && room.indoors, "建物の中から始まるときは、部屋ができたら開く", { start, log: await log() });
+
+  await page.send("Network.setBlockedURLs", { urls: ["*/src/town3d.ts*"] });
+  await go();
+  check((await page.waitFor("window.avatarsOnScreen?.().length > 0", 30000)) && isDeepStrictEqual(await events(), ["show", "end"]) && (await cleared()), "3D を描けずに 2D の町を出したときも、町が出たら開く", await log());
+  await page.send("Network.setBlockedURLs", { urls: [] });
+  // 2D の町になった端末では、先に出さない。
+  await page.evaluate(`localStorage.setItem(${JSON.stringify(CAME_KEY)}, "1")`);
+  await go(new URL("/?town3d=0", url).href);
+  check((await page.waitFor("window.avatarsOnScreen?.().length > 0", 30000)) && (await events()).length === 0, "?town3d=0 で開いた人には、船の画面を出さない", await log());
+
+  await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/auth/me" }] });
+  await go();
+  check((await page.waitFor(errorShown, 15000)) && isDeepStrictEqual(await events(), ["show", "end"]) && (await cleared()), "サーバーに届かないときは、すぐに開けて、わけを見せる", await log());
+  await page.send("Fetch.disable");
+  await page.send("Network.clearBrowserCookies");
+  await go();
+  check((await page.waitFor(logIn, 15000)) && isDeepStrictEqual(await events(), ["show", "end"]) && (await cleared()), "ログインが切れていたら、すぐに開けて、ログインのボタンを見せる", await log());
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
@@ -1040,12 +1205,13 @@ async function newcomersByShip(page: Page, town: string): Promise<void> {
 async function arrivesByShip(page: Page): Promise<string> {
   const me = await open(page, "旅人");
   check(await page.waitFor("window.arrivalOnScreen?.()?.landed === false", 15000), "初めて来た人は、船で着く");
+  await page.waitFor("window.loading.over", 30000);
   await watchShip(page);
   const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowUp", key: "ArrowUp", windowsVirtualKeyCode: 38 });
   await key("keyDown");
   await page.tap({ x: 195, y: 300 });
   await nextFrame(page);
-  // 船は 5 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
+  // 船の画面が開いてから 3 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
   const { sailing, ship } = await page.evaluate<{ sailing: boolean; ship: ShipFrame["ship"] }>("({ sailing: window.arrivalOnScreen()?.landed === false, ship: window.townWorld.ship() })");
   check(sailing && page.movesSent === 0, "降りるまでは、キーでもクリックでも歩けない", { sailing, moves: page.movesSent });
   check(!ship.moored && ship.count === 1, "着く途中の船は、港に泊まっている船と同じ 1 隻", ship);
@@ -1053,9 +1219,9 @@ async function arrivesByShip(page: Page): Promise<string> {
   await key("keyUp");
   check(await page.waitFor("window.arrivalOnScreen() === null && window.display3d.canWalk()", 8000), "船着場に降りる");
   check(await page.evaluate<boolean>("window.townWorld.ship().moored"), "降りたあとの船は、港に泊まっている");
-  // ほかの人の画面（newcomersByShip）と同じく、船が出てから 4.9 秒で降りる。
-  const { sailedAt } = await page.evaluate<Voyage>("window.display3d.voyage()"), frames = await shipFrames(page);
-  check(frames.every(({ at, canWalk }) => canWalk === (at >= sailedAt + VOYAGE_MS)), "降りる時刻は、ほかの人の画面とそろう", frames.map(({ at, ship, canWalk }) => [at - sailedAt, ship.at.y, canWalk]));
+  // 早くても、ほかの人の画面（newcomersByShip）と同じ、船が出てから 4.9 秒で降りる。船の画面が開くのが遅ければ、その分だけ遅れる。
+  const { sailedAt } = await page.evaluate<Voyage>("window.display3d.voyage()"), mooredAt = await page.evaluate<number>("window.display3d.mooredAt()"), frames = await shipFrames(page);
+  check(mooredAt >= sailedAt + MOORED_MS && frames.every(({ at, canWalk }) => canWalk === (at >= mooredAt + STEP_MS)), "船が泊まってから 0.5 秒で降りる", frames.map(({ at, ship, canWalk }) => [at - mooredAt, ship.at.y, canWalk]));
   await shot(page, "ship-landed");
   // 降りるマスは、サーバーが出発点（TOWN.spawn）の近くから選ぶ。
   const { tile } = (await where(page))!;
@@ -1565,6 +1731,7 @@ await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d-notloaded", notLoaded);
 await withChrome("check-town3d", async (port) => {
   await readsAhead(port);
+  await loadingScreen(port);
   await fingers(port);
   await people(port);
   await buildings(port);

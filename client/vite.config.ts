@@ -2,6 +2,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { defineConfig, type Plugin } from "vite";
 import { SESSION_COOKIE, freshMemberId, signedSession } from "../scripts/dev-session";
+import { inlineLoading } from "./loading/inline";
 
 // 開発のときだけ: /dev/guest?name=名前 を開くと、仮のメンバーとしてログインした Cookie を入れて町に戻す。
 // GitHub のアカウントが 1 つでも、スマホやタブレットで 2 人目として入れる。Cookie は server/.dev.vars の SESSION_SECRET で作る。
@@ -47,7 +48,7 @@ const target = process.env.WRANGLER_URL ?? (process.env.VOICE_CHECK === "1" ? "h
 export default defineConfig({
   worker: { format: "es" },
   optimizeDeps: { exclude: ["chibi-runtime"] },
-  plugins: [devGuest(), immutableAssets()],
+  plugins: [devGuest(), inlineLoading(), immutableAssets()],
   server: {
     host: true,
     // Host を変えずに wrangler dev に取り次ぐ（changeOrigin は false のまま）。ログインの戻り先は、ブラウザで開いた URL のオリジンから作るため。

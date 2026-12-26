@@ -39,6 +39,7 @@ import { type Covered, type Size, coveredByBars } from "./framing";
 import { groundColors, groundPixels } from "./ground3d";
 import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
+import { type Loading, PROGRESS } from "./loading";
 import { Minimap } from "./minimap-view";
 import { Pace } from "./pace";
 import { People } from "./people3d/people";
@@ -114,7 +115,7 @@ export class Town3D {
     return true;
   });
 
-  constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void, ground: Groundwork) {
+  constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void, ground: Groundwork, private readonly loading: Loading) {
     this.parent = parent;
     this.town = town;
     this.onFrame = onFrame;
@@ -242,11 +243,12 @@ export class Town3D {
     const roomed = this.rooms.show(this.here, this.world.built ? me?.motion.path.at(-1) : undefined, this.town.workshops);
     if (this.entering && !this.rooms.waiting) {
       this.entering = false;
-      this.display.enter();
+      // 船の画面が開く前なら、扉をくぐったのではなく、建物の中から始まった。
+      if (this.loading.over) this.display.enter();
     }
     this.minimap.show(this.town.members, this.town.you, now);
     // 船で着く人は、降りるまで船の上に描く。自分が乗っていれば、カメラも船を追う。
-    const riders = this.display.sail(me, now), aboard = this.town.you === null ? null : riders.get(this.town.you);
+    const riders = this.display.sail(me, now, this.loading.over), aboard = this.town.you === null ? null : riders.get(this.town.you);
     this.people.show(this.here, now, riders);
     const feet = aboard?.feet ?? (me && worldOf(positionAt(me.motion, now)));
     if (feet !== undefined) this.focus.copy(feet).y += FOCUS_HEIGHT;
@@ -257,10 +259,12 @@ export class Town3D {
     this.aim(size, seconds);
     this.people.label(this.camera, size);
     this.rooms.look(this.camera.position, this.focus);
+    // 屋外の、今の見え方。建物の中では undefined。
+    const view = this.here.id === OUTDOOR.id && feet !== undefined ? { camera: this.camera, feet } : undefined;
     // 町に入る（snapshot が届く）までは、工房と鐘楼の段が分からない。
     if (me !== undefined) {
       this.world.showBelfry(this.town.facility.stage);
-      this.world.sync(this.town.layout, this.town.workshops, this.here.id === OUTDOOR.id && feet !== undefined ? { camera: this.camera, feet } : undefined);
+      this.world.sync(this.town.layout, this.town.workshops, view);
     }
     // 掲示板に寄っている間は、自分を見せなくてよいので、半透明にした物を元に戻す。
     this.world.frame(this.camera, this.display.reading ? undefined : feet, seconds);
@@ -270,6 +274,12 @@ export class Town3D {
     if (!this.rooms.waiting) {
       this.renderer.render(this.scene, this.camera);
       if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
+    }
+    // 自分の周りの物が全部置けて、それを描いたら、船の画面を開ける。建物の中から始まったときは、部屋が出たら開ける。
+    if (me !== undefined && !this.loading.over) {
+      const placed = view === undefined ? Number(!this.rooms.waiting) : this.world.placed(view);
+      if (placed === 1) this.loading.end();
+      else this.loading.set(PROGRESS.entered + (1 - PROGRESS.entered) * placed);
     }
     this.onFrame();
   }

@@ -30,7 +30,7 @@ import { type Builder, makeBuilder } from "./builder";
 import { caravel } from "./harbor";
 import { dropLabel, siteLabel, workshopLabel } from "./labels";
 import { SIZE, TILES, TURF, strips } from "./land";
-import { type Spot, type View, rankFrom, small } from "./order";
+import { HIDDEN, type Spot, type View, rankFrom, small } from "./order";
 import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
 import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
 import { type Sea, sea } from "./sea";
@@ -121,6 +121,10 @@ export class TownWorld {
   private pending = 0;
   // sync の間だけ、頼む形をためておく。順番を決めてから、Worker に頼む。
   private asks: Ask[] | undefined;
+  // 頼んだ形のうち、まだ届いていないものの置く場所。
+  private readonly coming = new Set<readonly Spot[]>();
+  // そのうち、画面に映る物がいちばん多かったときの数（placed）。
+  private most = 0;
   // 町を隠している間に町が変わり、影の絵が古くなったか。
   private shadowsStale = false;
   private started = performance.now();
@@ -185,6 +189,14 @@ export class TownWorld {
     for (const { start } of asks.map(({ spots, start }) => ({ start, rank: rank(spots) })).sort((a, b) => a.rank - b.rank)) start();
   }
 
+  // 画面に映る物のうち、もう置けた割合（0〜1）。地面が貼れて、映る物が全部届いたら 1。できなかった物は待たないが、地面だけは待つ。
+  placed(view: View): number {
+    const rank = rankFrom(view), left = [...this.coming].filter(spots => rank(spots) < HIDDEN).length;
+    this.most = Math.max(this.most, left);
+    if (!this.furnished || !this.paved) return 0;
+    return left === 0 ? 1 : 1 - left / this.most;
+  }
+
   // 鐘楼を、その段の形にする（0〜5）。今と同じ段なら何もしない。形が届いたら差し替わる。
   showBelfry(stage: number): void {
     if (this.belfryStage === stage) return;
@@ -193,7 +205,7 @@ export class TownWorld {
       if (this.belfryStage !== stage) return;
       if (this.belfry !== undefined) this.drop(this.belfry);
       this.belfry = this.stand(packed, 0, 0, this.tower);
-    }, () => { this.belfryFailed ||= this.belfryStage === stage; });
+    }, () => { this.belfryFailed ||= this.belfryStage === stage; }, [{ x: TOWER[0], z: TOWER[1], width: 6 * VOXELS, depth: 6 * VOXELS, height: TALLEST }]);
   }
 
   // 船を、地図の上の点 at に動かす。null なら、泊まるところに戻す。毎フレーム呼んでよい。
@@ -331,10 +343,14 @@ export class TownWorld {
   // 形を 1 つ頼み、届いたら use で置く。できなければ failed を呼ぶ。spots は、置く場所。
   private make<T>(ask: () => Promise<T>, use: (result: T) => void, failed?: () => void, spots: readonly Spot[] = []): void {
     if (this.pending++ === 0) this.started = performance.now();
+    // 同じ場所に 2 つ頼むこともあるので、頼むごとに別の印にする。
+    const coming = [...spots];
+    this.coming.add(coming);
     const start = () => void ask().then(use, (error: unknown) => {
       console.error(error);
       failed?.();
     }).finally(() => {
+      this.coming.delete(coming);
       if (--this.pending > 0) return;
       this.readyAfter = performance.now() - this.started;
       this.refreshShadows();

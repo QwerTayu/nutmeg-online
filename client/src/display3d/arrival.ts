@@ -38,12 +38,13 @@ export class ShipArrival {
 
   constructor(private readonly town: TownConnection, private readonly ship: Pick<TownWorld, "sail" | "onDeck">) {}
 
-  // 毎フレーム、人を動かす前に呼ぶ。
-  sail(me: Placed | undefined, now: number): Riders {
+  // 毎フレーム、人を動かす前に呼ぶ。open は、船の画面（client/loading/）が開いて、町が見えているか。開くまでは、自分を乗せた船を沖で待たせる。
+  sail(me: Placed | undefined, now: number, open: boolean): Riders {
     const { town, ship } = this, { you } = town;
     const riders = new Map<MemberId, Aboard | null>();
     if (me === undefined || you === null) return riders;
     if (town.takeArrivalByShip()) now = this.embark(you);
+    if (!open && this.trip !== undefined && now > this.trip.back) this.depart({ ...this.trip, back: now });
 
     if (this.trip !== undefined && now >= this.trip.back + SAIL_MS + STEP_MS) {
       this.landedAt = this.trip.back + SAIL_MS + STEP_MS;
@@ -80,10 +81,14 @@ export class ShipArrival {
     const { town, ship } = this, { voyage } = town.harbor, seat = voyage?.riders.indexOf(you) ?? -1;
     ship.sail(sailingAt(0, TOWN.berth, OUTDOOR.height, true)!.ship);
     const now = town.serverNow();
-    this.trip = voyage === null || seat < 0
+    this.depart(voyage === null || seat < 0
       ? { back: now, sailedAt: undefined, seat: 0 }
-      : { back: Math.max(now, voyage.sailedAt + OUTBOUND_MS), sailedAt: voyage.sailedAt, seat };
-    town.harbor.mooredAt = this.trip.back + SAIL_MS;
+      : { back: Math.max(now, voyage.sailedAt + OUTBOUND_MS), sailedAt: voyage.sailedAt, seat });
     return now;
+  }
+
+  private depart(trip: Trip): void {
+    this.trip = trip;
+    this.town.harbor.mooredAt = trip.back + SAIL_MS;
   }
 }

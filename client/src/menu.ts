@@ -31,6 +31,8 @@ export async function welcome(): Promise<void> {
   error.before(settings);
   preparePush();
   dialog.oncancel = (event) => event.preventDefault();
+  // 前に別の人がこの端末で入っていたら、船の画面が出ている。
+  window.loading.end();
   dialog.showModal();
   await new Promise<void>((resolve) => {
     button.onclick = async () => {
