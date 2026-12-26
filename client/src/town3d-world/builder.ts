@@ -1,0 +1,31 @@
+import type { Job, JobName, Jobs } from "./shapes";
+
+// 町を組み立てる仕事（shapes.ts）を頼む口。建物 1 つの面を作るのに、速い機械でも 0.2 秒ほどかかる。
+// 画面の側でするとそのあいだ動けなくなるので、Worker に任せ、できた順に町に置く。
+export type Builder = <K extends JobName>(name: K, ...args: Parameters<Jobs[K]>) => Promise<ReturnType<Jobs[K]>>;
+type Waiting = { readonly resolve: (value: never) => void; readonly reject: (reason: Error) => void };
+
+// Worker の数。スマホでも空いている CPU の数に収める。
+const WORKERS = 2;
+export function makeBuilder(): Builder {
+  const crew = Array.from({ length: WORKERS }, () => {
+    const worker = new Worker(new URL("./shapes.worker.ts", import.meta.url), { type: "module", name: "town3d-world" }), waiting = new Map<number, Waiting>();
+    worker.onmessage = ({ data: { id, result } }: MessageEvent<{ id: number; result: never }>) => {
+      waiting.get(id)?.resolve(result);
+      waiting.delete(id);
+    };
+    // 仕事が例外を投げたとき・Worker を読み込めなかったとき。どの仕事のものかは分からないので、待っている仕事を全部やめる。
+    worker.onerror = event => {
+      for (const { reject } of waiting.values()) reject(new Error(`町を組み立てられない: ${event.message}`));
+      waiting.clear();
+    };
+    return { worker, waiting };
+  });
+  let last = 0;
+  return (name, ...args) => new Promise((resolve, reject) => {
+    // 待っている仕事の少ない方に頼む
+    const { worker, waiting } = crew.reduce((a, b) => (b.waiting.size < a.waiting.size ? b : a));
+    waiting.set(++last, { resolve, reject });
+    worker.postMessage({ id: last, job: [name, ...args] as unknown as Job });
+  });
+}
