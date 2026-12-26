@@ -1403,10 +1403,20 @@ async function throughDoorWhileReading(page: Page, me: string): Promise<void> {
   await page.resize({ width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await nextFrame(page);
   await becomesCentered(page);
-  await clickTile(page, me, door.tile);
-  // 南西へ歩くので、掲示板は画面の右上へ動いていく。読んだ場所を押すまでに動いても外れないよう、文字の面の右上の角の近くを押す。
-  const [, corner] = await boardCorners(page);
-  await page.tap({ x: corner.x - 15, y: corner.y + 12 });
+  await page.evaluate(`document.querySelector("#game canvas").addEventListener("pointerdown", ({ clientX: x, clientY: y }) => {
+    const [a, b, c, d] = window.display3d.board();
+    window.pressedBoard = x > Math.max(a.x, c.x) && x < Math.min(b.x, d.x) && y > Math.max(a.y, b.y) && y < Math.min(c.y, d.y);
+  }, { capture: true })`);
+  // 込んだ機械では、場所を読んでから押すまでに掲示板が動いて、外れることがある。押したときに外れていたら、戻ってやり直す。
+  for (let tries = 1; ; tries++) {
+    await clickTile(page, me, door.tile);
+    // 南西へ歩くので、掲示板は画面の右上へ動いていく。文字の面の右上の角の近くを押す。
+    const [, corner] = await boardCorners(page);
+    await page.tap({ x: corner.x - 15, y: corner.y + 12 });
+    if ((await page.evaluate<boolean>("window.pressedBoard")) || tries === 3) break;
+    await walkOnMap(page, me, { x: 20, y: 21 });
+    await becomesCentered(page);
+  }
   check((await zoomed(page)) && (await boardFills(page)).ok, "扉へ歩いている途中でも、掲示板を押すと寄る", await boardFills(page));
   const inside = await standsAt(page, "tavern", door.to.tile);
   await nextFrame(page);
