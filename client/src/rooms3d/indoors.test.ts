@@ -295,6 +295,22 @@ describe("シェーダー", () => {
     expect(rooms.waiting).toBe(false);
   });
 
+  test("ほかの部屋の中にいる間に届いた部屋も、その部屋の点の光の数で作る。中にいる部屋の光は消えない", async () => {
+    const { compiled, outside, inside, queue, standing } = visit();
+    outside(DOOR[OFFICE]);
+    queue[0]!.finish();
+    await settled();
+    inside(OFFICE);
+    inside(OFFICE);
+    const before = compiled.length;
+    queue[1]!.finish();
+    await settled();
+    expect(compiled.slice(before).map(({ lights }) => lights)).toEqual([4, 4]);
+    let lit = 0;
+    standing()[0]!.traverseVisible(o => { if (o instanceof PointLight) lit++; });
+    expect(lit).toBe(2);
+  });
+
   test("描画がいったん止まって戻ったら、次に入る部屋の分を作り直す", async () => {
     const { rooms, compiled, gpu, canvas, outside, inside, finishAll } = visit();
     gpu.linked = false;
