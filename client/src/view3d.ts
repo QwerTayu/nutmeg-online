@@ -20,8 +20,16 @@ export const TURN = Math.PI / 4;
 // 画面の高さが heightCss（CSS px）のとき、注視点のところで 1 マスが TILE_CSS_PX に見える、カメラから注視点までの距離（ボクセル）。
 // 注視点の距離で画面の縦に映る長さは 2 * 距離 * tan(画角 / 2) で、それが heightCss / TILE_CSS_PX マスになる。
 export function cameraDistance(heightCss: number, fov = FOV): number {
-  return ((heightCss / TILE_CSS_PX) * VOXELS) / (2 * Math.tan((fov * Math.PI) / 360));
+  return distanceFor(heightCss, TILE_CSS_PX / VOXELS, fov);
 }
+
+// 画面の高さが heightCss のとき、注視点のところで 1 ボクセルが voxelCss（CSS px）に見える、カメラから注視点までの距離。
+export function distanceFor(heightCss: number, voxelCss: number, fov = FOV): number {
+  return heightCss / voxelCss / (2 * Math.tan((fov * Math.PI) / 360));
+}
+
+// カメラの置き方。focus（注視点）から見て、yaw と elevation の向きに distance だけ離れたところに置き、focus を向く（cameraOffset）。
+export type Pose = { readonly focus: Vector3; readonly yaw: number; readonly elevation: number; readonly distance: number };
 
 // 時刻の光の霧の始まりと終わり（tokens.json の daylight の near・far）は、見本で 390×844 の画面の町の距離
 // （注視点までおよそ 556 ボクセル）に合わせて決めた値。

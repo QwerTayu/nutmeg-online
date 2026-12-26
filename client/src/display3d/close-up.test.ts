@@ -1,0 +1,60 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { CloseUp } from "./close-up";
+
+// フォーカスの移り方だけを、DOM の代わりのもので見る。
+let active: Part | null;
+class Part extends EventTarget {
+  hidden = false;
+  isConnected = true;
+  constructor(private readonly tag: string) { super(); }
+  matches(selector: string) { return selector.split(", ").includes(this.tag); }
+  focus() { move(this); }
+}
+// null は、板や地面を押してフォーカスが外れたとき（body に移る）。
+function move(to: Part | null): void {
+  const from = active;
+  active = to;
+  if (from !== to) from?.dispatchEvent(Object.assign(new Event("blur"), { relatedTarget: to }));
+  to?.dispatchEvent(new Event("focus"));
+}
+
+const body = {};
+let back: Part;
+beforeEach(() => {
+  back = new Part("button");
+  active = null;
+  vi.stubGlobal("HTMLButtonElement", Part);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("window", { addEventListener() {} });
+  vi.stubGlobal("document", { body, get activeElement() { return active ?? body; }, getElementById: () => back });
+});
+afterEach(() => { vi.unstubAllGlobals(); });
+
+const opened = (before: Part) => {
+  active = before;
+  const closeUp = new CloseUp(() => {});
+  closeUp.enter(before as unknown as HTMLElement);
+  expect(active).toBe(back);
+  return closeUp;
+};
+
+test("板の外を押して戻ると、寄る前のところにフォーカスを返す", () => {
+  const menu = new Part("button"), closeUp = opened(menu);
+  move(null);
+  closeUp.leave();
+  expect(active).toBe(menu);
+});
+
+test("寄っている間にほかの欄へ移していたら、板の外を押して戻っても、フォーカスを動かさない", () => {
+  const closeUp = opened(new Part("button"));
+  move(new Part("input"));
+  move(null);
+  closeUp.leave();
+  expect(active).toBeNull();
+});
+
+test("寄る前に文字の欄にいたときは、戻っても文字の欄に返さない", () => {
+  const say = new Part("input"), closeUp = opened(say);
+  closeUp.leave();
+  expect(active).not.toBe(say);
+});

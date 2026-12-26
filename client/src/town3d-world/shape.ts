@@ -8,6 +8,7 @@ import { type Grid, type VoxelGroup, type VoxelMaterials, color, createMaterials
 // 町のカメラは、水平から ELEVATION だけ見下ろし、縦の画角が FOV（view3d.ts）。見下ろす角度が画角の半分より大きいので、
 // 画面のどの点へ向かう視線も必ず下を向く。だから、下を向いた面は見えない。また、面から視線を逆にたどると、上か横にしか進まない。
 // 上か横に進むだけでは物の外へ出られないところの面（壁の裏、屋根の内側）も、見えない。
+// 広場の掲示板だけは、押すとカメラが水平に寄って見上げるところができるので、捨てずに全部の面を残す（packShape の whole）。
 //
 // 作るところ（packShape）と、three.js の部品にするところ（unpackShape）を分ける。作るのは重いので、Worker の中でする（builder.ts）。
 
@@ -62,8 +63,8 @@ function tinted(name: string, tint: Tint): Color | null {
 }
 
 // solidify が作った形から、見えない四角を除く。頂点は 1 つ 20 バイト（solidify のままなら 36 バイト）にする。
-// 四角は 1 つの建物に数万枚あるので、四角ごとに配列を作らずに数える。
-function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array, tint: Tint): PackedPart | null {
+// 四角は 1 つの建物に数万枚あるので、四角ごとに配列を作らずに数える。open が null なら、どの四角も除かない。
+function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint): PackedPart | null {
   const pos = from.getAttribute("position").array, nor = from.getAttribute("normal").array, col = from.getAttribute("color").array, index = from.getIndex()!.array;
   const { min: [x0, y0, z0], size: [w, h, d], names, data } = grid, quads = pos.length / 12;
   const keep = new Uint32Array(quads);
@@ -71,6 +72,10 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
   for (let quad = 0; quad < quads; quad++) {
     // 四角の、1 つ目の角と、向かいの角（v + 6）。
     const v = quad * 12, up = nor[v + 1]!;
+    if (open === null) {
+      keep[kept++] = quad;
+      continue;
+    }
     if (up < 0) continue;
     // 四角が接する空きの範囲。向きの軸では 1 マス分だけ。
     let ax = Math.min(pos[v]!, pos[v + 6]!) - x0, bx = Math.max(pos[v]!, pos[v + 6]!) - x0;
@@ -118,9 +123,9 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
 }
 
 const KINDS = ["solid", "glow", "pane"] as const;
-// 格子 1 つを、町に置く形の頂点にする。
-export function packShape(grid: Grid, tint: Tint = {}): PackedShape {
-  const materials = createMaterials(), group = solidify(grid, materials), open = openCells(grid), parts: PackedPart[] = [];
+// 格子 1 つを、町に置く形の頂点にする。whole なら、見下ろすカメラから見えない面も残す。
+export function packShape(grid: Grid, tint: Tint = {}, whole = false): PackedShape {
+  const materials = createMaterials(), group = solidify(grid, materials), open = whole ? null : openCells(grid), parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
     const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint);

@@ -51,13 +51,25 @@ const TALLEST = 180;
 // 1 つだけ置いた物。
 type Standing = { readonly group: Group; readonly veiled: Veiled };
 // 建物の区画に、今あるもの（作っている途中なら standing は前のもの）。
-type Slot = { shape: string; label: string; standing?: Standing; sign?: ReturnType<typeof workshopLabel | typeof siteLabel> | undefined };
+type Sign = ReturnType<typeof workshopLabel | typeof siteLabel> | undefined;
+type Slot = {
+  shape: string;
+  label: string;
+  // 今の label の文字を作る。
+  write: () => Sign;
+  // 形を頼んだ回数と、standing を頼んだのが何回目か。違えば、新しい形を作っている途中。
+  asked: number;
+  stood: number;
+  standing?: Standing;
+  sign?: Sign;
+};
 
 export class TownWorld {
   // 船の泊まるところにもやってある船。舳先は北（海から入ってきた向き。client/src/display3d/arrival.ts）。
   private readonly ship = new Group();
   // 掲示板。文字の面は、町の表示物（client/src/display3d/）が付ける。
   readonly board = new Group();
+  private boardVeiled: Veiled | undefined;
   // 鐘楼。中の形は showBelfry で替える。
   readonly tower = new Group();
   private readonly root = new Group();
@@ -75,11 +87,14 @@ export class TownWorld {
   private furnished = false;
   private belfryStage: number | undefined;
   private belfry: Standing | undefined;
+  private belfryFailed = false;
   // 波・鴎・煙の時刻（秒）。端末が動きを減らす設定なら、止めたままにする。
   private time = 0;
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
   // 頼んだ形のうち、まだ届いていない数。0 になったら、影の絵を描き直す。
   private pending = 0;
+  // 町を隠している間に町が変わり、影の絵が古くなったか。
+  private shadowsStale = false;
   private started = performance.now();
   private readyAfter: number | undefined;
 
@@ -93,6 +108,8 @@ export class TownWorld {
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
     this.light(scene);
+    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵は消えている。three.js は描き直さない。
+    renderer.domElement.addEventListener("webglcontextrestored", () => this.refreshShadows());
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
@@ -108,6 +125,9 @@ export class TownWorld {
   sync(layout: Town, shops: readonly Workshop[]): void {
     if (this.layout === layout) return;
     this.layout = layout;
+    // できなかった鐘楼は、次に町が変わったとき（つなぎ直したときも）に頼み直す。毎フレーム頼み直すと、できない間ずっとくり返す。
+    if (this.belfryFailed) this.belfryStage = undefined;
+    this.belfryFailed = false;
     for (const lot of mapOf(layout, OUTDOOR.id).lots) {
       const plot = plotOf(lot), shop = shops.find(s => s.plot === plot);
       if (shop !== undefined) this.raiseWorkshop(lot, shop);
@@ -125,7 +145,7 @@ export class TownWorld {
       if (this.belfryStage !== stage) return;
       if (this.belfry !== undefined) this.drop(this.belfry);
       this.belfry = this.stand(packed, 0, 0, this.tower);
-    });
+    }, () => { this.belfryFailed ||= this.belfryStage === stage; });
   }
 
   // 泊まっている船を出すか。船で着く人の画面では、降りるまで隠す。
@@ -137,16 +157,24 @@ export class TownWorld {
   // 屋外なら町を見せ、建物の中なら隠す。町の影の絵が、建物の中の物に落ちないようにする。
   show(outdoor: boolean): void {
     this.root.visible = outdoor;
+    if (outdoor && this.shadowsStale) this.refreshShadows();
     this.key.shadow.intensity = outdoor ? 1 : 0;
     this.rim.intensity = outdoor ? DAY.rim : 0;
   }
 
-  // 影の絵を、次のフレームで描き直す。毎フレームは呼ばない。
+  // 影の絵を、次のフレームで描き直す。毎フレームは呼ばない。建物の中では町を隠していて影が写らないので、外に出るまで待つ。
   private refreshShadows(): void {
-    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowsStale = !this.root.visible;
+    if (this.root.visible) this.renderer.shadowMap.needsUpdate = true;
   }
 
-  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいなければ undefined）。
+  // from から見て、掲示板の上の点 to が、建物や木の向こうに隠れているか。半透明にしている物は、見えると数える。
+  // 掲示板の屋根と柱は数えない。かさは粗い格子なので、見えている面の縁のそばまで、隠れたことになる。
+  hidesBoard(from: Vector3, to: Vector3): boolean {
+    return this.veil.hides(from, to, this.boardVeiled);
+  }
+
+  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいないときと、自分を見せなくてよいときは undefined）。
   frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
     if (!this.root.visible) return;
     if (!this.calm.matches) this.time += seconds;
@@ -169,11 +197,25 @@ export class TownWorld {
       const mesh = part as Mesh<BufferGeometry, Material>;
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
-    for (const { geometry, material } of kinds.values()) this.spare.add(new Mesh(geometry, faintOf(material, 1)));
+    // 1 つも建てられなかった。何かが建つまで待つ。
+    if (kinds.size === 0) return;
+    // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
+    // three.js は、形が持つ属性の種類でもシェーダーを分けるので、代わりの形にも同じ属性を持たせる。
+    const blank = new DataTexture(new Uint8Array(4), 1, 1);
+    blank.colorSpace = SRGBColorSpace;
+    for (const { geometry, material } of kinds.values()) {
+      const faint = faintOf(material, 1), point = new BufferGeometry();
+      for (const [name, { itemSize, normalized }] of Object.entries(geometry.attributes)) point.setAttribute(name, new BufferAttribute(new Float32Array(itemSize), itemSize, normalized));
+      if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = blank;
+      this.spare.add(new Mesh(point, faint));
+    }
     this.renderer.compile(this.spare, camera, this.scene);
+    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
+    this.renderer.compile(this.board, camera, this.scene);
   }
 
   // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
+  // 掲示板に寄ったときだけは水平に見るので空が映り、背景の色（client/src/town3d.ts）がそのまま空になる。
   private light(scene: Scene): void {
     const { key, rim, renderer } = this, { shadow } = key, center = new Vector3(SIZE / 2, 0, SIZE / 2);
     key.target.position.copy(center);
@@ -201,10 +243,13 @@ export class TownWorld {
     eye.updateProjectionMatrix();
   }
 
-  // 形を 1 つ頼み、届いたら use で置く。
-  private make<T>(job: Promise<T>, use: (result: T) => void): void {
+  // 形を 1 つ頼み、届いたら use で置く。できなければ failed を呼ぶ。
+  private make<T>(job: Promise<T>, use: (result: T) => void, failed?: () => void): void {
     if (this.pending++ === 0) this.started = performance.now();
-    job.then(use, (error: unknown) => console.error(error)).finally(() => {
+    job.then(use, (error: unknown) => {
+      console.error(error);
+      failed?.();
+    }).finally(() => {
       if (--this.pending > 0) return;
       this.readyAfter = performance.now() - this.started;
       this.refreshShadows();
@@ -215,7 +260,7 @@ export class TownWorld {
   private furnish(): void {
     const { builder, materials } = this;
     this.furnished = true;
-    this.make(builder("shape", ["board"]), packed => this.stand(packed, 0, 0, this.board));
+    this.make(builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
     this.make(builder("shape", ["caravel"]), packed => {
       // 船体の底は、海の面より 9 ボクセル下
       const { group } = this.stand(packed, 0, 0, this.ship);
@@ -295,7 +340,7 @@ export class TownWorld {
   }
 
   // 物を 1 つ、parent の中の (x, z) に置く。
-  private stand(packed: PackedShape, x: number, z: number, parent: Object3D = this.root): Standing {
+  private stand(packed: PackedShape, x: number, z: number, parent: Group = this.root): Standing {
     const group = new Group(), shape = unpackShape(packed, this.materials), bounds = boundsOf(shape), a = new Vector3(), b = new Vector3();
     for (const part of [...shape.children]) {
       part.layers.enable(CASTER_LAYER);
@@ -308,7 +353,8 @@ export class TownWorld {
       get center() { return group.localToWorld(bounds.center.clone()); },
       radius: bounds.radius,
       blockedAt: (from, to) => blockedAt(packed.bulk, group.worldToLocal(a.copy(from)), group.worldToLocal(b.copy(to))),
-      fade: fader(group),
+      // 掲示板の文字のように、親にじかに付けた物も一緒に薄くする。
+      fade: fader(parent === this.root ? group : parent),
     };
     this.veil.add(veiled);
     return { group, veiled };
@@ -341,32 +387,41 @@ export class TownWorld {
     this.fill(lot, JSON.stringify([style, guild]), JSON.stringify([name, kind, stage, progress]), () => this.builder("workshop", style, guild, west), () => workshopLabel(shop));
   }
   // 区画に、shape の形を建てて、label の文字を貼る。shape と label は中身の印で、前と同じならそのままにする。
-  private fill(lot: Lot, shape: string, label: string, build: () => Promise<PackedShape>, write: () => Slot["sign"]): void {
-    const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "" };
+  private fill(lot: Lot, shape: string, label: string, build: () => Promise<PackedShape>, write: () => Sign): void {
+    const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "", write, asked: 0, stood: 0 };
     this.slots.set(lot.name, slot);
     const relabel = () => {
+      // 半透明のままだと、外す文字の元の材質が残り、新しい文字だけが濃く出る。いったん元の濃さに戻し、貼り替えてから薄くし直す。
+      const { standing } = slot, opacity = standing === undefined ? 1 : this.veil.opacity(standing.veiled);
+      if (opacity < 1) standing?.veiled.fade(1);
       if (slot.sign !== undefined) {
         slot.sign.removeFromParent();
         dropLabel(slot.sign);
       }
-      slot.sign = write();
-      if (slot.sign !== undefined) slot.standing?.group.add(slot.sign);
+      slot.sign = slot.write();
+      if (slot.sign !== undefined) standing?.group.add(slot.sign);
+      if (opacity < 1) standing?.veiled.fade(opacity);
     };
     const fresh = slot.shape !== shape, renamed = slot.label !== label;
     slot.label = label;
+    slot.write = write;
     if (!fresh) {
-      if (renamed && slot.standing !== undefined) relabel();
+      // 形がまだ届いていなければ、届いたときに今の文字を貼る。
+      if (renamed && slot.stood === slot.asked) relabel();
       return;
     }
     slot.shape = shape;
+    const turn = ++slot.asked;
     const [x, z] = centerOf(lot);
     this.make(build(), packed => {
-      // 作っている間に、別の形に変わった
-      if (slot.shape !== shape) return;
+      // 作っている間に、別の形を頼んだ
+      if (slot.asked !== turn) return;
       if (slot.standing !== undefined) this.drop(slot.standing);
       slot.standing = this.stand(packed, x, z);
+      slot.stood = turn;
       relabel();
-    });
+      // できなければ、次に町が変わったときに頼み直す。
+    }, () => { if (slot.asked === turn) slot.shape = ""; });
   }
 
   // 港の上を回る鴎
@@ -409,6 +464,8 @@ export class TownWorld {
 
   // 確かめるときに読むもの（scripts/check-town3d.ts）。開発中だけ window.townWorld に置く。
   private report() {
+    // 中身ごと、本番の組み立てから抜く。
+    if (!import.meta.env.DEV) return {};
     const near = (x: number, z: number, thing: Veiled) => Math.hypot(thing.center.x - x, thing.center.z - z);
     return {
       // 頼んだ形が全部置けたか。置けたら、組み立てにかかったミリ秒（まだなら null）。

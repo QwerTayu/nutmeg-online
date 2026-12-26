@@ -23,6 +23,8 @@ const GRAIN = stage("ochre:0.75"), SEAM = stage("timber:1.25");
 
 // 文字の面の大きさ（canvas の px）と、板 1 枚の高さ。文は、2 枚目の板から、板 1 枚に 1 行ずつ書く。
 export const FACE = { width: 620, height: 340, plank: 68 } as const;
+// 文字の面の、町の中での大きさ（ボクセル）。
+export const FACE_VOXELS = { width: 62, height: 34 } as const;
 
 // 文字の面の、文を書く前の絵: 板 5 枚と、左上の「速報」の札。字の書体も決める。
 export function drawPlanks(g: CanvasRenderingContext2D): void {
@@ -60,7 +62,7 @@ export function news(lines: readonly string[] = ["港に荷が 3 つ届いた", 
 
 // 描いた絵を貼った、文字の面。
 export function newsFace(map: CanvasTexture): Mesh<PlaneGeometry, MeshLambertMaterial> {
-  const m = new Mesh(new PlaneGeometry(62, 34), new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }));
+  const m = new Mesh(new PlaneGeometry(FACE_VOXELS.width, FACE_VOXELS.height), new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }));
   m.position.set(0, 39, 2.1);
   m.receiveShadow = true;
   return m;

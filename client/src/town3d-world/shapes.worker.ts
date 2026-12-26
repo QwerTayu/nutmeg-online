@@ -9,6 +9,11 @@ function buffers(value: unknown, found = new Set<ArrayBuffer>()): Set<ArrayBuffe
   return found;
 }
 self.onmessage = ({ data: { id, job } }: MessageEvent<{ id: number; job: Job }>) => {
-  const result = work(job);
-  self.postMessage({ id, result }, { transfer: [...buffers(result)] });
+  try {
+    const result = work(job);
+    self.postMessage({ id, result }, { transfer: [...buffers(result)] });
+  } catch (error) {
+    // できなかった仕事だけを知らせ、あとの仕事を続ける。
+    self.postMessage({ id, error: String(error) });
+  }
 };

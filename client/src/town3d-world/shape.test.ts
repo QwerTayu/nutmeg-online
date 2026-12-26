@@ -40,6 +40,10 @@ describe("見えない面を捨てる", () => {
     expect(solidify(g, createMaterials()).faces).toBe(6);
     expect(packShape(g).faces).toBe(5);
   });
+  test("whole を渡すと、どの面も捨てない（正面から寄る掲示板）", () => {
+    const g = new Grid(0, 0, 0, 5, 9, 5).box(0, 4, 0, 5, 9, 5, "lime:2");
+    expect(packShape(g, {}, true).faces).toBe(6);
+  });
   test("閉じた部屋の内側は捨て、窓を開けると窓から見える分が残る", () => {
     const room = () => new Grid(0, 0, 0, 9, 9, 9).box(0, 0, 0, 9, 9, 9, "lime:2").cut(1, 1, 1, 8, 8, 8);
     expect(packShape(room()).faces).toBe(5);

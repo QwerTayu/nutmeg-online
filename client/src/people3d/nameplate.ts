@@ -5,9 +5,12 @@ import { face } from "../online-bar";
 import "./nameplate.css";
 
 // 頭の上の名前の札。人ごとの色の丸（読めたら GitHub のアイコン）と、名前と、ボイスを使えるときだけマイクの印を並べる。
+// 名前を出さないときは、丸だけを、札の真ん中の高さに出す。マイクの印は、丸の右下の隅に小さく重ねる。
 // HTML で作り、町の canvas に重ねる。
 
 export const NAMEPLATE_HEIGHT = 32;
+// 丸だけを出すときの、縁を含めた大きさ。30 人の広場で 20・22・24 を比べ、後ろの人の頭がいちばん隠れない大きさにした。
+export const ICON_SIZE = 20;
 
 // 札を置く層。町の canvas と同じ大きさで、上に重ねる。
 export function nameplateLayer(parent: HTMLElement): HTMLDivElement {
@@ -16,6 +19,7 @@ export function nameplateLayer(parent: HTMLElement): HTMLDivElement {
   // 町にいる人の名前は、上の段の一覧で読める。動き続ける札は、読み上げに出さない。
   layer.setAttribute("aria-hidden", "true");
   layer.style.setProperty("--nameplate-height", `${NAMEPLATE_HEIGHT}px`);
+  layer.style.setProperty("--icon-size", `${ICON_SIZE}px`);
   parent.append(layer);
   return layer;
 }
@@ -24,6 +28,7 @@ export class Nameplate {
   readonly element = document.createElement("div");
   private readonly name = document.createElement("span");
   private readonly mic: SVGSVGElement;
+  private measured: number | undefined;
 
   constructor(layer: HTMLElement, memberId: MemberId, isYou: boolean) {
     this.element.className = "nameplate";
@@ -38,11 +43,14 @@ export class Nameplate {
 
   // 名前は、同じ人がつなぎ直すと変わることがある。
   showName(name: string): void {
-    if (this.name.textContent !== name) this.name.textContent = name;
+    if (this.name.textContent === name) return;
+    this.name.textContent = name;
+    this.measured = undefined;
   }
 
   // on は、マイクが入っているか。ボイスを使えないときと、ボットは undefined（印を出さない）。
   showMic(on: boolean | undefined): void {
+    if (this.mic.hasAttribute("hidden") !== (on === undefined)) this.measured = undefined;
     this.mic.toggleAttribute("hidden", on === undefined);
     this.mic.classList.toggle("on", on === true);
     const icon = on ? "#icon-mic" : "#icon-mic-off";
@@ -50,9 +58,15 @@ export class Nameplate {
     if (use?.getAttribute("href") !== icon) use?.setAttribute("href", icon);
   }
 
-  // 下の端の真ん中を、画面の (x, y) に置く。order が大きい札ほど手前に重ねる。
-  place(x: number, y: number, order: number): void {
+  // 札の幅（CSS px）。名前とマイクの印が変わったときだけ測り直す。まだ出していなければ 0。
+  get width(): number {
+    return this.element.hidden ? 0 : (this.measured ??= this.element.offsetWidth);
+  }
+
+  // 下の端の真ん中を、画面の (x, y) に置く。order が大きい札ほど手前に重ねる。named でなければ、丸だけを出す。
+  place(x: number, y: number, order: number, named: boolean): void {
     this.element.hidden = false;
+    this.element.toggleAttribute("data-named", named);
     this.element.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
     this.element.style.zIndex = String(order);
   }
@@ -62,14 +76,21 @@ export class Nameplate {
   }
 
   // 確かめるスクリプトが読む、今出ている札（画面の上の CSS px）。隠していれば null。
+  // 名前とマイクの印は、出ていなければ null。icon は、丸の場所。
   drawn() {
     if (this.element.hidden) return null;
-    const { left, right, top, bottom } = this.element.getBoundingClientRect();
+    const box = (part: Element) => {
+      const { left, right, top, bottom } = part.getBoundingClientRect();
+      return { left, right, top, bottom };
+    };
+    const shown = (part: Element) => part.getClientRects().length > 0;
     return {
-      left, right, top, bottom,
-      name: this.name.textContent,
+      ...box(this.element),
+      name: shown(this.name) ? this.name.textContent : null,
+      icon: box(this.element.querySelector("i")!),
       hasIcon: this.element.querySelector("canvas") !== null,
-      mic: this.mic.hasAttribute("hidden") ? null : this.mic.classList.contains("on"),
+      mic: shown(this.mic) ? { on: this.mic.classList.contains("on"), ...box(this.mic) } : null,
+      order: Number(this.element.style.zIndex),
     };
   }
 }

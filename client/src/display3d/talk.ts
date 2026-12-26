@@ -126,6 +126,8 @@ export class TalkLayer {
     const remeasure = () => { this.avoid = undefined; };
     const sizes = new ResizeObserver(remeasure);
     for (const id of OVER_TOWN) sizes.observe(element(id, HTMLElement));
+    // 狭い画面では、スタンプのパレットを開くと、小さい地図が大きさを変えずに上へ動く（client/src/minimap.css）。
+    sizes.observe(element("palette", HTMLElement));
     sizes.observe(parent);
     window.addEventListener("resize", remeasure);
   }
@@ -156,6 +158,11 @@ export class TalkLayer {
   // 確かめるスクリプト（scripts/check-town3d.ts）が読む、今出ている吹き出しとスタンプ（画面の上の CSS px）。
   drawn() {
     return [...this.talking].map(([memberId, talking]) => ({ memberId, ...talking.drawn() }));
+  }
+
+  // 避けているものの場所。測り直していなければ、前に測ったもの。
+  avoided(): readonly Box[] {
+    return this.avoid ?? [];
   }
 
   private measure(): Box[] {
