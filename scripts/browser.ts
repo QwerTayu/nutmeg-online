@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { ServerMessage, StampId, Tile } from "@nutmeg/shared";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
+import { within } from "./peer.ts";
 
 // 確かめるスクリプトが、ヘッドレスの Chrome で画面を開き、DevTools から操作して読むための道具。
 
@@ -12,6 +13,8 @@ export const TIMEOUT_MS = 5000;
 // 船で着いてから、船着場に降りるまで（client/src/ship.ts の SAIL_MS と STEP_MS）より長く。
 const ARRIVAL_MS = 8000;
 const TAP_TRIES = 5;
+// ページを読み込んで、load が来るまで。Vite の開発サーバーは、初めて読むときに依存をまとめるので長めに取る。
+const LOAD_MS = 30_000;
 
 export type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 export type Point = { x: number; y: number };
@@ -146,6 +149,15 @@ export class Page {
     });
   }
 
+  // 画面の大きさを変え、ページがその大きさになるまで待つ。Emulation.setDeviceMetricsOverride は、ページの大きさが
+  // 変わる前に返ることがある（込んだ機械では、返ってから数秒、前の大きさのままだった）。待たずに位置を測ると、
+  // 前の大きさで測った位置を押してしまい、ボタンに当たらない。
+  async resize(metrics: { width: number; height: number; deviceScaleFactor: number; mobile: boolean }): Promise<void> {
+    await this.send("Emulation.setDeviceMetricsOverride", metrics);
+    const applied = `innerWidth === ${metrics.width} && innerHeight === ${metrics.height} && devicePixelRatio === ${metrics.deviceScaleFactor}`;
+    if (!(await this.waitFor(applied))) throw new Error(`${TIMEOUT_MS / 1000} 秒待っても、画面が ${metrics.width}×${metrics.height} にならない`);
+  }
+
   // expression が Promise を返すときは、決まるのを待ってその値を返す。
   async evaluate<T>(expression: string): Promise<T> {
     const result = (await this.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true })) as {
@@ -154,21 +166,22 @@ export class Page {
     return result.result.value;
   }
 
-  // action を打ち、それで始まったページの読み込みが終わるまで待つ。
+  // action を打ち、それで始まったページの読み込みが終わるまで待つ。LOAD_MS のうちに読み込みが終わらなければ（action で
+  // 読み込みが始まらなかったときも）、止まったままにせず投げる。
   async loading(action: () => Promise<unknown>): Promise<void> {
-    const loaded = new Promise<void>((resolve) => this.listeners.set("Page.loadEventFired", resolve));
-    await action();
-    await loaded;
-    this.listeners.delete("Page.loadEventFired");
+    if (!(await this.reloads(action, LOAD_MS))) throw new Error(`${LOAD_MS / 1000} 秒待っても、ページの読み込みが終わらない`);
   }
 
-  // action を打ったあと、timeoutMs 以内にページが読み直されたか。
+  // action を打ったあと、timeoutMs 以内にページが読み直されたか。待ちの上限のタイマーは、決まったら消す（peer.ts の within）。
+  // 残すと、確かめが終わっても node が上限まで終わらない。action が投げても、load を待つのをやめる。
   async reloads(action: () => Promise<unknown>, timeoutMs: number): Promise<boolean> {
-    const loaded = new Promise<boolean>((resolve) => this.listeners.set("Page.loadEventFired", () => resolve(true)));
-    await action();
-    const done = await Promise.race([loaded, sleep(timeoutMs).then(() => false)]);
-    this.listeners.delete("Page.loadEventFired");
-    return done;
+    const loaded = new Promise<true>((resolve) => this.listeners.set("Page.loadEventFired", () => resolve(true)));
+    try {
+      await action();
+      return (await within(loaded, timeoutMs)) ?? false;
+    } finally {
+      this.listeners.delete("Page.loadEventFired");
+    }
   }
 
   async waitFor(expression: string, timeoutMs = TIMEOUT_MS): Promise<boolean> {

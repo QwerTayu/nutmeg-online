@@ -5,11 +5,14 @@ import { findPath } from "../client/src/path.ts";
 import { regionAt, tilesIn } from "../shared/src/town-map.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
 import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, tappable, withChrome } from "./browser.ts";
-import { SESSION_COOKIE, freshMemberId, signedSession } from "./dev-session.ts";
+import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
+// 何本か同時に走らせても、町にいる人数や吹き出しが混ざらないように、走らせるたびに新しい町（dev-session.ts の freshTown）で確かめる。
+// 画面は Cookie で、B は Peer.connect の town で、その町に入る。
+const town = freshTown();
 // 吹き出しとスタンプが出ている町を PNG にして書く場所。入れたときだけ書く。
 const TALK_SCREENSHOT = process.env.TALK_SCREENSHOT;
 // 吹き出しとスタンプが消える時刻の、見込みからのずれの幅。画面を 30 ms ごとに読む。
@@ -62,11 +65,18 @@ const TALK_STOPPED = `document.getElementById("send").disabled && document.getEl
 const STATUS = `document.getElementById("status").dataset.status`;
 const OPEN = `${STATUS} === "open"`;
 const REPLACED = `document.getElementById("status").textContent === "ほかの画面で開いています"`;
+// メニューの切り替え（client/src/menu.ts の Switch と client/src/push.ts の loadPush）が、サーバーの返事を読み終えた。
+// 記録の 2 つは、読んでいる間は止まり、読み終えると使えるか、わけを出す（D1 にいない人は止まったままわけを出す）。通知は、読んでいる間だけ止まる。
+const MENU_LOADED =
+  `["activity", "visits"].every((name) => !document.getElementById(name + "-opt-in").disabled || !document.getElementById(name + "-error").hidden)` +
+  ` && !document.getElementById("push-on").disabled`;
 // 段階 0 の画面が localStorage に保存していた、ブラウザで作った仮の ID と、打った名前。
 const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
 
 async function run(port: number): Promise<void> {
   const page = await Page.open(port);
+  // 町の Cookie はログアウトでは消えないので、最初に 1 回入れれば、別のタブもログインし直したあとも同じ町に入る。
+  await page.send("Network.setCookie", { name: DEV_TOWN_COOKIE, value: town, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
   await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
   check(await page.waitFor(LOGIN_ONLY), "ログインの Cookie がなければ、「GitHub でログイン」のボタンだけが出る");
   await homeScreen(page);
@@ -210,6 +220,10 @@ async function run(port: number): Promise<void> {
   );
 
   await other.click("#menu-button");
+  // メニューは開くたびに切り替えの値をサーバーに聞き、返事でわけ（仮のメンバーは D1 にいないので 404）や通知の説明を出す。
+  // そのたびに「ログアウト」が下にずれるので、読み終わるのを待ってから位置を測って押す。待たずに押すと、ずれる前の位置
+  // （「通知」の見出し）を押し、ページが読み直されない。
+  check(await other.waitFor(MENU_LOADED), "「メニュー」を開くと、切り替えの値を読み終える");
   await other.loading(() => other.click("#logout"));
   check(await other.waitFor(LOGIN_ONLY), "「メニュー」を開いて「ログアウト」を押すと、「GitHub でログイン」のボタンだけが出る");
   const { cookies } = (await other.send("Network.getCookies", { urls: [PAGE_URL] })) as { cookies: { name: string }[] };
@@ -369,6 +383,24 @@ function overHead(point: Point, avatar: AvatarOnScreen): boolean {
   return Math.abs(point.x - avatar.body.x) < 1 && point.y < avatar.body.y - avatar.radius;
 }
 
+// memberId の丸の、shown で選んだもの（吹き出しかスタンプ）が消えるのを、timeoutMs まで見る。見始めたときに出ていたかと、
+// 消えたのを見た時刻（消えなければ undefined）を返す。ほかの操作の間に見続けられるよう、待たずに呼んで、あとで await する。
+function watchGone(
+  page: Page,
+  memberId: string,
+  shown: (avatar: AvatarOnScreen) => object | null,
+  timeoutMs: number,
+): Promise<{ shownAtStart: boolean; goneAt: number | undefined }> {
+  const watching = (async () => {
+    const atStart = (await page.avatars()).find((avatar) => avatar.memberId === memberId);
+    const gone = await page.avatarUntil(memberId, (avatar) => shown(avatar) === null, timeoutMs);
+    return { shownAtStart: atStart !== undefined && shown(atStart) !== null, goneAt: gone === undefined ? undefined : Date.now() };
+  })();
+  // 見ている間に、ほかの check が先に落ちたときに、この Promise の失敗で落ちたわけが隠れないようにする。await すれば失敗は届く。
+  watching.catch(() => {});
+  return watching;
+}
+
 // 段階 3 の吹き出しとスタンプ。ほかの人（B）は、仮のメンバーの WebSocket でつなぎ、自分の丸の近くまで歩いてくる。
 async function talk(page: Page, me: string, standing: Tile, view: View): Promise<void> {
   const SAY = `document.getElementById("say")`;
@@ -380,7 +412,7 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   check(fontPx >= 16, "吹き出しを打つ欄の文字は 16 px 以上（iOS の Safari が寄せて拡大しない）", fontPx);
 
   const bId = freshMemberId();
-  const b = await Peer.connect(PAGE_URL.replace(/^http/, "ws"), "テスト B", bId);
+  const b = await Peer.connect(PAGE_URL.replace(/^http/, "ws"), "テスト B", bId, { town });
   const bFrom = (await b.next("snapshot")).members.find((member) => member.memberId === bId)?.motion.path[0];
   if (bFrom === undefined) throw new Error("B の snapshot に B がいない");
   // 自分の丸から 2〜3 マス横（画面の端の近く）の、画面に映るマス。互いの吹き出しが重ならないように、なるべく 2 段上か下にする。
@@ -441,22 +473,14 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     console.log(`    吹き出しとスタンプの出ている画面を ${TALK_SCREENSHOT} に書いた`);
   }
 
-  const stampGone = await page.avatarUntil(bId, (avatar) => avatar.stamp === null, STAMP_SHOWN_MS + 2000);
-  const stampGoneAfter = Date.now() - bStamped.at;
-  check(
-    stampGone !== undefined && stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS && stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
-    `スタンプは、出てから約 ${STAMP_SHOWN_MS / 1000} 秒で消える`,
-    { stampGoneAfter },
-  );
-  const bubbleGone = await page.avatarUntil(me, (avatar) => avatar.bubble === null, SAY_SHOWN_MS + 2000);
-  const bubbleGoneAfter = Date.now() - said.at;
-  check(
-    bubbleGone !== undefined && bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS && bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
-    `吹き出しは、出てから約 ${SAY_SHOWN_MS / 1000} 秒で消える`,
-    { bubbleGoneAfter },
-  );
+  // B のスタンプと自分の吹き出しが消えるのを、パレットで送るより前に見始め、パレットのあとで結果を読む。パレットを送り終えてから
+  // 見始めると、パレットに時間がかかった（遅い機械など）ときに、見始める前に B のスタンプが消えていて、消えた時刻が遅れて測れる。
+  const stampGone = watchGone(page, bId, (avatar) => avatar.stamp, STAMP_SHOWN_MS + 2000);
+  const bubbleGone = watchGone(page, me, (avatar) => avatar.bubble, SAY_SHOWN_MS + 2000);
 
-  // パレットから、上限まで残りの回数だけスタンプを送る。
+  // パレットから、上限まで残りの回数だけスタンプを送る。最初の吹き出しが連投を数える窓（画面では TALK_WINDOW_MS より 0.5 秒長い）から出る前に送り切るよう、
+  // 吹き出しとスタンプが消えるのを待つより先に送る。消えるのを待ってから送ると、最初の吹き出しが窓から出かかっていて、
+  // 5 回目が窓の外になることがある（吹き出しの消える SAY_SHOWN_MS と窓の長さが同じため）。
   const chosen = STAMP_IDS.slice(0, TALK_LIMIT - 1);
   const closedAfterChoosing: boolean[] = [];
   for (const id of chosen) {
@@ -488,6 +512,28 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
     "止まっている間は、Enter を押しても送らず、打った文は欄に残る",
     early,
   );
+
+  const stamp = await stampGone;
+  const stampGoneAfter = stamp.goneAt === undefined ? undefined : stamp.goneAt - bStamped.at;
+  check(
+    stamp.shownAtStart &&
+      stampGoneAfter !== undefined &&
+      stampGoneAfter >= STAMP_SHOWN_MS - GONE_EARLY_MS &&
+      stampGoneAfter <= STAMP_SHOWN_MS + GONE_LATE_MS,
+    `スタンプは、出てから約 ${STAMP_SHOWN_MS / 1000} 秒で消える`,
+    { shownAtStart: stamp.shownAtStart, stampGoneAfter },
+  );
+  const bubble = await bubbleGone;
+  const bubbleGoneAfter = bubble.goneAt === undefined ? undefined : bubble.goneAt - said.at;
+  check(
+    bubble.shownAtStart &&
+      bubbleGoneAfter !== undefined &&
+      bubbleGoneAfter >= SAY_SHOWN_MS - GONE_EARLY_MS &&
+      bubbleGoneAfter <= SAY_SHOWN_MS + GONE_LATE_MS,
+    `吹き出しは、出てから約 ${SAY_SHOWN_MS / 1000} 秒で消える`,
+    { shownAtStart: bubble.shownAtStart, bubbleGoneAfter },
+  );
+
   const reopened = await page.waitFor(`!(${TALK_STOPPED})`, TALK_WINDOW_MS + 3000);
   const reopenedAfter = Date.now() - sentAt;
   check(
