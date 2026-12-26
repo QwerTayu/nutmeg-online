@@ -1,7 +1,9 @@
 import { OUTDOOR, TOWN, type Workshop, withWorkshops } from "@nutmeg/shared";
 import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { worldOf } from "../view3d";
 import { BOARD, centerOf } from "./places";
+import { CASTER_LAYER } from "./scatter";
 import { type Job, work } from "./shapes";
 import { TownWorld } from "./world";
 
@@ -175,4 +177,68 @@ test("先に作っておく半透明の材質は、町の建物の形と文字�
     expect(shown.some(mesh => mesh.geometry === geometry)).toBe(false);
     if (material.map !== null) expect(shown.some(mesh => mesh.material.map === material.map)).toBe(false);
   }
+});
+
+describe("港の船", () => {
+  const ships = (scene: Scene) => {
+    const found: Object3D[] = [];
+    scene.traverse(thing => { if (thing.name === "caravel") found.push(thing); });
+    return found;
+  };
+  const casts = (scene: Scene) => meshes(ships(scene)[0]!).map(({ layers }) => layers.isEnabled(CASTER_LAYER));
+
+  test("港を出るときと戻ったときだけ、影を描き直す。走っている間は、船の影を残さない", async () => {
+    const { world, scene, shadowMap, build, finishAll } = town();
+    build();
+    await finishAll();
+    const redrawn = (at: { x: number; y: number } | null) => {
+      shadowMap.needsUpdate = false;
+      world.sail(at);
+      return shadowMap.needsUpdate;
+    };
+    expect(casts(scene)).not.toContain(false);
+    expect([null, { x: 8.5, y: 37 }, { x: 8.5, y: 40 }, null, null].map(redrawn)).toEqual([false, true, false, true, false]);
+    world.sail({ x: 8.5, y: 45 });
+    expect(casts(scene)).not.toContain(true);
+    world.sail(null);
+    expect(casts(scene)).not.toContain(false);
+  });
+
+  test("泊まっている船は、後ろに立つと半透明になる。走っている船は、乗っている自分を隠しても、薄くしない", async () => {
+    const { world, scene, build, finishAll, standBehind } = town();
+    build();
+    await finishAll();
+    const opacities = () => new Set(meshes(ships(scene)[0]!).map(({ material }) => Number(material.opacity.toFixed(2))));
+    const { x, z } = worldOf({ x: 8.5, y: 36 });
+    standBehind([x, z], 30);
+    expect(opacities()).toEqual(new Set([0.16]));
+    world.sail({ x: 8.5, y: 36.1 });
+    standBehind([x, z], 30);
+    expect(opacities()).toEqual(new Set([1]));
+  });
+
+  test("甲板の上の点は、船と一緒に動く", () => {
+    const { world } = town();
+    world.sail({ x: 8.5, y: 45 });
+    const deck = world.onDeck(10, -15), ship = worldOf({ x: 8.5, y: 45 });
+    expect([deck.x - ship.x, deck.y, deck.z - ship.z].map(Math.round)).toEqual([10, 2, -15]);
+    world.sail({ x: 8.5, y: 44 });
+    expect(world.onDeck(10, -15).z).toBeLessThan(deck.z);
+  });
+
+  test("船の形が Worker から届く前に船が出ても、町の船は 1 隻だけで、走っている間の影は出ない", async () => {
+    const early = town();
+    early.world.sail({ x: 8.5, y: 50 });
+    expect(ships(early.scene)).toHaveLength(1);
+    early.build();
+    await early.finishAll();
+    expect(ships(early.scene)).toHaveLength(1);
+
+    const asked = town();
+    asked.build();
+    asked.world.sail({ x: 8.5, y: 50 });
+    await asked.finishAll();
+    expect(ships(asked.scene)).toHaveLength(1);
+    expect(casts(asked.scene)).not.toContain(true);
+  });
 });

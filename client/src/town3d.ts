@@ -217,9 +217,9 @@ export class Town3D {
       this.display.enter();
     }
     this.minimap.show(this.town.members, this.town.you, now);
-    // 船で着いた人は、降りるまで船の上に描き、カメラも船を追う。
-    const aboard = this.display.sail(me, now);
-    this.people.show(this.here, now, aboard);
+    // 船で着く人は、降りるまで船の上に描く。自分が乗っていれば、カメラも船を追う。
+    const riders = this.display.sail(me, now), aboard = this.town.you === null ? null : riders.get(this.town.you);
+    this.people.show(this.here, now, riders);
     if (me !== undefined) this.focus.copy(aboard?.feet ?? worldOf(positionAt(me.motion, now))).y += FOCUS_HEIGHT;
 
     const goal = this.turns * TURN;

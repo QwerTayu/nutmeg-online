@@ -1,91 +1,89 @@
-import { OUTDOOR, type Placed, type Point, TOWN, type Tile, tileAhead } from "@nutmeg/shared";
-import { Mesh, type Scene, type Vector3 } from "three";
+import { type MemberId, OUTBOUND_MS, OUTDOOR, type Placed, TOWN, type Tile, tileAhead } from "@nutmeg/shared";
+import type { Vector3 } from "three";
 import type { TownConnection } from "../connection";
-import type { Aboard } from "../people3d/people";
-import { type Arrival, SAIL_MS, STEP_MS, arrivalAt } from "../ship";
+import type { Aboard, Riders } from "../people3d/people";
+import { sailingAt } from "../ship";
+import type { TownWorld } from "../town3d-world/world";
 import { worldOf } from "../view3d";
-import { type VoxelGroup, createMaterials, solidify } from "../voxel/grid";
-import { caravel } from "./caravel";
+import { stillAboard } from "../voyage";
 
-// 初めて町に来た人が、船で港に着くところ。船と自分がいつどこにいるかは、2D の町と同じ client/src/ship.ts が決める。
-// ここでは、船の形を動かし、自分を甲板に立たせて、船着場に降ろす。
-// 港には、いつも同じ形の船が泊まっている（client/src/town3d-world/）。着く途中だけそれを隠し、降りたら入れ替えるので、2D の町と違って船は帰らない。
+// 初めて町に来た人を、港の船が迎えに出て、乗せて帰ってくるところ。船と人がいつどこにいるかは client/src/ship.ts の sailingAt が、
+// どの航海を見せるかは client/src/voyage.ts の Harbor が決める。ここでは、町の船（client/src/town3d-world/）を動かし、人を甲板に立たせて、船着場に降ろす。
+// 毎フレーム、時刻から決め直すので、建物の中にいた間やタブが裏に回っていた間に進んだ分も、見えたときには今の場所になる。
 
-// 船の底から水面までと、水面の高さ（client/src/town3d-world/ の海）。
-const DRAFT = 9;
-const SEA_LEVEL = -9;
-// 甲板の上の面。
-const DECK = SEA_LEVEL - DRAFT + 20;
-// 甲板の上で立つところ。船の真ん中から、東へ 10、北へ 15 ボクセル。帆柱と帆・船室・荷に重ならず、船着場の側になる。
-const STAND = { x: 10, z: -15 };
+// 甲板の上で立つところ。船の真ん中から、東へ x、南へ z ボクセル。帆柱と帆・船室・荷に重ならないところを、乗った順に、離れたところから使う。数は SHIP_SEATS と同じ。
+export const STANDS: readonly { readonly x: number; readonly z: number }[] = [{ x: 10, z: -15 }, { x: 10, z: 17 }, { x: 0, z: -46 }, { x: 10, z: 1 }];
 // 船着場へ降りるときに、跳び上がる高さ。
 const HOP = 6;
 
-// 船に乗り始めてから elapsed ms の、自分の足元。you と landing は、船と降りるマスの、地図の上の点。
-export function aboardAt(elapsed: number, you: Point, landing: Tile): Aboard {
-  const step = Math.min(1, Math.max(0, (elapsed - SAIL_MS) / STEP_MS)), left = 1 - step;
-  const feet = worldOf(you, DECK * left + HOP * 4 * step * left);
-  feet.x += STAND.x * left;
-  feet.z += STAND.z * left;
-  return { feet, heading: step === 0 ? undefined : Math.atan2(landing.x - you.x, landing.y - you.y) };
+// 甲板の deck に立っている人が、landing のマスへ ashore（0〜1）だけ降りたときの足元。
+export function steppingAt(ashore: number, deck: Vector3, landing: Tile): Aboard {
+  const pier = worldOf(landing), feet = deck.clone().lerp(pier, ashore);
+  feet.y += HOP * 4 * ashore * (1 - ashore);
+  return { feet, heading: ashore === 0 ? undefined : Math.atan2(pier.x - deck.x, pier.z - deck.z) };
 }
 
+// 自分を乗せた船。
+type Trip = {
+  // 沖から戻り始める時刻。
+  readonly back: number;
+  // 自分が乗った航海の、出た時刻。ほかの人の画面に見えない、自分だけの船旅なら undefined。
+  readonly sailedAt: number | undefined;
+  readonly seat: number;
+};
+
 export class ShipArrival {
-  private startedAt: number | undefined;
-  private arrival: Arrival | null = null;
-  private ship: VoxelGroup | undefined;
-  private readonly materials = createMaterials();
+  private trip: Trip | undefined;
+  // 自分が船着場に降りた時刻。それより前に出た船は、もう泊まっていることにする。
+  private landedAt = -Infinity;
 
-  // moor は、港に泊まっている船を出す（true）か隠す（false）か。
-  constructor(private readonly scene: Scene, private readonly town: TownConnection, private readonly moor: (moored: boolean) => void) {}
+  constructor(private readonly town: TownConnection, private readonly ship: Pick<TownWorld, "sail" | "onDeck">) {}
 
-  // 毎フレーム、人を動かす前に呼ぶ。自分が船の上にいる間は、その足元を返す。
-  sail(me: Placed | undefined, now: number): Aboard | null {
-    if (me === undefined) return null;
-    if (this.town.takeArrivalByShip()) {
-      // 形を作るのにかかる時間は、船の動きに数えない。
-      this.launch();
-      this.startedAt = Date.now();
+  // 毎フレーム、人を動かす前に呼ぶ。
+  sail(me: Placed | undefined, now: number): Riders {
+    const { town, ship } = this, { you } = town;
+    const riders = new Map<MemberId, Aboard | null>();
+    if (me === undefined || you === null) return riders;
+    if (town.takeArrivalByShip()) now = this.embark(you);
+
+    const { trip } = this, latest = town.harbor.voyage;
+    const voyage = latest !== null && (trip === undefined ? latest.sailedAt >= this.landedAt : latest.sailedAt === trip.sailedAt) ? latest : null;
+    const sailedAt = trip === undefined ? voyage?.sailedAt : trip.back - OUTBOUND_MS;
+    const sailing = sailedAt === undefined ? null : sailingAt(now - sailedAt, TOWN.berth, OUTDOOR.height, trip !== undefined);
+    ship.sail(sailing?.ship ?? null);
+    if (sailing === null) {
+      if (trip !== undefined) this.landedAt = now;
+      this.trip = undefined;
+      return riders;
     }
-    if (this.startedAt === undefined) return null;
-    const elapsed = Date.now() - this.startedAt, landing = tileAhead(me.motion, now);
-    const { ship, you, landed } = arrivalAt(elapsed, TOWN.berth, landing, OUTDOOR.height);
-    if (ship === null || landed) {
-      this.startedAt = undefined;
-      this.arrival = null;
-      this.sink();
-      return null;
-    }
-    this.arrival = { ship, you, landed };
-    this.ship!.visible = me.map === OUTDOOR.id;
-    this.ship!.position.copy(worldOf(ship.at, SEA_LEVEL - DRAFT));
-    return you && aboardAt(elapsed, you, landing);
+    const board = (id: MemberId, seat: number, landing: Tile) => {
+      const { x, z } = STANDS[seat % STANDS.length]!;
+      riders.set(id, steppingAt(sailing.ashore, ship.onDeck(x, z), landing));
+    };
+    voyage?.riders.forEach((id, seat) => {
+      const presence = town.members.get(id);
+      if (presence === undefined || !stillAboard(voyage, presence)) return;
+      if (sailing.outbound && trip === undefined) riders.set(id, null);
+      else board(id, seat, tileAhead(presence.motion, now));
+    });
+    if (trip !== undefined) board(you, trip.seat, tileAhead(me.motion, now));
+    return riders;
   }
 
-  // 船から降りるまで。この間は歩けない。
+  // 自分が船で着く途中か。降りるまでは歩けない。
   get sailing(): boolean {
-    return this.arrival !== null && !this.arrival.landed;
+    return this.trip !== undefined;
   }
 
-  // 船が見えている間の、船の真ん中（3D の町の点）。
-  get at(): Vector3 | null {
-    return this.ship === undefined ? null : this.ship.position.clone();
-  }
-
-  private launch(): void {
-    this.sink();
-    this.ship = solidify(caravel(), this.materials);
-    // 見本の船は舳先が南（+z）。海（南）から入り江の奥へ入ってくるので、北へ向ける。
-    this.ship.rotation.y = Math.PI;
-    this.scene.add(this.ship);
-    this.moor(false);
-  }
-
-  private sink(): void {
-    if (this.ship === undefined) return;
-    this.scene.remove(this.ship);
-    for (const part of this.ship.children) if (part instanceof Mesh) part.geometry.dispose();
-    this.ship = undefined;
-    this.moor(true);
+  // 自分が船で着いた。町を描き始めるのが、船が沖から戻り始めるのに間に合わなければ、描き始めてから戻る（着くところを見逃さない）。
+  // 時刻は、船の形を作ったあとに読み直して返す。
+  private embark(you: MemberId): number {
+    const { town, ship } = this, { voyage } = town.harbor, seat = voyage?.riders.indexOf(you) ?? -1;
+    ship.sail(sailingAt(0, TOWN.berth, OUTDOOR.height, true)!.ship);
+    const now = town.serverNow();
+    this.trip = voyage === null || seat < 0
+      ? { back: now, sailedAt: undefined, seat: 0 }
+      : { back: Math.max(now, voyage.sailedAt + OUTBOUND_MS), sailedAt: voyage.sailedAt, seat };
+    return now;
   }
 }
