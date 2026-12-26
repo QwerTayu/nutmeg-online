@@ -86,6 +86,7 @@ export class TownWorld {
   private furnished = false;
   private belfryStage: number | undefined;
   private belfry: Standing | undefined;
+  private belfryFailed = false;
   // 波・鴎・煙の時刻（秒）。端末が動きを減らす設定なら、止めたままにする。
   private time = 0;
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
@@ -121,6 +122,9 @@ export class TownWorld {
   sync(layout: Town, shops: readonly Workshop[]): void {
     if (this.layout === layout) return;
     this.layout = layout;
+    // できなかった鐘楼は、次に町が変わったとき（つなぎ直したときも）に頼み直す。毎フレーム頼み直すと、できない間ずっとくり返す。
+    if (this.belfryFailed) this.belfryStage = undefined;
+    this.belfryFailed = false;
     for (const lot of mapOf(layout, OUTDOOR.id).lots) {
       const plot = plotOf(lot), shop = shops.find(s => s.plot === plot);
       if (shop !== undefined) this.raiseWorkshop(lot, shop);
@@ -138,7 +142,7 @@ export class TownWorld {
       if (this.belfryStage !== stage) return;
       if (this.belfry !== undefined) this.drop(this.belfry);
       this.belfry = this.stand(packed, 0, 0, this.tower);
-    });
+    }, () => { this.belfryFailed ||= this.belfryStage === stage; });
   }
 
   // 泊まっている船を出すか。船で着く人の画面では、降りるまで隠す。
@@ -216,10 +220,13 @@ export class TownWorld {
     eye.updateProjectionMatrix();
   }
 
-  // 形を 1 つ頼み、届いたら use で置く。
-  private make<T>(job: Promise<T>, use: (result: T) => void): void {
+  // 形を 1 つ頼み、届いたら use で置く。できなければ failed を呼ぶ。
+  private make<T>(job: Promise<T>, use: (result: T) => void, failed?: () => void): void {
     if (this.pending++ === 0) this.started = performance.now();
-    job.then(use, (error: unknown) => console.error(error)).finally(() => {
+    job.then(use, (error: unknown) => {
+      console.error(error);
+      failed?.();
+    }).finally(() => {
       if (--this.pending > 0) return;
       this.readyAfter = performance.now() - this.started;
       this.refreshShadows();
@@ -390,7 +397,8 @@ export class TownWorld {
       slot.standing = this.stand(packed, x, z);
       slot.stood = turn;
       relabel();
-    });
+      // できなければ、次に町が変わったときに頼み直す。
+    }, () => { if (slot.asked === turn) slot.shape = ""; });
   }
 
   // 港の上を回る鴎

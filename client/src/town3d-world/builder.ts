@@ -10,11 +10,13 @@ const WORKERS = 2;
 export function makeBuilder(): Builder {
   const crew = Array.from({ length: WORKERS }, () => {
     const worker = new Worker(new URL("./shapes.worker.ts", import.meta.url), { type: "module", name: "town3d-world" }), waiting = new Map<number, Waiting>();
-    worker.onmessage = ({ data: { id, result } }: MessageEvent<{ id: number; result: never }>) => {
-      waiting.get(id)?.resolve(result);
+    worker.onmessage = ({ data }: MessageEvent<{ id: number; result: never } | { id: number; error: string }>) => {
+      const { id } = data, job = waiting.get(id);
+      if ("error" in data) job?.reject(new Error(`町を組み立てられない: ${data.error}`));
+      else job?.resolve(data.result);
       waiting.delete(id);
     };
-    // 仕事が例外を投げたとき・Worker を読み込めなかったとき。どの仕事のものかは分からないので、待っている仕事を全部やめる。
+    // Worker を読み込めなかったとき。待っている仕事を全部やめる。
     worker.onerror = event => {
       for (const { reject } of waiting.values()) reject(new Error(`町を組み立てられない: ${event.message}`));
       waiting.clear();

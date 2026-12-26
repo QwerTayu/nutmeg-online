@@ -135,3 +135,23 @@ test("掲示板の後ろに立つと、あとから付けた文字の面も一�
   expect(meshes(world.board).length).toBeGreaterThan(1);
   for (const { material } of meshes(world.board)) expect(material.opacity).toBeCloseTo(0.16);
 });
+
+test("作れなかった工房と鐘楼は、次に町が変わったときに頼み直す", async () => {
+  const { world, queue, build, finishAll } = town();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  build();
+  await finishAll();
+  build(shop);
+  world.showBelfry(3);
+  expect(queue).toHaveLength(2);
+  for (const { fail } of queue.splice(0)) fail();
+  await settled();
+  // できない間、毎フレーム頼み直すことはしない。
+  world.showBelfry(3);
+  expect(queue).toHaveLength(0);
+  build(shop);
+  world.showBelfry(3);
+  expect(queue.map(({ job }) => job[0])).toEqual(["workshop", "shape"]);
+  await finishAll();
+  expect(world.tower.children).toHaveLength(1);
+});
