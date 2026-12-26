@@ -9,3 +9,13 @@ export function rememberVisit(came: boolean): void {
   if (came) localStorage.setItem(CAME_KEY, "1");
   else localStorage.removeItem(CAME_KEY);
 }
+
+// メニューの「2D の町で開く」を選んだ端末。3D が重い端末で、次に開いたときも 2D の町を出す。
+const FLAT_KEY = "nutmeg-online:flat-town";
+
+export const choseFlat = (): boolean => localStorage.getItem(FLAT_KEY) !== null;
+
+export function chooseFlat(flat: boolean): void {
+  if (flat) localStorage.setItem(FLAT_KEY, "1");
+  else localStorage.removeItem(FLAT_KEY);
+}

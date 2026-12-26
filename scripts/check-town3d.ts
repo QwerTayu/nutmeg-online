@@ -88,6 +88,29 @@ async function notLoaded(port: number): Promise<void> {
   check(toast.includes("読み込めなかった") && error === "", "読み込めなかったわけを出し、立ち上げのエラーは出さない", { toast, error });
 }
 
+// メニューから 2D の町に替えると、次に開いたときも 2D のまま。もう一度替えると、3D に戻る。
+async function switchesTown(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await open(page, "町を替える人");
+  await canWalk(page);
+  const other = () => page.evaluate<string>('document.getElementById("menu-button").click(), document.getElementById("other-town").innerText');
+  const press = () => page.loading(() => page.evaluate('document.getElementById("other-town").click()'));
+  const flat = () => page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0 && window.town3d === undefined && window.loading.over", 30000);
+  check((await other()) === "2D の町で開く", "3D の町のメニューに、2D の町で開くボタンがある");
+  await shot(page, "menu");
+  await press();
+  check(await flat(), "押すと、2D の町の画面で開く");
+  await page.loading(() => page.send("Page.navigate", { url }));
+  check((await flat()) && (await other()) === "3D の町で開く", "次に開いたときも 2D のままで、メニューから 3D に戻せる");
+  await press();
+  check(await canWalk(page), "3D の町に戻る");
+  check(await page.waitFor("!window.town3d.busy()", 5000), "立ち止まっていると、描く回数を減らす");
+  await page.click("#turn-right");
+  check(await page.waitFor("window.town3d.busy()", 2000), "カメラを回すと、また多く描く");
+  check(await page.waitFor("!window.town3d.busy()", 15000), "回し終えると、減らす");
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 // 3D の町を組み立てる途中で失敗しても、2D の町の画面で開く。回すボタンを消しておくと、組み立ての途中で失敗する。
 async function notBuilt(port: number): Promise<void> {
   const page = await Page.open(port, "about:blank");
@@ -1743,6 +1766,7 @@ await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d-notloaded", notLoaded);
 await withChrome("check-town3d", async (port) => {
   await notBuilt(port);
+  await switchesTown(port);
   await readsAhead(port);
   await loadingScreen(port);
   await fingers(port);

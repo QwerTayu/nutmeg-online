@@ -1,4 +1,4 @@
-import { cameBefore, rememberVisit } from "./came-before";
+import { cameBefore, chooseFlat, choseFlat, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
@@ -26,14 +26,26 @@ const status = document.getElementById("status");
 const logout = document.getElementById("logout");
 if (login === null || status === null || logout === null) throw new Error("index.html に #login・#status・#logout がない");
 
-// 町は three.js の 3D で描く。WebGL を作れない端末と、URL に ?town3d=0 を付けたときは、Phaser の 2D の町を出す（段階 24。PLAN.md）。
+// 町は three.js の 3D で描く。WebGL を作れない端末と、メニューで 2D を選んだ端末、URL に ?town3d=0 を付けたときは、Phaser の 2D の町を出す（段階 24。PLAN.md）。
 // three.js と Phaser は、使う方だけを、町につなぐ前に読み込む。
-const wants3d = new URLSearchParams(location.search).get("town3d") !== "0";
+const wants3d = !choseFlat() && new URLSearchParams(location.search).get("town3d") !== "0";
 // 3D のファイルを読み込み、続けて Worker に、地面と海岸線を作らせ始める。
 const load3d = () =>
   import("./town3d").then((view3d) => ({ view3d, ground: view3d.groundwork() })).catch((error: unknown) => void console.error(error));
 // 前に 3D の町に入った端末では、下の /auth/me の返事を待つ間に読み始める。ほかの端末では、ログインしていると分かってから読む。
 let loading3d = wants3d && cameBefore() ? load3d() : undefined;
+
+// メニューに、もう片方の町で開き直すボタンを出す。
+function offerOther(in3d: boolean): void {
+  const button = element("other-town", HTMLButtonElement);
+  button.textContent = in3d ? "2D の町で開く" : "3D の町で開く";
+  button.hidden = false;
+  button.addEventListener("click", () => {
+    chooseFlat(in3d);
+    if (in3d) rememberVisit(false);
+    location.replace("/");
+  });
+}
 
 const enter = async (): Promise<void> => {
   // 読み込めなかったら、もう 1 回だけ試す。それでもだめなら、入れなくするのではなく、2D の町を出す。
@@ -42,6 +54,8 @@ const enter = async (): Promise<void> => {
   const renderer = loaded?.view3d.makeRenderer() ?? null;
   if (wants3d) rememberVisit(renderer !== null);
   const flat = renderer === null ? await import("./flat-game") : undefined;
+  // 3D の町を描けなかった端末には、切り替えを出さない。
+  if (renderer !== null || !wants3d) offerOther(wants3d);
   new Menu().show();
   const online = new OnlineBar(() => town.send({ t: "history" }));
   const toast = new Toast();

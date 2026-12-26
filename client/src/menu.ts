@@ -55,7 +55,7 @@ export async function welcome(): Promise<void> {
         return;
       }
       dialog.close();
-      element("logout", HTMLButtonElement).before(settings);
+      element("other-town", HTMLButtonElement).before(settings);
       resolve();
     };
   });
