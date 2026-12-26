@@ -142,6 +142,8 @@ export class People {
       this.people.delete(memberId);
     }
     const seconds = Math.min(0.1, Math.max(0, now - (this.shownAt ?? now)) / 1000);
+    // サーバーの時計に合わせ直して時刻が戻ったら、タップした時刻も同じだけ戻す。戻さないと、名前が 4 秒より長く残る。
+    if (this.tapped !== undefined && this.shownAt !== undefined && now < this.shownAt) this.tapped = { ...this.tapped, at: this.tapped.at + now - this.shownAt };
     this.shownAt = now;
     const waiting: MemberId[] = [];
     for (const presence of members.values()) {
