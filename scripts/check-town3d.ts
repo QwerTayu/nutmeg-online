@@ -44,7 +44,9 @@ async function open(page: Page, name: string, touch = false): Promise<string> {
 }
 
 // 3D の町を描き始めて、歩けるまで待つ。仮のメンバーは初めて町に来るので、船で着いて、船着場に降りるまでは歩けない（client/src/display3d/arrival.ts）。
-const canWalk = (page: Page) => page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000);
+// 建物と小物を置き終えるのも待つ。組み立てている間はフレームが遅く、カメラは描いたフレームの数だけ回るので、回し終えるのを待ちきれない。
+const canWalk = async (page: Page) =>
+  (await page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000)) && (await page.waitFor(RAISED, 60000));
 
 // 新しいタブで ?town3d=1 を開き、3D の町を描き始めるまで待つ。
 async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
@@ -541,8 +543,6 @@ async function people(port: number): Promise<void> {
   });
   const me = await open(page, "広場の人");
   check(await canWalk(page), "広場の人: 3D の町を描き始める");
-  // カメラは描いたフレームの数だけ回る。町を組み立てている間はフレームが遅いので、置き終えてから確かめる。
-  await page.waitFor(RAISED, 60000);
   const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
@@ -1049,8 +1049,6 @@ await withChrome("check-town3d", async (port) => {
   await buildings(port);
   await displays(port);
   const { page, me } = await enter(port, "旅人");
-  // 町を組み立てている間は、込んだ機械と同じくフレームが遅い。置き終えてから確かめる。
-  await page.waitFor(RAISED, 60000);
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
   await audioPanelHidesTurn(page);
