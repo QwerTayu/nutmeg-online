@@ -3,7 +3,6 @@ import { type Tile, type Workshop, type MemberId, OUTDOOR, TOWN, TOWN_JSON, type
 import { element } from "./element";
 import { mapColors, mapPoint, mapTarget } from "./minimap";
 import { avatarHue } from "./online";
-import "./minimap.css";
 
 function drawMap() {
   const canvas = document.createElement("canvas");

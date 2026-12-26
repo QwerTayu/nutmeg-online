@@ -29,7 +29,7 @@ import {
 import Phaser from "phaser";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
-import { type Covered, framing } from "./framing";
+import { coveredByBars, framing } from "./framing";
 import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
 import { drawRooms, drawWorkshop, workshopLot } from "./buildings";
@@ -519,7 +519,7 @@ export class TownScene extends Phaser.Scene {
     const width = this.here.width;
     const fit = shop || this.here.id === "tavern" ? Math.min(1, canvas.width / ((width + 1) * TILE_CSS_PX)) : 1;
     const { followOffsetY, bounds } = framing(
-      this.coveredByBars(),
+      coveredByBars(canvas),
       { width: width * TILE_PX, height: this.here.height * TILE_PX },
       fit * TILE_CSS_PX / TILE_PX,
       { width: canvas.width, height: canvas.height },
@@ -530,16 +530,6 @@ export class TownScene extends Phaser.Scene {
       .setZoom(fit * canvasPxPerTownPx())
       .setBounds(origin.x + bounds.x, origin.y + bounds.y, bounds.width, bounds.height)
       .setFollowOffset(0, followOffsetY);
-  }
-
-  // 町の canvas の上と下に、HTML の欄が重なっている高さ（CSS px）。上は、つながり具合と「メニュー」の段と、町にいる人の段。
-  private coveredByBars(): Covered {
-    const canvas = this.game.canvas.getBoundingClientRect();
-    const rect = (id: string) => document.getElementById(id)?.getBoundingClientRect();
-    const topRow = Math.max(...["status", "menu-button", "online"].map((id) => rect(id)?.bottom ?? canvas.top));
-    const talk = document.getElementById("talk");
-    const talkTop = talk === null || talk.hidden ? canvas.bottom : talk.getBoundingClientRect().top;
-    return { top: Math.max(0, topRow - canvas.top), bottom: Math.max(0, canvas.bottom - talkTop) };
   }
 
   private addAvatar(presence: Presence): Avatar {

@@ -1,0 +1,371 @@
+import { mkdirSync } from "node:fs";
+import type { Tile } from "@nutmeg/shared";
+import { walkEndsAt } from "../shared/src/motion.ts";
+import { mapOf } from "../shared/src/town-map.ts";
+import { Page, type Point, withChrome } from "./browser.ts";
+import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
+import { check, sleep } from "./peer.ts";
+import { OUTDOOR, TOWN } from "./town.ts";
+
+// 段階 24 の途中の 3D の町（URL に ?town3d=1）を、ヘッドレスの Chrome で確かめる。サーバーと画面（Vite）を動かしてから打つ。
+// マスが画面のどこに描かれるか・自分がどこにいるかは、画面が開発中だけ置く window.tileOnScreen・whereAmI・town3d から読む（client/src/town3d.ts）。
+
+// chrome-headless-shell は、そのままでは WebGL を作れない。3D の画面を開く Chrome にだけ、ソフトウェアで WebGL を描くフラグを付ける。
+// 2D の画面を確かめるスクリプト（check:stick など）には付けない。付けると、2 つ目のタブが返らないことがあった。
+const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"];
+const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
+// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中）。
+const shots = process.env.TOWN3D_SHOTS;
+
+// 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。フォルダがまだなければ作る。
+async function shot(page: Page, name: string): Promise<void> {
+  if (shots === undefined) return;
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot(`${shots}/${name}.png`);
+}
+
+// 仮のメンバーとして、新しい町の ?town3d=1 を開き、町に入るまで待つ。
+async function open(page: Page, name: string, touch = false): Promise<string> {
+  const me = freshMemberId();
+  for (const [cookie, value] of [[SESSION_COOKIE, signedSession({ memberId: me, login: "octocat", name })], [DEV_TOWN_COOKIE, freshTown()]] as const) {
+    await page.send("Network.setCookie", { name: cookie, value, url, httpOnly: true, sameSite: "Lax" });
+  }
+  if (touch) await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+  await page.loading(() => page.send("Page.navigate", { url: `${url}/?town3d=1` }));
+  check((await page.next("snapshot", 15000)) !== undefined, `${name}: 町に入る`);
+  return me;
+}
+
+// 新しいタブで ?town3d=1 を開き、3D の町を描き始めるまで待つ。
+async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
+  const page = await Page.open(port, "about:blank");
+  const me = await open(page, name, touch);
+  check(await page.waitFor("typeof window.town3d === 'object' && typeof window.drawnAt === 'number' && window.whereAmI() !== null", 15000), `${name}: 3D の町を描き始める`);
+  return { page, me };
+}
+
+// WebGL を作れない端末で ?town3d=1 を開くと、今の町の画面（Phaser）で開き、3D で描けないわけを出す。
+// フラグを付けない chrome-headless-shell は WebGL を作れないので、それで開く。
+async function withoutWebGL(port: number): Promise<void> {
+  const page = await Page.open(port);
+  check(await page.evaluate<boolean>('document.createElement("canvas").getContext("webgl2") === null'), "フラグのない Chrome は WebGL2 を作れない");
+  await open(page, "描けない端末");
+  const shown = () => page.evaluate<{ toast: string; error: string }>(
+    '({ toast: document.getElementById("toast").textContent, error: document.getElementById("startup-error").textContent })',
+  );
+  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "今の町の画面で開く", await shown());
+  const { toast, error } = await shown();
+  check(toast.includes("WebGL") && error === "", "3D で描けないわけを出し、立ち上げのエラーは出さない", { toast, error });
+  check(await page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display === "none"'), "回すボタンは出さない");
+  check(await page.evaluate<boolean>('getComputedStyle(document.querySelector("#game canvas")).touchAction !== "none"'), "Phaser の canvas には touch-action: none を当てない");
+}
+
+// 指でなぞると、Phaser の画面と同じく、指を置いたところにジョイスティックが出て、離すまで歩き続ける。
+// 3D の canvas に touch-action がないと、ブラウザがなぞる操作を受け取り、1 回目の pointermove の直後に pointercancel が来て止まる。
+async function touchStick(page: Page, me: string): Promise<void> {
+  check(await page.evaluate<boolean>('getComputedStyle(document.querySelector("#game canvas")).touchAction === "none"'), "3D の canvas は touch-action: none");
+  await page.evaluate(`(() => {
+    window.pointerTypes = [];
+    for (const type of ["pointerdown", "pointermove", "pointerup", "pointercancel"]) {
+      document.querySelector("#game canvas").addEventListener(type, () => { if (window.pointerTypes.at(-1) !== type) window.pointerTypes.push(type); });
+    }
+  })()`);
+  const at = { x: 195, y: 500 };
+  const touch = (type: string, dx = 0) => page.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: at.x + dx, y: at.y }] });
+  const before = page.movesSent;
+  await touch("touchStart");
+  for (const dx of [6, 12, 20, 30, 40, 45]) {
+    await touch("touchMove", dx);
+    await sleep(30);
+  }
+  await sleep(600);
+  const held = await page.evaluate<{ stick: boolean; types: string[] }>('({ stick: document.querySelector("#stick").offsetWidth > 0, types: window.pointerTypes })');
+  check(held.stick && !held.types.includes("pointercancel"), "なぞっている間、ジョイスティックが出たまま", held);
+  check(page.movesSent === before + 1, "なぞっている間に送る道は、歩き始めの 1 通", { moves: page.movesSent - before });
+  check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "歩き始める");
+  await touch("touchEnd");
+  check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined && page.movesSent === before + 2, "離すと、その場で止まる道を送る");
+}
+
+const turns = (page: Page) => page.evaluate<number>("window.town3d.turns()");
+
+// 道の最初の区間の向きが、今の画面で何度に映るか（右が 0 度、下向きが正）。区間が 1 つもなければ NaN。
+// 区間そのものではなく、自分の足元から同じ向きに 1 マス進んだ所までを測る。カメラは自分を追うので、
+// 測るまでに歩いて扉をくぐると、カメラは扉の向こうのマップの自分を映す。そのとき元の区間はカメラの後ろに回り、逆向きに映る。
+async function firstLegDegrees(page: Page, path: readonly Point[]): Promise<number> {
+  const [from, to] = path;
+  if (from === undefined || to === undefined) return NaN;
+  const length = Math.hypot(to.x - from.x, to.y - from.y);
+  const step = { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+  const screen = await page.evaluate<{ dx: number; dy: number }>(`(() => {
+    const here = window.whereAmI().tile;
+    const a = window.tileOnScreen(here);
+    const b = window.tileOnScreen({ x: here.x + ${step.x}, y: here.y + ${step.y} });
+    return { dx: b.x - a.x, dy: b.y - a.y };
+  })()`);
+  return (Math.atan2(screen.dy, screen.dx) * 180) / Math.PI;
+}
+
+const center = (page: Page, id: string) => page.evaluate<Point>(
+  `(() => { const r = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`,
+);
+
+// 1 本の指で回すボタンを押すと、1 回だけ回る。指が触れた瞬間に回し、離したあとに来る click では、もう 1 回は回らない。
+// 右に回して左に戻すので、終わると回す前の向きに戻る。
+async function tapTurns(page: Page): Promise<void> {
+  for (const [id, by] of [["turn-right", -1], ["turn-left", 1]] as const) {
+    await page.evaluate(`window.turnClicks = 0; document.getElementById(${JSON.stringify(id)}).addEventListener("click", () => { window.turnClicks += 1; }, { once: true })`);
+    const before = await turns(page);
+    await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ ...(await center(page, id)), id: 1 }] });
+    await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    const clicked = await page.waitFor("window.turnClicks === 1");
+    const after = await turns(page);
+    check(clicked && after === before + by && (await settled(page)), `1 本の指で${id === "turn-right" ? "右" : "左"}に回すボタンを押すと、1 回だけ回る`, { clicked, before, after });
+  }
+}
+
+// ジョイスティックを倒したまま、2 本目の指で回すボタンを押すと、45 度回り、倒している画面の向き（ここでは右）に歩く道を送り直す。
+// ジョイスティックは 1 本目の指を捕まえている（client/src/stick.ts）ので、2 本目の指で押しても、ブラウザは click を作らない。
+async function secondFingerTurns(page: Page, me: string): Promise<void> {
+  const stick = { x: 195, y: 500, id: 1 };
+  const held = { ...stick, x: stick.x + 45 };
+  const finger = { ...(await center(page, "turn-right")), id: 2 };
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [stick] });
+  for (const dx of [6, 12, 20, 30, 40, 45]) {
+    await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...stick, x: stick.x + dx }] });
+    await sleep(30);
+  }
+  const walking = await page.next("moved", 2000, (m) => m.memberId === me);
+  check(walking !== undefined, "ジョイスティックを右に倒して歩き出す");
+  // 歩き始めて 0.3 秒の所を描くまで待ってから、歩いている途中で回す。
+  await page.waitFor(`window.drawnAt >= ${walking.motion.startedAt + 300}`);
+  const before = await turns(page);
+  await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [held, finger] });
+  const turned = await page.next("moved", 1500, (m) => m.memberId === me);
+  const sent = page.lastMovePath;
+  const after = await turns(page);
+  // 2 本目の指だけを離す（CDP は、前の touchMove から消えた指を離す）。
+  await page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [held] });
+  const stickShown = await page.evaluate<boolean>('document.querySelector("#stick").offsetWidth > 0');
+  check(after === before - 1 && stickShown && turned !== undefined && sent !== undefined && sent.length >= 2,
+    "ジョイスティックを倒したまま、2 本目の指で回すボタンを押すと、45 度回って歩く道を送り直す", { before, after, stickShown, turned: turned !== undefined, sent });
+  await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  check(await settled(page), "2 本目の指で回したあと、45 度回り終える");
+  const [from, to] = sent;
+  const degrees = await firstLegDegrees(page, sent);
+  check(Math.abs(degrees) < 25, "2 本目の指で回して送り直した道は、回したあとの画面で右へ進む", { from, to, degrees, at: await where(page) });
+}
+
+// 指で確かめる（ジョイスティック、回すボタンのタップ、ジョイスティックを倒したまま 2 本目の指で回す）。
+async function fingers(port: number): Promise<void> {
+  const { page, me } = await enter(port, "指", true);
+  await touchStick(page, me);
+  await tapTurns(page);
+  await secondFingerTurns(page, me);
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
+const where = (page: Page) => page.evaluate<{ map: string; tile: Tile } | null>("window.whereAmI()");
+
+// 自分が map の tile に立つまで待つ。
+const standsAt = (page: Page, map: string, tile: Tile, timeoutMs = 30000) =>
+  page.waitFor(`(() => { const w = window.whereAmI(); return w?.map === ${JSON.stringify(map)} && w.tile.x === ${tile.x} && w.tile.y === ${tile.y}; })()`, timeoutMs);
+
+// 全体マップで屋外の tile を押し、歩き終わるまで待つ。建物を押すと、扉の前まで歩く。歩き終えたマスを返す。
+async function walkOnMap(page: Page, me: string, tile: Tile): Promise<Tile> {
+  await page.click("#minimap");
+  const at = await page.evaluate<{ x: number; y: number }>(`(() => {
+    const r = document.querySelector("#chart canvas").getBoundingClientRect();
+    return { x: r.left + r.width * (${tile.x} + .5) / ${OUTDOOR.width}, y: r.top + r.height * (${tile.y} + .5) / ${OUTDOOR.height} };
+  })()`);
+  await page.tap(at);
+  const moved = await page.next("moved", 3000, (m) => m.memberId === me);
+  const end = moved?.motion.path.at(-1);
+  check(moved !== undefined && end !== undefined && (await standsAt(page, OUTDOOR.id, end, 60000)), `全体マップで (${tile.x}, ${tile.y}) を押して歩く`);
+  // 歩き終えた時刻より後のフレームを描くまで待つ。カメラが着いたマスを映してから、マスを押したり画面を撮ったりする。
+  await page.waitFor(`window.drawnAt >= ${walkEndsAt(moved.motion)}`);
+  return end;
+}
+
+// 今より後に、町を 1 フレーム描くまで待つ。
+async function nextFrame(page: Page): Promise<void> {
+  const before = await page.evaluate<number>("window.drawnAt");
+  await page.waitFor(`window.drawnAt !== ${before}`);
+}
+
+// 3D の画面に描かれた tile をクリックして、そこへ歩き出す。
+async function clickTile(page: Page, me: string, tile: Tile): Promise<void> {
+  await page.tap(await page.evaluate<{ x: number; y: number }>(`window.tileOnScreen(${JSON.stringify(tile)})`));
+  check((await page.next("moved", 3000, (m) => m.memberId === me)) !== undefined, `マス (${tile.x}, ${tile.y}) をクリックして歩く`);
+}
+
+// 自分の足元が、上と下の欄に隠れない範囲の真ん中に映っているか（ページの中で評価する式）。
+// 注視点は足元より少し上（FOCUS_HEIGHT）なので、足元は真ん中より少し下に映る。
+const CENTERED = `(() => {
+  const r = (id) => document.getElementById(id).getBoundingClientRect();
+  const top = Math.max(r("status").bottom, r("menu-button").bottom, r("online").bottom);
+  const feet = window.tileOnScreen(window.whereAmI().tile);
+  const middle = (top + r("talk").top) / 2;
+  return { ok: Math.abs(feet.x - innerWidth / 2) < 2 && Math.abs(feet.y - middle) < 16, feet, middle };
+})()`;
+const centered = (page: Page) => page.evaluate<{ ok: boolean; feet: { x: number; y: number }; middle: number }>(CENTERED);
+// 自分が真ん中に映るまで待つ。欄の大きさが変わってから、測り直したフレームを描くまでは、真ん中からずれて映る。
+const becomesCentered = (page: Page) => page.waitFor(`${CENTERED}.ok`);
+
+// 立ち止まっている間は、上と下の欄の大きさを毎フレーム測り直さない。毎フレーム、DOM を書き換えた直後に測ると、
+// そのたびにブラウザに配置を計算し直させる。欄の大きさが変わったときは、測り直して自分を真ん中に置き直す。
+async function barsMeasuredOnChange(page: Page): Promise<void> {
+  await page.evaluate(`(() => {
+    window.barReads = 0;
+    window.frames = 0;
+    const bars = new Set(["status", "menu-button", "online", "talk"]);
+    const read = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function () {
+      if (bars.has(this.id) || this.classList.contains("town3d")) window.barReads += 1;
+      return read.call(this);
+    };
+    const count = () => { window.frames += 1; requestAnimationFrame(count); };
+    requestAnimationFrame(count);
+  })()`);
+  // 込んだ機械では、1 秒に 10 フレーム描けないことがある。時間ではなく、10 フレーム描くまで待って数える。
+  await page.waitFor("window.frames >= 10");
+  const counted = await page.evaluate<{ reads: number; frames: number }>("({ reads: window.barReads, frames: window.frames })");
+  check(counted.frames >= 10 && counted.reads <= 5, `立ち止まっている間は、欄の大きさを毎フレーム測らない（${counted.frames} フレームで ${counted.reads} 回）`, counted);
+  check((await centered(page)).ok, "自分は、欄に隠れない範囲の真ん中に映る", await centered(page));
+  await page.evaluate('document.getElementById("talk").style.paddingBottom = "120px"');
+  check(await becomesCentered(page), "下の欄が高くなると、測り直して真ん中に置き直す", await centered(page));
+  await page.evaluate('document.getElementById("talk").style.paddingBottom = ""');
+  check(await becomesCentered(page), "下の欄が戻ると、また真ん中に置き直す", await centered(page));
+}
+
+const turnShown = (page: Page) => page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display !== "none"');
+
+// スタンプのパレットを開いている間は、回すボタンを隠す。パレットは回すボタンの上に重なり、開いている間は歩けもしない。
+async function paletteHidesTurn(page: Page): Promise<void> {
+  check(await turnShown(page), "回すボタンが出ている");
+  await page.click("#stamp-button");
+  check(await page.waitFor('!document.getElementById("palette").hidden'), "スタンプのパレットが開く");
+  const hit = await page.evaluate<string>(`(() => {
+    const r = document.getElementById("turn-left").getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top?.closest("#palette") ? "palette" : top?.id || top?.tagName || "none";
+  })()`);
+  check(!(await turnShown(page)), "パレットを開いている間は、回すボタンを隠す", { atTurnLeft: hit });
+  await page.click("#stamp-button");
+  check((await page.waitFor('document.getElementById("palette").hidden')) && (await turnShown(page)), "パレットを閉じると、回すボタンが戻る");
+}
+
+// スピーカーの設定（.audio-panel）を開いている間も、回すボタンを隠す。設定はパレットと同じく左下から開き、回すボタンの上に重なる。
+// マイクの設定も同じ .audio-panel だが、ボイスを使えるときだけ出るので、いつも出るスピーカーで確かめる。
+async function audioPanelHidesTurn(page: Page): Promise<void> {
+  await page.click("#speaker-choose");
+  check(await page.waitFor('!document.getElementById("speaker-panel").hidden'), "スピーカーの設定が開く");
+  const hit = await page.evaluate<string>(`(() => {
+    const r = document.getElementById("turn-left").getBoundingClientRect();
+    const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return top?.closest(".audio-panel")?.id || top?.id || top?.tagName || "none";
+  })()`);
+  check(!(await turnShown(page)), "スピーカーの設定を開いている間は、回すボタンを隠す", { atTurnLeft: hit });
+  await page.click("#speaker-choose");
+  check((await page.waitFor('document.getElementById("speaker-panel").hidden')) && (await turnShown(page)), "スピーカーの設定を閉じると、回すボタンが戻る");
+}
+
+// 画面が高いほどカメラは遠くなる。屋外の霧は、どの高さの画面でも、自分の足元より奥から始める。
+async function fogBeyondFeet(page: Page): Promise<void> {
+  // 画面の高さを変え、その高さで描いたフレームを待つ。待たずに読むと、前の高さの霧とカメラを読む。
+  const resize = async (height: number) => {
+    await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height, deviceScaleFactor: 3, mobile: true });
+    await page.waitFor(`innerHeight === ${height}`);
+    await nextFrame(page);
+  };
+  for (const height of [844, 1440]) {
+    await resize(height);
+    const seen = await page.evaluate<{ fog: { near: number; far: number }; focus: number }>("({ fog: window.town3d.fog(), focus: window.town3d.focusDistance() })");
+    check(seen.fog.near > seen.focus, `高さ ${height} の画面でも、霧は自分の足元より奥から始まる`, seen);
+  }
+  await resize(844);
+}
+
+// 回したあと、回す前の向きに描き終えるまで待つ。
+const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
+
+// キーボードでは、回すボタンにフォーカスして Enter を押すと、1 回だけ回る。
+// Space で押したときも同じ click（detail が 0）で回すが、ボイスを使えるときは Space を話すキーに使うので、いつも確かめられる Enter で確かめる。
+async function keyboardTurns(page: Page): Promise<void> {
+  for (const [id, by] of [["turn-right", -1], ["turn-left", 1]] as const) {
+    const before = await turns(page);
+    await page.evaluate(`document.getElementById(${JSON.stringify(id)}).focus()`);
+    await page.pressEnter();
+    const after = await turns(page);
+    check(after === before + by && (await settled(page)), `${id === "turn-right" ? "右" : "左"}に回すボタンにフォーカスして Enter を押すと、1 回だけ回る`, { before, after });
+  }
+  await page.evaluate("document.activeElement.blur()");
+}
+
+// キーを押したまま回すと、押している画面の向き（ここでは右）に合わせて、地図の上の歩く向きを引き直す。
+async function turnWhileHeld(page: Page, me: string): Promise<void> {
+  const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowRight", key: "ArrowRight", windowsVirtualKeyCode: 39 });
+  await key("keyDown");
+  const walking = await page.next("moved", 2000, (m) => m.memberId === me);
+  check(walking !== undefined, "右のキーで歩き出す");
+  // 歩き始めて 0.3 秒の所を描くまで待ってから、歩いている途中で回す。
+  await page.waitFor(`window.drawnAt >= ${walking.motion.startedAt + 300}`);
+  await page.click("#turn-right");
+  const turned = await page.next("moved", 1500, (m) => m.memberId === me);
+  // 画面が送った道（サーバーが返す道は、今いる区間の後ろの頂点から始まる）。
+  const sent = page.lastMovePath;
+  await key("keyUp");
+  check(turned !== undefined && sent !== undefined, "キーを押したまま右に回すと、歩く道を送り直す");
+  check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "離すと止まる");
+  check(await settled(page), "45 度回り終える");
+  const [from, to] = sent;
+  const degrees = await firstLegDegrees(page, sent);
+  check(Math.abs(degrees) < 25, "送り直した道は、回したあとの画面で右へ進む", { from, to, degrees, at: await where(page) });
+  await page.click("#turn-left");
+  check(await settled(page), "左に回して戻す");
+}
+
+// 全体マップで広場まで歩き、右に 90 度回して、元に戻す。
+async function plaza(page: Page, me: string): Promise<void> {
+  const tile = await walkOnMap(page, me, { x: 20, y: 21 });
+  check((await page.evaluate<{ area: string }>("window.whereAmI()")).area === "広場", "広場に着く", tile);
+  await shot(page, "plaza");
+  for (let i = 0; i < 2; i++) await page.click("#turn-right");
+  check((await settled(page)) && (await page.evaluate<number>("window.town3d.turns()")) === -2, "右に 2 回押すと、90 度回る");
+  check((await centered(page)).ok, "回したあとも、自分は真ん中に映る", await centered(page));
+  await shot(page, "plaza-right-90");
+  for (let i = 0; i < 2; i++) await page.click("#turn-left");
+  check(await settled(page), "左に 2 回押して戻す");
+}
+
+// 建物の中では、屋外の昼の霧をかけない（暗い床と自分が、空の色で霞まない）。外に出ると戻す。
+async function tavern(page: Page, me: string): Promise<void> {
+  const door = OUTDOOR.doors.find((d) => d.to.map === "tavern")!;
+  const exit = mapOf(TOWN, door.to.map).doors.find((d) => d.to.map === OUTDOOR.id)!;
+  check((await page.evaluate("window.town3d.fog()")) !== null, "屋外では霧がかかる");
+  await walkOnMap(page, me, door.tile);
+  await clickTile(page, me, door.tile);
+  check(await standsAt(page, "tavern", door.to.tile), "扉をくぐって酒場に入る", await where(page));
+  // 霧は、酒場の床を描くフレームで外れる。立ったのを読んでから、そのフレームを描くまで待つ。
+  check(await page.waitFor("window.town3d.fog() === null"), "酒場の中では霧をかけない", await page.evaluate("window.town3d.fog()"));
+  await shot(page, "tavern");
+  await clickTile(page, me, exit.tile);
+  check(await standsAt(page, OUTDOOR.id, exit.to.tile), "酒場を出る", await where(page));
+  check(await page.waitFor("window.town3d.fog() !== null"), "外に出ると霧が戻る");
+}
+
+await withChrome("check-town3d-nogl", withoutWebGL);
+await withChrome("check-town3d", async (port) => {
+  await fingers(port);
+  const { page, me } = await enter(port, "旅人");
+  await barsMeasuredOnChange(page);
+  await paletteHidesTurn(page);
+  await audioPanelHidesTurn(page);
+  await fogBeyondFeet(page);
+  await keyboardTurns(page);
+  await turnWhileHeld(page, me);
+  await plaza(page, me);
+  await tavern(page, me);
+}, WEBGL_FLAGS);
+console.log("すべて ok");
+process.exit(0);

@@ -12,9 +12,11 @@
   "dependencies": {
     "@nutmeg/shared": "workspace:*",
     "chibi-runtime": "0.2.0",
-    "phaser": "^3.90.0"
+    "phaser": "^3.90.0",
+    "three": "0.188.0"
   },
   "devDependencies": {
+    "@types/three": "~0.188.0",
     "typescript": "catalog:",
     "vite": "^8.4.3",
     "vitest": "catalog:"
