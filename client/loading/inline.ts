@@ -5,7 +5,7 @@ import { CAME_KEY } from "../src/came-before";
 
 // 町が見えるまで出しておく船の画面（screen.html・screen.css・screen.js と pictures/）を、1 つにまとめて index.html の <body> の頭に書き込む。
 // 別のファイルにすると、それを読み終えるまで何も出ない。絵も data: の URL にして入れる。
-// 空・海・星・波は、ここで作る。港と船の絵は pictures/ にある。
+// 空・海・星・波は、ここで作る。港と船の絵は pictures/ にあり、町の本物の形から docs/design/loading/draw.mjs が描く。
 
 // 船と言葉を出し始めるまでと、町が見えなくても開けるまで（ms）。
 const SHOW_MS = 300;
