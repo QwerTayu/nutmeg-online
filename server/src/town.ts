@@ -19,6 +19,7 @@ import {
   type Tile,
   TOWN,
   type TalkLog,
+  type Voyage,
   admitTalk,
   facilityAt,
   workshopAt, withWorkshops, type Workshop,
@@ -35,6 +36,7 @@ import { sessionOf } from "./session";
 import { isStale } from "./stale";
 import { VisitLog } from "./visit-log";
 import { recordsVisits } from "./visits";
+import { board } from "./voyage";
 
 // 町の alarm と最後の人が出たあとの知らせを、手元の check:bots だけで確かめる。
 const probe = process.env.NODE_ENV === "development" ? devProbe() : undefined;
@@ -75,6 +77,8 @@ type Attachment = {
 export class Town extends DurableObject<Env> {
   private voice = new Voice(this.env, () => new Map(this.openSockets().map(ws => [ws, (ws.deserializeAttachment() as Attachment).presence])), () => this.layout, this.ctx.storage.kv);
   private readonly visits: VisitLog;
+  // 港の船の、いちばん新しい航海。5 秒ほどで終わるので保存しない。眠って忘れても、船は港に泊まっていることになるだけ。
+  private voyage: Voyage | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -127,6 +131,10 @@ export class Town extends DurableObject<Env> {
     this.ctx.acceptWebSocket(socket, [memberId]);
     socket.serializeAttachment({ presence, acceptedAt: now, talk: [] } satisfies Attachment);
     if (record !== null) this.visits.enter(memberId, name, record, now);
+    // now は D1 を読む前の時刻なので、船が出る時刻には使わない。
+    const boarded = byShip ? board(this.voyage, memberId, Date.now()) : null;
+    this.voyage = boarded ?? this.voyage;
+    const aboard = boarded === null ? {} : { voyage: boarded };
 
     const bots = this.updateBots(Date.now(), socket);
     const snapshot: ServerMessage = {
@@ -139,10 +147,11 @@ export class Town extends DurableObject<Env> {
       workshops,
       news: this.recentNews(),
       byShip,
+      ...aboard,
     };
     socket.send(JSON.stringify(snapshot));
     this.voice.sync();
-    this.broadcast({ t: "joined", presence }, socket);
+    this.broadcast({ t: "joined", presence, ...aboard }, socket);
     if (!previous.length) {
       const here = new Set<string>(this.presences().map(p => p.memberId));
       this.ctx.waitUntil(notify(this.env, this.ctx.storage.kv, memberId, name, here, now));

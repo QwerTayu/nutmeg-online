@@ -9,6 +9,7 @@ export * from "./talk";
 export * from "./town";
 export * from "./town-map";
 export * from "./visits";
+export * from "./voyage";
 export * from "./walk";
 export * from "./voice";
 export { tables } from "./tavern";
