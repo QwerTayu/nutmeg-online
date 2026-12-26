@@ -94,6 +94,29 @@ test("描画がいったん止まって戻ったら、先に作るシェーダ�
   expect(compiled).toEqual([...first, ...first]);
 });
 
+test("初めに何もできなくても、次に町が変わったときに、地面・掲示板・船・小物・町の外を全部頼み直す", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const ready = town();
+  ready.build();
+  const all = ready.queue.map(({ job }) => JSON.stringify(job)).sort();
+  await ready.finishAll();
+  const { world, queue, build, finishAll } = town();
+  build();
+  while (queue.length > 0) {
+    for (const { fail } of queue.splice(0)) fail();
+    await settled();
+  }
+  expect(world.paved).toBe(false);
+  build();
+  expect(queue.map(({ job }) => JSON.stringify(job)).sort()).toEqual(all);
+  await finishAll();
+  expect(world.paved).toBe(true);
+  expect(world.board.children).toHaveLength(ready.world.board.children.length);
+  // できた物は、もう頼まない。
+  build();
+  expect(queue).toHaveLength(0);
+});
+
 test("形が 1 つもできなくても、毎フレーム材質を作り直さず、何かが建ったときに 1 回だけ作る", async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   const { queue, compiled, build, finishAll, standBehind } = town(), look = () => standBehind([0, 0], 0);

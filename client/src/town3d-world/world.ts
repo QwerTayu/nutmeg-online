@@ -85,6 +85,8 @@ export class TownWorld {
   private readonly frustum = new Frustum();
   private layout: Town | undefined;
   private furnished = false;
+  // できなかった、町に 1 つだけの物の頼み直し。
+  private readonly missing: (() => void)[] = [];
   private belfryStage: number | undefined;
   private belfry: Standing | undefined;
   private belfryFailed = false;
@@ -121,8 +123,8 @@ export class TownWorld {
     this.board.position.set(BOARD[0], 0, BOARD[1]);
     this.tower.position.set(TOWER[0], 0, TOWER[1]);
     scene.add(this.root);
-    this.make(this.builder("carpet"), data => this.pave(data));
-    this.make(this.builder("shoreline"), this.water.shore);
+    this.place(() => this.builder("carpet"), data => this.pave(data));
+    this.place(() => this.builder("shoreline"), this.water.shore);
     if (import.meta.env.DEV) Object.assign(window, { townWorld: this.report() });
   }
 
@@ -130,7 +132,7 @@ export class TownWorld {
   sync(layout: Town, shops: readonly Workshop[]): void {
     if (this.layout === layout) return;
     this.layout = layout;
-    // できなかった鐘楼は、次に町が変わったとき（つなぎ直したときも）に頼み直す。毎フレーム頼み直すと、できない間ずっとくり返す。
+    // できなかった物は、次に町が変わったとき（つなぎ直したときも）に頼み直す。毎フレーム頼み直すと、できない間ずっとくり返す。
     if (this.belfryFailed) this.belfryStage = undefined;
     this.belfryFailed = false;
     for (const lot of mapOf(layout, OUTDOOR.id).lots) {
@@ -139,6 +141,7 @@ export class TownWorld {
       else if (lot.built) this.raise(lot);
       else this.reserve(lot);
     }
+    for (const again of this.missing.splice(0)) again();
     if (!this.furnished) this.furnish();
   }
 
@@ -265,23 +268,28 @@ export class TownWorld {
     });
   }
 
+  // 町が変わっても替わらない物を頼む。できなければ、次に町が変わったとき（つなぎ直したときも）に頼み直す。
+  private place<T>(ask: () => Promise<T>, use: (result: T) => void): void {
+    this.make(ask(), use, () => { this.missing.push(() => this.place(ask, use)); });
+  }
+
   // 町が変わっても替わらない物を置く。建物より小さく、あとから出ても目立たないので、建物を頼んだあとに頼む。
   private furnish(): void {
     const { builder, materials } = this;
     this.furnished = true;
-    this.make(builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
-    this.make(builder("shape", ["caravel"]), packed => {
+    this.place(() => builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
+    this.place(() => builder("shape", ["caravel"]), packed => {
       // 船体の底は、海の面より 9 ボクセル下
       const { group } = this.stand(packed, 0, 0, this.ship);
       this.movers.push(bob(group, -18, 0.5, 1.2, 0.018, 0));
     });
     for (const { recipe, at, shadow, veil } of scattered()) this.scatter(recipe, at, { shadow: shadow ?? true, veil: veil ?? false });
-    BOATS.forEach(([kind, at], i) => this.make(builder("shape", ["boat", kind]), packed => {
+    BOATS.forEach(([kind, at], i) => this.place(() => builder("shape", ["boat", kind]), packed => {
       const { group } = this.stand(packed, at[0], at[2]);
       group.rotation.y = at[3] ?? 0;
       this.movers.push(bob(group, at[1], 0.8 + (i % 3) * 0.15, 1, 0.05, i + 1));
     }));
-    this.make(builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
+    this.place(() => builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
       const shape = unpackShape(packed, materials);
       for (const { at: [x, y, z, turn = 0], stretch } of BUNTINGS) for (const part of shape.children) {
         const line = part.clone();
@@ -292,7 +300,7 @@ export class TownWorld {
         this.root.add(line);
       }
     });
-    this.make(Promise.all([builder("outskirts"), builder("turf")]), ([{ blocks, homes, trees }, turfPixels]) => {
+    this.place(() => Promise.all([builder("outskirts"), builder("turf")]), ([{ blocks, homes, trees }, turfPixels]) => {
       const map = new DataTexture(turfPixels, TURF, TURF);
       map.wrapS = map.wrapT = RepeatWrapping;
       crisp(map);
@@ -340,7 +348,7 @@ export class TownWorld {
 
   private scatter(recipe: Recipe, at: readonly Placement[], { shadow, veil }: { shadow: boolean; veil: boolean }): void {
     if (at.length === 0) return;
-    this.make(this.builder("shape", recipe), packed => {
+    this.place(() => this.builder("shape", recipe), packed => {
       const scatter = new Scatter(unpackShape(packed, this.materials), packed.bulk, at, { shadow });
       this.root.add(scatter.group);
       this.scatters.push(scatter);
@@ -435,7 +443,7 @@ export class TownWorld {
 
   // 港の上を回る鴎
   private fly(): void {
-    ([true, false] as const).forEach(up => this.make(this.builder("shape", ["gull", up]), packed => {
+    ([true, false] as const).forEach(up => this.place(() => this.builder("shape", ["gull", up]), packed => {
       const [part] = unpackShape(packed, this.materials).children;
       if (!(part instanceof Mesh)) return;
       const birds = new InstancedMesh(part.geometry, part.material, GULLS.length), m = new Matrix4();
