@@ -33,6 +33,10 @@ const KINDS = {
   tree: { color: [46, 91, 51], walkable: false },
   workshop: { color: [156, 124, 88], walkable: true },
   rock: { color: [128, 126, 122], walkable: false },
+  // 丘の縁。3D の町では丘が 2 マス分高いので、ここからは下りられない。
+  cliff: { color: [104, 128, 84], walkable: false },
+  // 丘へ上る石段。
+  stairs: { color: [196, 184, 158], walkable: true },
 } as const satisfies Record<string, { color: Rgb; walkable: boolean }>;
 type Kind = keyof typeof KINDS;
 const KIND_NAMES = Object.keys(KINDS) as Kind[];
@@ -119,6 +123,8 @@ const ROADS: readonly Rect[] = [
   // 工房通り。丘の道から岬まで。
   { x: 43, y: 14, width: 2, height: 30 },
 ];
+// 丘へ上る石段。丘の道のすぐ上の、下の端の行までが丘。
+const STAIRS: Rect = { x: 26, y: 8, width: 2, height: 4 };
 // 船着場。入り江の東の岸から、西へ突き出す桟橋。
 const PIER: Rect = { x: 11, y: 36, width: 10, height: 2 };
 // 船で着いた人が降りるマス（桟橋の先）と、船が泊まるところ（桟橋の先の西の水の上。船は下の海から北へ入ってくる）。
@@ -204,6 +210,10 @@ function paintTown(): Ground {
   for (const tile of shore) ground.put(tile, "sand");
   ground.fill(PLAZA, "plaza");
   for (const road of ROADS) ground.fill(road, "road");
+  // 丘の縁は、石段のほかは歩けない。石段の両わきも、丘の上から横へ落ちないようにふさぐ。
+  ground.fill({ x: 0, y: STAIRS.y + STAIRS.height - 1, width: TOWN_W, height: 1 }, "cliff");
+  ground.fill({ x: STAIRS.x - 1, y: STAIRS.y, width: STAIRS.width + 2, height: STAIRS.height }, "cliff");
+  ground.fill(STAIRS, "stairs");
   for (const lot of LOTS) {
     if (!lot.built) {
       ground.fill(lot.rect, WORKSHOPS.includes(lot) ? "workshop" : "lot");
@@ -290,6 +300,11 @@ function pixel(kind: Kind, px: number, py: number): Rgb {
     }
     case "grass":
       return shade(base, edge ? 0.94 : (px * 7 + py * 13) % 29 === 0 ? 0.8 : 1);
+    // 手前に落ちる縁。
+    case "cliff":
+      return shade(base, py >= TILE - 6 ? 0.7 : (px * 7 + py * 13) % 29 === 0 ? 0.82 : 1);
+    case "stairs":
+      return shade(base, py % 8 === 7 ? 0.74 : py % 8 === 0 ? 1.08 : 1);
     case "hill":
       return shade(base, (px * 7 + py * 13) % 29 === 0 ? 0.82 : (px * 11 + py * 3) % 37 === 0 ? 1.12 : 1);
     case "workshop":

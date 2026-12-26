@@ -109,15 +109,15 @@
  "tileheight": 32,
  "tilesets": [
   {
-   "columns": 17,
+   "columns": 19,
    "firstgid": 1,
    "image": "../tiles/placeholder.png",
    "imageheight": 34,
-   "imagewidth": 578,
+   "imagewidth": 646,
    "margin": 1,
    "name": "placeholder",
    "spacing": 2,
-   "tilecount": 17,
+   "tilecount": 19,
    "tileheight": 32,
    "tiles": [
     {
@@ -306,6 +306,28 @@
       }
      ],
      "type": "rock"
+    },
+    {
+     "id": 17,
+     "properties": [
+      {
+       "name": "walkable",
+       "type": "bool",
+       "value": false
+      }
+     ],
+     "type": "cliff"
+    },
+    {
+     "id": 18,
+     "properties": [
+      {
+       "name": "walkable",
+       "type": "bool",
+       "value": true
+      }
+     ],
+     "type": "stairs"
     }
    ],
    "tilewidth": 32

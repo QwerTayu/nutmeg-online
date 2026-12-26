@@ -85,6 +85,14 @@ describe("the town (assets/maps)", () => {
     expect(regionAt(mapOf(TOWN, map), tile)).toMatchObject({ name, bgm });
   });
 
+  // 3D の町では、丘が 2 マス分高い（client/src/town3d-world/relief.ts）。
+  test("joins the hill to the road below only by the stairs", () => {
+    const below = Array.from({ length: 50 }, (_, x) => x).filter((x) => OUTDOOR.walkable({ x, y: 11 }));
+    expect(below).toEqual([26, 27]);
+    for (const y of [8, 9, 10, 11]) expect([25, 26, 27, 28].map((x) => OUTDOOR.walkable({ x, y }))).toEqual([false, true, true, false]);
+    for (const tile of [{ x: 1, y: 1 }, { x: 24, y: 10 }, { x: 48, y: 10 }]) expect(reachableFromSpawn().has(key({ map: OUTDOOR.id, tile }))).toBe(true);
+  });
+
   test("lands newcomers on the pier, next to where the ship berths on the water", () => {
     expect(TOWN.spawn.map).toBe(OUTDOOR.id);
     expect(OUTDOOR.walkable(TOWN.spawn.tile)).toBe(true);

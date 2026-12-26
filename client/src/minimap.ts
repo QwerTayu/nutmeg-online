@@ -3,7 +3,7 @@ import { OUTDOOR, TOWN, TOWN_JSON, holds, type Tile, type Presence, type TownMap
 const colors: Record<string, string> = {
   sea: "#468ccb", sand: "#decc96", pier: "#684226", plaza: "#cdbfa4", road: "#b2a286",
   grass: "#5d8f4e", hill: "#7ea45c", workshop: "#b59a76", lot: "#b59a76", roof: "#aa4e3a", facade: "#684226",
-  door: "#51301d", tree: "#386c3a", rock: "#807e7a",
+  door: "#51301d", tree: "#386c3a", rock: "#807e7a", cliff: "#8c8168", stairs: "#e0d6bd",
   // 建物の中（3D の町の地面が使う）。
   floor: "#8a5c38", wall: "#4a3326", counter: "#6a4426",
 };
