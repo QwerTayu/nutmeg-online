@@ -1,4 +1,4 @@
-import { Page } from "./browser.ts";
+import { flatTown, Page } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { TOWN } from "./town.ts";
@@ -31,7 +31,7 @@ export async function enter(port: number, memberId: typeof you) {
       }
     }`,
   });
-  await page.loading(() => page.send("Page.navigate", { url }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
   check((await page.next("snapshot")) !== undefined && await page.waitFor("window.avatarsOnScreen?.().length && !window.arrivalOnScreen()", 10000), "船から降りた");
   return page;
 }

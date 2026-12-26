@@ -4,7 +4,7 @@ import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { regionAt, tilesIn } from "../shared/src/town-map.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
-import { type AvatarOnScreen, type MessageOf, Page, type Point, TIMEOUT_MS, type View, sleep, tappable, withChrome } from "./browser.ts";
+import { type AvatarOnScreen, flatTown, type MessageOf, Page, type Point, sleep, tappable, TIMEOUT_MS, type View, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
@@ -77,7 +77,7 @@ async function run(port: number): Promise<void> {
   const page = await Page.open(port);
   // 町の Cookie はログアウトでは消えないので、最初に 1 回入れれば、別のタブもログインし直したあとも同じ町に入る。
   await page.send("Network.setCookie", { name: DEV_TOWN_COOKIE, value: town, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
-  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
   check(await page.waitFor(LOGIN_ONLY), "ログインの Cookie がなければ、「GitHub でログイン」のボタンだけが出る");
   await homeScreen(page);
 
@@ -203,7 +203,7 @@ async function run(port: number): Promise<void> {
   await sleep(walkDuration(around.motion) + 200);
 
   // 同じブラウザの別のタブは Cookie が同じなので、同じ ID でつなぎ、前のタブの socket を置き換える。
-  const other = await Page.open(port, PAGE_URL);
+  const other = await Page.open(port, flatTown(PAGE_URL));
   check(await other.waitFor(OPEN), "同じブラウザの別のタブで開くと、そのタブがつながる");
   check(await page.waitFor(REPLACED), "前のタブには「ほかの画面で開いています」と出る", await page.evaluate(STATUS));
   // 切れたときは 1 秒後からつなぎ直す。それより長く待っても、前のタブはつなぎ直さない。

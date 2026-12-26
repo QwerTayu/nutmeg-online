@@ -1,4 +1,4 @@
-import { Page, withChrome } from "./browser.ts";
+import { flatTown, Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshTown, signedSession } from "./dev-session.ts";
 import { addMembers, localD1 } from "./local-d1.ts";
 import { check } from "./peer.ts";
@@ -15,7 +15,7 @@ async function screen(port: number): Promise<void> {
   }
   for (const blocked of [true, false]) {
     await page.send("Network.setBlockedURLs", { urls: blocked ? ["*avatars.githubusercontent.com*"] : [] });
-    await page.loading(() => page.send("Page.navigate", { url }));
+    await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
     const mode = blocked ? "画像を塞いだとき" : "画像を読めるとき";
     // 新しい町では、はじめての人として船で着くので、降りるまで待つ。
     check(await page.waitFor("window.avatarsOnScreen?.()?.length === 1 && !window.arrivalOnScreen()", 15_000), mode + "に町に入れる");

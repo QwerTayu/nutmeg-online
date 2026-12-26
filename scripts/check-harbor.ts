@@ -2,7 +2,7 @@ import { pathLength } from "../shared/src/motion.ts";
 import { writeFileSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
 import { mapOf } from "../shared/src/town-map.ts";
-import { Page, withChrome } from "./browser.ts";
+import { flatTown, Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { addMembers, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
@@ -24,7 +24,7 @@ async function screen(port: number): Promise<void> {
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url, httpOnly: true, sameSite: "Lax" });
   }
-  await page.loading(() => page.send("Page.navigate", { url }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
   const open = 'document.querySelector("#welcome").open';
   check(await page.waitFor(open + ' && document.querySelectorAll("#welcome :is(#activity-opt-in, #visits-opt-in):checked").length === 2'), "初回は両方にチェックが入る");
   check(await page.evaluate<boolean>('!!document.querySelector("#welcome #read-aloud:checked") && document.querySelector("#welcome #speech-voice")?.value === "mio"'), "初回の画面で声と読み上げを選べる");

@@ -78,6 +78,9 @@ export async function devToolsPort(profile: string): Promise<number> {
 type CdpMessage = { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message: string } };
 type Frame = { response: { payloadData: string } };
 
+// 2D の町（Phaser）で開く URL。画面の座標を 2D の町で読むスクリプトは、これで開く（印がなければ 3D の町になる。client/src/main.ts）。
+export const flatTown = (origin: string): string => new URL("/?town3d=0", origin).href;
+
 export class Page {
   private readonly ws: WebSocket;
   private readonly waiting = new Map<number, (message: CdpMessage) => void>();

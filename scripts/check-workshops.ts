@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { findPath } from "../client/src/path.ts";
-import { Page, withChrome } from "./browser.ts";
+import { flatTown, Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
@@ -32,7 +32,7 @@ async function screen(port: number, x: number, y: number, member = m) {
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
   }
-  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
   assert(await page.waitFor("!!window.whereAmI?.()"));
   await sleep(600);
   return page;

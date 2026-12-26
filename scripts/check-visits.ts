@@ -1,5 +1,5 @@
 import type { ServerMessage, Visitor } from "@nutmeg/shared";
-import { Page, withChrome } from "./browser.ts";
+import { flatTown, Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { type LocalMember as Member, addMembers, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
@@ -229,7 +229,7 @@ async function closePanel(page: Page): Promise<void> {
 
 async function screen(port: number, town: string, m: Member, a: Member, b: Member, c: Member): Promise<void> {
   const page = await Page.open(port);
-  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
   const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });

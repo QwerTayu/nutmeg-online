@@ -1,6 +1,6 @@
 import type { Facility, ServerMessage, Tile, TileRect } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
-import { type AvatarOnScreen, Page, TIMEOUT_MS, type View, tappable, withChrome } from "./browser.ts";
+import { type AvatarOnScreen, flatTown, Page, tappable, TIMEOUT_MS, type View, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { type LocalMember as Member, addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
@@ -324,7 +324,7 @@ async function walkToPlaza(town: string, m: Member): Promise<void> {
 async function screen(port: number, town: string, m: Member, latestNews: string): Promise<void> {
   await walkToPlaza(town, m);
   const page = await Page.open(port);
-  await page.loading(() => page.send("Page.navigate", { url: PAGE_URL }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
   const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });

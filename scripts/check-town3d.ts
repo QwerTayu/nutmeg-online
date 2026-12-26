@@ -12,7 +12,7 @@ import { localD1 } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
 
-// 段階 24 の途中の 3D の町（URL に ?town3d=1）を、ヘッドレスの Chrome で確かめる。サーバーと画面（Vite）を動かしてから打つ。
+// 3D の町を、ヘッドレスの Chrome で確かめる。サーバーと画面（Vite）を動かしてから打つ。
 // マスが画面のどこに描かれるか・自分がどこにいるかは、画面が開発中だけ置く window.tileOnScreen・whereAmI・town3d から読む（client/src/town3d.ts）。
 
 // chrome-headless-shell は、そのままでは WebGL を作れない。3D の画面を開く Chrome にだけ、ソフトウェアで WebGL を描くフラグを付ける。
@@ -31,14 +31,14 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot(`${shots}/${name}.png`);
 }
 
-// 仮のメンバーとして、新しい町の ?town3d=1 を開き、町に入るまで待つ。
+// 仮のメンバーとして、新しい町を開き、町に入るまで待つ。
 async function open(page: Page, name: string, touch = false): Promise<string> {
   const me = freshMemberId();
   for (const [cookie, value] of [[SESSION_COOKIE, signedSession({ memberId: me, login: "octocat", name })], [DEV_TOWN_COOKIE, freshTown()]] as const) {
     await page.send("Network.setCookie", { name: cookie, value, url, httpOnly: true, sameSite: "Lax" });
   }
   if (touch) await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  await page.loading(() => page.send("Page.navigate", { url: `${url}/?town3d=1` }));
+  await page.loading(() => page.send("Page.navigate", { url: url }));
   check((await page.next("snapshot", 15000)) !== undefined, `${name}: 町に入る`);
   return me;
 }
@@ -46,7 +46,7 @@ async function open(page: Page, name: string, touch = false): Promise<string> {
 // 3D の町を描き始めて、歩けるまで待つ。仮のメンバーは初めて町に来るので、船で着いて、船着場に降りるまでは歩けない（client/src/display3d/arrival.ts）。
 const canWalk = (page: Page) => page.waitFor("typeof window.drawnAt === 'number' && window.whereAmI?.() != null && window.display3d.canWalk()", 15000);
 
-// 新しいタブで ?town3d=1 を開き、3D の町を描き始めるまで待つ。
+// 新しいタブで町を開き、3D の町を描き始めるまで待つ。
 async function enter(port: number, name: string, touch = false): Promise<{ page: Page; me: string }> {
   const page = await Page.open(port, "about:blank");
   const me = await open(page, name, touch);
@@ -54,7 +54,7 @@ async function enter(port: number, name: string, touch = false): Promise<{ page:
   return { page, me };
 }
 
-// WebGL を作れない端末で ?town3d=1 を開くと、今の町の画面（Phaser）で開き、3D で描けないわけを出す。
+// WebGL を作れない端末で開くと、2D の町の画面（Phaser）で開き、3D で描けないわけを出す。
 // フラグを付けない chrome-headless-shell は WebGL を作れないので、それで開く。
 async function withoutWebGL(port: number): Promise<void> {
   const page = await Page.open(port);
@@ -63,7 +63,7 @@ async function withoutWebGL(port: number): Promise<void> {
   const shown = () => page.evaluate<{ toast: string; error: string }>(
     '({ toast: document.getElementById("toast").textContent, error: document.getElementById("startup-error").textContent })',
   );
-  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "今の町の画面で開く", await shown());
+  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "2D の町の画面で開く", await shown());
   const { toast, error } = await shown();
   check(toast.includes("WebGL") && error === "", "3D で描けないわけを出し、立ち上げのエラーは出さない", { toast, error });
   check(await page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display === "none"'), "回すボタンは出さない");

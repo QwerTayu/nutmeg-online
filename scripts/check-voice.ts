@@ -3,7 +3,7 @@ import { pathLength } from "../shared/src/motion.ts";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
-import { Page, withChrome } from "./browser.ts";
+import { flatTown, Page, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
 import { TOWN, OUTDOOR } from "./town.ts";
@@ -102,7 +102,7 @@ window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...args){su
 window.receiving=async()=>{for(const pc of pcs)if(pc.connectionState==="connected")for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp"&&s.packetsReceived>50)return true;return false};
 `,
   });
-  await page.loading(() => page.send("Page.navigate", { url }));
+  await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
   check(
     await page.waitFor(
       'document.querySelector("#mic") && window.avatarsOnScreen?.().length && !window.arrivalOnScreen()',

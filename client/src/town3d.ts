@@ -46,7 +46,7 @@ import { TownWorld } from "./town3d-world/world";
 import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
-// 町を three.js の 3D で描く画面（段階 24 の 1 つ目の PR の土台）。URL に ?town3d=1 を付けたときだけ、Phaser の町の画面の代わりに使う（client/src/main.ts）。
+// 町を three.js の 3D で描く画面。WebGL を作れない端末と、URL に ?town3d=0 を付けたときは、代わりに Phaser の 2D の町を出す（client/src/main.ts）。
 // 描くのは、マップの地面（マスごとの色の平らな面）と、人（client/src/people3d/people.ts）だけ。建物は、あとの PR で入れる。
 // 歩けるマス・道の探し方・サーバーとの同期・扉の出入りは、Phaser の画面（client/src/town-scene.ts）と同じ関数を使う。
 
