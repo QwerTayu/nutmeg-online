@@ -20,13 +20,18 @@ function move(to: Part | null): void {
 
 const body = {};
 let back: Part;
+let page: EventTarget;
+// 開いている欄。
+let panel: string | undefined;
 beforeEach(() => {
   back = new Part("button");
   active = null;
+  page = new EventTarget();
+  panel = undefined;
   vi.stubGlobal("HTMLButtonElement", Part);
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
-  vi.stubGlobal("window", { addEventListener() {} });
-  vi.stubGlobal("document", { body, get activeElement() { return active ?? body; }, getElementById: () => back });
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("document", { body, get activeElement() { return active ?? body; }, getElementById: () => back, querySelector: (selector: string) => (panel !== undefined && selector.includes(panel) ? {} : null) });
 });
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -57,4 +62,14 @@ test("寄る前に文字の欄にいたときは、戻っても文字の欄に�
   const say = new Part("input"), closeUp = opened(say);
   closeUp.leave();
   expect(active).not.toBe(say);
+});
+
+test.each(["dialog[open]", "#menu", "#online-list", "#palette", ".audio-panel"])("%s を開いている間の Esc では戻らず、閉じたあとの Esc で戻る", opening => {
+  const closeUp = opened(new Part("button")), escape = () => page.dispatchEvent(Object.assign(new Event("keydown"), { key: "Escape", isComposing: false }));
+  panel = opening;
+  escape();
+  expect(closeUp.open).toBe(true);
+  panel = undefined;
+  escape();
+  expect(closeUp.open).toBe(false);
 });
