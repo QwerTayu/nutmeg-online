@@ -40,8 +40,9 @@ export class NewsBoard {
     const newestBefore = this.drawnFor?.at(-1)?.id;
     this.drawnFor = news;
     this.rows = newsRows(news, TEXT_WIDTH, this.measure);
+    // 文は 1 行ずつ動くので、出ている行で数える。なぞった端数が残っていても、いちばん上を見ていれば新しい速報を出す。
     const added = newestBefore === undefined ? 0 : this.rows.filter(({ id }) => id !== null && id > newestBefore).length;
-    this.offset = scrollAfterAddedAbove(this.offset, added * FACE.plank, this.content, VIEW);
+    this.offset = scrollAfterAddedAbove(this.top * FACE.plank, added * FACE.plank, this.content, VIEW);
     this.draw();
   }
 
