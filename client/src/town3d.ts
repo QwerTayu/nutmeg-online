@@ -124,12 +124,11 @@ export class Town3D {
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
-    // 掲示板に寄っている間は歩かない（押したままのキーは、frame で離したことにする）。
+    // 掲示板に寄っている間は歩かない。寄ると「戻る」が出てフォーカスが移るので、そこで押したままのキーと指を離したことになる。
     listenForWalk(step => {
-      if (this.display.reading) return;
       this.held = step;
       this.walkByKey(step && turnStep(step, this.turns));
-    }, event => this.display.holds(event));
+    }, event => this.display.holds(event), () => this.display.reading);
     // マウスのクリックで、そのマスへ歩く。ほかの人を押したときは歩かない。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
     this.renderer.domElement.addEventListener("pointerdown", event => {
       if (event.pointerType === "touch" || event.button !== 0 || this.display.holds(event) || this.people.at(event) !== null) return;
@@ -212,11 +211,6 @@ export class Town3D {
     const seconds = Math.max(0, Math.min(0.1, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     const now = this.town.serverNow();
-    // キーを押したまま掲示板に寄ったら、そこで止まる。
-    if (this.display.reading && this.held !== undefined) {
-      this.held = undefined;
-      this.walkByKey();
-    }
     if (this.continueAt && now >= this.continueAt.time) this.walkByKey(this.continueAt.step);
     // 大きさは、このフレームで DOM を書き換える前に読む。
     const size = this.fit();

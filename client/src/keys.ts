@@ -59,7 +59,8 @@ export const keysBlocked = () => document.querySelector(
   "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
 );
 
-export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean): () => void {
+// paused の間は、押したままのキーとジョイスティックを離したことにし、歩くキーをブラウザに渡す。
+export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean, paused: () => boolean = () => false): () => void {
   const controller = new AbortController();
   let owner: "keys" | "stick" | undefined;
   const update = (source: "keys" | "stick", step?: Tile) => {
@@ -67,14 +68,14 @@ export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: Po
     owner = step ? source : undefined;
     turn(step);
   };
-  const resetStick = listenForStick(step => update("stick", step), keysBlocked, onMonitor, controller.signal);
+  const blocked = () => paused() || keysBlocked();
+  const resetStick = listenForStick(step => update("stick", step), blocked, onMonitor, controller.signal);
   let keys: readonly string[] = [];
   const release = () => {
     resetStick();
     keys = [];
     update("keys");
   };
-  const blocked = keysBlocked;
   const handle = (event: KeyboardEvent) => {
     const pressed = event.type === "keydown";
     if (blocked()) return release();
