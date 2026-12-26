@@ -103,7 +103,9 @@ async function notBuilt(port: number): Promise<void> {
 async function readsAhead(port: number): Promise<void> {
   const page = await Page.open(port, "about:blank");
   // Vite はファイルを 1 つずつ配るので、初めの 250 個までの記録では足りない。
-  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "performance.setResourceTimingBufferSize(5000)" });
+  // 手元のサーバーはすぐに返事をするので、前後を比べられるように、/auth/me だけ 1 秒遅らせて頼む。
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: `performance.setResourceTimingBufferSize(5000);
+    { const real = window.fetch; window.fetch = async (...args) => { if (args[0] === "/auth/me") await new Promise((done) => setTimeout(done, 1000)); return real(...args); }; }` });
   const go = (to: string) => page.loading(() => page.send("Page.navigate", { url: to }));
   // 3D のファイルを読み始めた時刻（読んでいなければ null）と、/auth/me の返事が来始めた時刻（ページを開いてからの ms）。
   const read = () => page.evaluate<{ town3d: number | null; answered: number }>(`(() => {
