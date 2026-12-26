@@ -33,6 +33,8 @@ type Trip = {
 
 export class ShipArrival {
   private trip: Trip | undefined;
+  // 船が、港を出て走っているか。
+  underway = false;
 
   constructor(private readonly town: TownConnection, private readonly ship: Pick<TownWorld, "sail" | "onDeck">) {}
 
@@ -50,6 +52,7 @@ export class ShipArrival {
     const sailedAt = trip === undefined ? voyage?.sailedAt : trip.back - OUTBOUND_MS;
     const sailing = sailedAt === undefined ? null : sailingAt(now - sailedAt, TOWN.berth, OUTDOOR.height, trip !== undefined);
     ship.sail(sailing?.ship ?? null);
+    this.underway = sailing !== null;
     if (sailing === null) return riders;
     const board = (id: MemberId, seat: number, landing: Tile) => {
       const { x, z } = STANDS[seat % STANDS.length]!;

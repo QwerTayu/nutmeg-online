@@ -78,6 +78,11 @@ export class Display3D {
     return this.arrival.sailing;
   }
 
+  // 船が走っているか、掲示板に寄る・戻る途中か、掲示板を指でなぞっているか。
+  get moving(): boolean {
+    return this.arrival.underway || !(this.closeUp.settled || this.closeUp.arrived) || this.press !== undefined;
+  }
+
   // 掲示板に寄っているか（寄る途中も含む）。この間は歩けず、自分を隠す建物も半透明にしない。
   get reading(): boolean {
     return this.closeUp.open;

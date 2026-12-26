@@ -1,10 +1,10 @@
 import { expect, test } from "vitest";
-import { Pace } from "./pace";
+import { MOVING, Pace, STILL } from "./pace";
 
 // hz の画面で seconds 秒の間に、描いた更新の番号。更新の時刻は、1 ms ほど前後にゆれる。
 function drawn(perSecond: number, hz: number, seconds = 10): number[] {
-  const pace = new Pace(perSecond);
-  return Array.from({ length: hz * seconds }, (_, i) => i).filter(i => pace.due((i * 1000) / hz + Math.sin(i * 7.3)));
+  const pace = new Pace();
+  return Array.from({ length: hz * seconds }, (_, i) => i).filter(i => pace.due((i * 1000) / hz + Math.sin(i * 7.3), perSecond));
 }
 const gaps = (list: readonly number[]) => new Set(list.slice(1).map((i, k) => i - list[k]!));
 
@@ -21,9 +21,20 @@ test("上限を付けると、同じ間隔で間引く", () => {
 });
 
 test("画面を隠して戻ったあとは、すぐに描き、隠していた分をまとめて描かない", () => {
-  const pace = new Pace(30);
-  expect(pace.due(0)).toBe(true);
-  expect([60_000, 60_016.7, 60_033.3].map(time => pace.due(time))).toEqual([true, false, true]);
+  const pace = new Pace();
+  expect(pace.due(0, 30)).toBe(true);
+  expect([60_000, 60_016.7, 60_033.3].map(time => pace.due(time, 30))).toEqual([true, false, true]);
   // 時刻が前に戻っても、止まらない。
-  expect(pace.due(0)).toBe(true);
+  expect(pace.due(0, 30)).toBe(true);
+});
+
+test("上限を上げると、次の更新からすぐに描く", () => {
+  const pace = new Pace();
+  expect([pace.due(0, 30), pace.due(16.7, 30), pace.due(33.3, 30), pace.due(50, 72)]).toEqual([true, false, true, true]);
+});
+
+test("町で使う上限なら、よくある画面で 60 回に近く、止まっている間は 30 回に近い", () => {
+  const rate = (perSecond: number, hz: number) => Math.round(drawn(perSecond, hz).length / 10);
+  expect([60, 75, 120, 144].map(hz => rate(MOVING, hz))).toEqual([60, 75, 60, 72]);
+  expect([60, 75, 120, 144].map(hz => rate(STILL, hz))).toEqual([30, 25, 30, 31]);
 });

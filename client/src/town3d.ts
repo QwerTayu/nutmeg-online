@@ -41,7 +41,7 @@ import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { type Loading, PROGRESS } from "./loading";
 import { Minimap } from "./minimap-view";
-import { Pace } from "./pace";
+import { MOVING, Pace, STILL } from "./pace";
 import { People } from "./people3d/people";
 import { Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
@@ -58,8 +58,8 @@ const DAY = DAYLIGHT.day;
 // 3D の canvas の細かさの上限（端末の px と CSS px の比）。見本と同じく 2 倍までにして、描く手間を抑える。
 // 掲示板に寄って止まっている間だけは、字がにじまないように、端末の細かさのまま描く（fit）。
 const MAX_PIXEL_RATIO = 2;
-// 1 秒に描く回数の上限。今は使わず、画面の更新のたびに描く。30 にすると、描く手間は 60 Hz の画面で半分、120 Hz の画面で 4 分の 1 になる。
-const MAX_FRAMES_PER_SECOND = Infinity;
+// 動きが止まってから、描く回数を減らすまでの時間（ms）。歩き終わりの足の動きと、続けて歩く間のすき間を、なめらかに見せる。
+const SETTLE_MS = 500;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
 const TURN_SPEED = 8;
 
@@ -104,6 +104,8 @@ export class Town3D {
   // キーかジョイスティックで押している向き（画面の上で見た向き）。押していなければ undefined。回したら、地図の上の向きを引き直す。
   private held: Tile | undefined;
   private lastFrame = performance.now();
+  // この時刻（画面の更新の時刻）までは、多く描く。
+  private busyUntil = 0;
   // 上と下の欄に隠れる高さ。欄か canvas の大きさが変わったときだけ測り直す（constructor の ResizeObserver）。
   // 毎フレーム、DOM を書き換えた直後（右下の地図・上の段）に測ると、そのたびにブラウザに配置を計算し直させる。
   private covered: Covered | undefined;
@@ -182,6 +184,8 @@ export class Town3D {
       const town3d = {
         turns: () => this.turns,
         yaw: () => this.yaw,
+        // 動きがあって、多く描いているか。
+        busy: () => this.lastFrame < this.busyUntil,
         info: () => this.renderer.info.render,
         // 今かかっている霧（なければ null）と、カメラから注視点（自分の足元の少し上）までの距離。
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
@@ -208,8 +212,8 @@ export class Town3D {
     bars.observe(parent, { box: "border-box" });
     // 画面を回したときは、大きさが変わらなくても、切り欠きの分（safe-area）で欄の位置が変わる。
     window.addEventListener("resize", remeasure);
-    const pace = new Pace(MAX_FRAMES_PER_SECOND);
-    this.renderer.setAnimationLoop(time => { if (pace.due(time)) this.frame(time); });
+    const pace = new Pace();
+    this.renderer.setAnimationLoop(time => { if (pace.due(time, time < this.busyUntil ? MOVING : STILL)) this.frame(time); });
   }
 
   // カメラを 45 度の by 回分だけ回す。キーやジョイスティックを押したままなら、押している画面の向きに合わせて歩き直す。
@@ -281,7 +285,15 @@ export class Town3D {
       if (placed === 1) this.loading.end();
       else this.loading.set(PROGRESS.entered + (1 - PROGRESS.entered) * placed);
     }
+    if (this.moving(now, goal)) this.busyUntil = time + SETTLE_MS;
     this.onFrame();
+  }
+
+  // なめらかに見せたい動きがあるか。
+  private moving(now: number, goal: number): boolean {
+    if (!this.loading.over || this.yaw !== goal || this.display.moving) return true;
+    for (const { map, motion } of this.town.members.values()) if (map === this.here.id && now < walkEndsAt(motion)) return true;
+    return false;
   }
 
   // canvas を parent いっぱいにし、中は端末の解像度（掲示板に寄っているときのほかは 2 倍まで）で描く。canvas の CSS の大きさを返す。
