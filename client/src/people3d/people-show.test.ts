@@ -108,7 +108,7 @@ describe("だれを押したか", () => {
       return new Vector3((x + 0.5) * 23, 16, (y + 0.5) * 23);
     };
     const shown = (memberId: MemberId) => people.drawn().find((person) => person.memberId === memberId)?.plate as { order: number; named: boolean } | null | undefined;
-    return { people, canvas, scene, members, frame, event, chest, shown };
+    return { town, people, canvas, scene, members, frame, event, chest, shown };
   }
 
   test("体を押すとその人を選び、体の横の地面では、だれも選ばない", () => {
@@ -126,6 +126,16 @@ describe("だれを押したか", () => {
     // 手前の人の頭。後ろの人の胸から足が、同じところにある。
     expect(people.at(event("pointerdown", new Vector3(20.5 * 23, 26, 20.5 * 23)))).toBe(near);
     expect(people.at(event("pointerdown", new Vector3(20.5 * 23, 28, 19.5 * 23), { offsetX: people.headOf(far)!.x + 8 }))).toBe(far);
+  });
+
+  test("アイコンが重なるときは、ひとことの名前を出して手前に見えている人を選ぶ", () => {
+    const { town, people, frame, event, shown } = townWith(new Map([[near, [20, 20]], [far, [20, 19.8]]]));
+    const [a, b] = [people.headOf(near)!, people.headOf(far)!], between = event("pointerdown", middle, { offsetX: (a.x + b.x) / 2, offsetY: (a.y + b.y) / 2 - 16 });
+    expect(people.at(between)).toBe(near);
+    (town.said as Map<MemberId, unknown>).set(far, { memberId: far, text: "こんにちは", at: 1100 });
+    frame(1100);
+    expect(shown(far)!.order).toBeGreaterThan(shown(near)!.order);
+    expect(people.at(between)).toBe(far);
   });
 
   test("自分を押しても、だれも選ばない。自分の体と札の後ろに隠れた人も選ばない", () => {

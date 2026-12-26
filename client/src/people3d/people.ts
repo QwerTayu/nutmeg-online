@@ -174,6 +174,8 @@ export class People {
   label(camera: PerspectiveCamera, size: Size): void {
     const { above } = this, { you, said } = this.town, { width, height } = size;
     const badges: Badge[] = [];
+    // マウスを重ねた人のほかの、重なる順。押したところの人も、この見えている順で選ぶ。
+    const levelFor = (memberId: MemberId, hovered: MemberId | null) => levelOf(memberId, { you, hovered, tapped: this.tapped, said }, this.shownAt ?? 0);
     for (const [memberId, person] of this.people) {
       person.head = null;
       above.copy(person.feet).setY(person.feet.y + (person.figure?.top ?? USUAL_TOP) + PLATE_GAP);
@@ -186,11 +188,11 @@ export class People {
       }
       person.near = camera.far - distance;
       if (!person.head?.onScreen) continue;
-      const { x, y } = person.head, center = { memberId, x, y: y - NAMEPLATE_HEIGHT / 2 };
+      const { x, y } = person.head, center = { memberId, x, y: y - NAMEPLATE_HEIGHT / 2, order: levelFor(memberId, null) * camera.far + person.near };
       // ほかの人は、名前を出している間も、アイコンの丸だけを押したと見る。名前の下に隠れた隣の人へも、マウスを動かせば移れる。
       badges.push(memberId === you
-        ? { ...center, width: person.plate.width, radius: NAMEPLATE_HEIGHT / 2, order: LEVEL.named * camera.far + person.near }
-        : { ...center, width: ICON_SIZE, radius: ICON_SIZE / 2, order: person.near });
+        ? { ...center, width: person.plate.width, radius: NAMEPLATE_HEIGHT / 2 }
+        : { ...center, width: ICON_SIZE, radius: ICON_SIZE / 2 });
     }
     this.camera = camera;
     this.size = size;
@@ -201,7 +203,7 @@ export class People {
         plate.hide();
         continue;
       }
-      const level = levelOf(memberId, { you, hovered, tapped: this.tapped, said }, this.shownAt ?? 0);
+      const level = levelFor(memberId, hovered);
       plate.place(head.x, head.y, Math.round(level * camera.far + near), level !== LEVEL.icon);
     }
   }
