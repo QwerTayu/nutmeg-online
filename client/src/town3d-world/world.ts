@@ -73,6 +73,15 @@ type Slot = {
 // まだ Worker に頼んでいない形。spots は、置く場所。
 type Ask = { readonly spots: readonly Spot[]; readonly start: () => void };
 
+// 町に入る前に頼んでおける形。地面と海岸線は、どこから始まっても要り、町が育っても変わらない。
+export type Groundwork = ReturnType<typeof groundwork>;
+export function groundwork() {
+  const builder = makeBuilder(), carpet = builder("carpet"), shoreline = builder("shoreline");
+  // できなかったときは、町に入ってから TownWorld が知らせて頼み直す。それまでは、黙っておく。
+  for (const job of [carpet, shoreline]) job.catch(() => {});
+  return { builder, carpet, shoreline };
+}
+
 export class TownWorld {
   // 港の船。町に 1 隻だけあり、ふだんは船の泊まるところにいる。初めて来た人を迎えに出るときは、sail で動かす。
   // 舳先はいつも北（海から入ってきた向き）。沖へは、向きを変えずに後ろへ下がって出る（2D の町の船と同じ）。
@@ -87,7 +96,7 @@ export class TownWorld {
   readonly tower = new Group();
   private readonly root = new Group();
   private readonly materials: VoxelMaterials = createMaterials();
-  private readonly builder: Builder = makeBuilder();
+  private readonly builder: Builder;
   private readonly veil = new Veil();
   private readonly scatters: Scatter[] = [];
   private readonly slots = new Map<string, Slot>();
@@ -127,7 +136,8 @@ export class TownWorld {
   // 町を建て終えて、Worker も GPU も空いているか。
   get built(): boolean { return this.furnished && this.pending === 0; }
 
-  constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, private readonly key: DirectionalLight) {
+  constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, private readonly key: DirectionalLight, ground: Groundwork = groundwork()) {
+    this.builder = ground.builder;
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
     this.light(scene);
@@ -148,8 +158,8 @@ export class TownWorld {
     this.board.position.set(BOARD[0], 0, BOARD[1]);
     this.tower.position.set(TOWER[0], 0, TOWER[1]);
     scene.add(this.root);
-    this.place(() => this.builder("carpet"), data => this.pave(data));
-    this.place(() => this.builder("shoreline"), this.water.shore);
+    this.place(() => this.builder("carpet"), data => this.pave(data), [], ground.carpet);
+    this.place(() => this.builder("shoreline"), this.water.shore, [], ground.shoreline);
     if (import.meta.env.DEV) Object.assign(window, { townWorld: this.report() });
   }
 
@@ -333,9 +343,9 @@ export class TownWorld {
     else this.asks.push({ spots, start });
   }
 
-  // 町が変わっても替わらない物を頼む。できなければ、次に町が変わったとき（つなぎ直したときも）に頼み直す。
-  private place<T>(ask: () => Promise<T>, use: (result: T) => void, spots?: readonly Spot[]): void {
-    this.make(ask, use, () => { this.missing.push(() => this.place(ask, use, spots)); }, spots);
+  // 町が変わっても替わらない物を頼む。できなければ、次に町が変わったとき（つなぎ直したときも）に頼み直す。asked は、もう頼んであるもの。
+  private place<T>(ask: () => Promise<T>, use: (result: T) => void, spots?: readonly Spot[], asked?: Promise<T>): void {
+    this.make(asked === undefined ? ask : () => asked, use, () => { this.missing.push(() => this.place(ask, use, spots)); }, spots);
   }
 
   // 町が変わっても替わらない物を置く。

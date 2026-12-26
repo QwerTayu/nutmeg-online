@@ -5,7 +5,7 @@ import { worldOf } from "../view3d";
 import { BOARD, centerOf } from "./places";
 import { CASTER_LAYER } from "./scatter";
 import { type Job, work } from "./shapes";
-import { TownWorld } from "./world";
+import { TownWorld, groundwork } from "./world";
 
 // 町の組み立て。Worker の代わりに、頼まれた仕事を queue にため、テストが好きな順に終わらせる。
 
@@ -117,6 +117,20 @@ test("初めに何もできなくても、次に町が変わったときに、�
   // できた物は、もう頼まない。
   build();
   expect(queue).toHaveLength(0);
+});
+
+test("町に入る前に頼んだ地面ができなくても、受け取り手のない失敗にしない", async () => {
+  const fails: (() => void)[] = [];
+  vi.stubGlobal("Worker", class {
+    onmessage: ((event: { data: unknown }) => void) | null = null;
+    postMessage({ id }: { id: number }) { fails.push(() => this.onmessage?.({ data: { id, error: "boom" } })); }
+  });
+  const { carpet, shoreline } = groundwork();
+  for (const fail of fails) fail();
+  // 受け取り手のない失敗があると、vitest がテストを落とす。
+  await settled();
+  await expect(carpet).rejects.toThrow("boom");
+  await expect(shoreline).rejects.toThrow("boom");
 });
 
 test("画面に映る物から先に頼む。頼む物は、どこから見ても同じで、できなかった物の頼み直しも、映る物から先にする", async () => {

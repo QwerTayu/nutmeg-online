@@ -1,3 +1,4 @@
+import { cameBefore, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
 import { element } from "./element";
@@ -24,12 +25,20 @@ const status = document.getElementById("status");
 const logout = document.getElementById("logout");
 if (login === null || status === null || logout === null) throw new Error("index.html に #login・#status・#logout がない");
 
+// 町は three.js の 3D で描く。WebGL を作れない端末と、URL に ?town3d=0 を付けたときは、Phaser の 2D の町を出す（段階 24。PLAN.md）。
+// three.js と Phaser は、使う方だけを、町につなぐ前に読み込む。
+const wants3d = new URLSearchParams(location.search).get("town3d") !== "0";
+// 3D のファイルを読み込み、続けて Worker に、地面と海岸線を作らせ始める。
+const load3d = () =>
+  import("./town3d").then((view3d) => ({ view3d, ground: view3d.groundwork() })).catch((error: unknown) => void console.error(error));
+// 前に 3D の町に入った端末では、下の /auth/me の返事を待つ間に読み始める。ほかの端末では、ログインしていると分かってから読む。
+let loading3d = wants3d && cameBefore() ? load3d() : undefined;
+
 const enter = async (): Promise<void> => {
-  // 町は three.js の 3D で描く。WebGL を作れない端末と、URL に ?town3d=0 を付けたときは、Phaser の 2D の町を出す（段階 24。PLAN.md）。
-  // three.js と Phaser は、使う方だけを、町につなぐ前に読み込む。3D の方を読み込めなかったら、入れなくするのではなく、2D の町を出す。
-  const wants3d = new URLSearchParams(location.search).get("town3d") !== "0";
-  const view3d = wants3d ? await import("./town3d").catch((error: unknown) => void console.error(error)) : undefined;
-  const renderer = view3d?.makeRenderer() ?? null;
+  // 読み込めなかったら、もう 1 回だけ試す。それでもだめなら、入れなくするのではなく、2D の町を出す。
+  const loaded = (await loading3d) ?? (wants3d ? await load3d() : undefined);
+  const renderer = loaded?.view3d.makeRenderer() ?? null;
+  if (wants3d) rememberVisit(renderer !== null);
   const flat = renderer === null ? await import("./flat-game") : undefined;
   new Menu().show();
   const online = new OnlineBar(() => town.send({ t: "history" }));
@@ -62,17 +71,18 @@ const enter = async (): Promise<void> => {
     if (arrived.length > 0) toast.show(arrivalNews(arrived));
   };
   const parent = element("game", HTMLDivElement);
-  if (view3d !== undefined && renderer !== null) {
-    new view3d.Town3D(parent, renderer, town, onFrame);
+  if (loaded !== undefined && renderer !== null) {
+    new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground);
     return;
   }
   flat?.startFlatGame(parent, town, onFrame);
-  if (wants3d && view3d === undefined) toast.show("3D の町を読み込めなかったので、2D の町の画面で開きました。読み直すと、もう一度試します");
+  if (wants3d && loaded === undefined) toast.show("3D の町を読み込めなかったので、2D の町の画面で開きました。読み直すと、もう一度試します");
   else if (wants3d) toast.show("この端末では WebGL を使えないため、3D の町を描けません。2D の町の画面で開きました");
 };
 
 logout.addEventListener("click", async () => {
   await fetch("/auth/logout", { method: "POST" });
+  rememberVisit(false);
   location.reload();
 });
 
@@ -83,6 +93,7 @@ bindSpeechSettings();
 // ログインの Cookie が残っていれば、そのまま町に入る。
 const me = await fetch("/auth/me").catch(() => null);
 if (me?.ok) {
+  if (wants3d) loading3d ??= load3d();
   try {
     const profile = await me.json();
     element("my-name", HTMLElement).textContent = profile.name;
@@ -94,6 +105,7 @@ if (me?.ok) {
   }
 }
 else if (me?.status === 401) {
+  rememberVisit(false);
   const info = await me.json().catch(() => null);
   if (typeof info?.org === "string") element("membership", HTMLElement).textContent = info.org + " のメンバーだけが入れます";
   login.hidden = false;

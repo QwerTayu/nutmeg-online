@@ -44,7 +44,7 @@ import { Pace } from "./pace";
 import { People } from "./people3d/people";
 import { Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
-import { TownWorld } from "./town3d-world/world";
+import { type Groundwork, TownWorld } from "./town3d-world/world";
 import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
@@ -71,6 +71,9 @@ export function makeRenderer(): WebGLRenderer | null {
     return null;
   }
 }
+
+// 町につなぐ前に、Worker に頼んでおくもの（client/src/main.ts）。
+export { groundwork } from "./town3d-world/world";
 
 export class Town3D {
   private readonly parent: HTMLElement;
@@ -111,7 +114,7 @@ export class Town3D {
     return true;
   });
 
-  constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void) {
+  constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void, ground: Groundwork) {
     this.parent = parent;
     this.town = town;
     this.onFrame = onFrame;
@@ -124,7 +127,7 @@ export class Town3D {
     const key = new DirectionalLight(DAY.keyC, DAY.key);
     key.position.set(...DAY.sun);
     this.scene.add(hemi, key);
-    this.world = new TownWorld(this.scene, renderer, key);
+    this.world = new TownWorld(this.scene, renderer, key, ground);
     this.people = new People(parent, this.renderer.domElement, this.scene, town);
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
     this.rooms = new Rooms(parent, renderer, this.camera, this.scene, this.people.root);

@@ -86,6 +86,39 @@ async function notLoaded(port: number): Promise<void> {
   check(toast.includes("読み込めなかった") && error === "", "読み込めなかったわけを出し、立ち上げのエラーは出さない", { toast, error });
 }
 
+// 3D のファイルは、前に 3D の町に入った端末でだけ、ログインの返事（/auth/me）を待つ間に読み始める（client/src/came-before.ts）。
+// ログインしていない人と、?town3d=0 で開いた人には、読ませない。
+async function readsAhead(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  // Vite はファイルを 1 つずつ配るので、初めの 250 個までの記録では足りない。
+  await page.send("Page.addScriptToEvaluateOnNewDocument", { source: "performance.setResourceTimingBufferSize(5000)" });
+  const go = (to: string) => page.loading(() => page.send("Page.navigate", { url: to }));
+  // 3D のファイルを読み始めた時刻（読んでいなければ null）と、/auth/me の返事が来た時刻（ページを開いてからの ms）。
+  const read = () => page.evaluate<{ town3d: number | null; answered: number }>(`(() => {
+    const [town3d, me] = ["/src/town3d.ts", "/auth/me"].map((path) => performance.getEntriesByType("resource").find(({ name }) => new URL(name).pathname === path));
+    return { town3d: town3d?.startTime ?? null, answered: me.responseEnd };
+  })()`);
+  const askedToLogIn = () => page.waitFor('!document.getElementById("login").hidden', 15000);
+  await go(url);
+  check((await askedToLogIn()) && (await read()).town3d === null, "ログインしていない人には、3D のファイルを読ませない", await read());
+  await open(page, "前にも来た人");
+  check(await page.waitFor("typeof window.drawnAt === 'number'", 30000), "前にも来た人: 3D の町を描き始める");
+  const first = await read();
+  check(first.town3d !== null && first.town3d >= first.answered, "初めての端末では、ログインの返事が来てから 3D のファイルを読む", first);
+  await go(url);
+  await page.waitFor("typeof window.drawnAt === 'number'", 30000);
+  const again = await read();
+  check(again.town3d !== null && again.town3d < again.answered, "前に 3D の町に入った端末では、ログインの返事を待つ間に読み始める", again);
+  await go(new URL("/?town3d=0", url).href);
+  check((await page.waitFor("typeof window.avatarsOnScreen === 'function'", 30000)) && (await read()).town3d === null, "?town3d=0 で開いた人には、読ませない", await read());
+  await page.send("Network.clearBrowserCookies");
+  await go(url);
+  await askedToLogIn();
+  await go(url);
+  check((await askedToLogIn()) && (await read()).town3d === null, "ログインが切れていたら、次に開いたときからは、先に読まない", await read());
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 // 指でなぞると、Phaser の画面と同じく、指を置いたところにジョイスティックが出て、離すまで歩き続ける。
 // 3D の canvas に touch-action がないと、ブラウザがなぞる操作を受け取り、1 回目の pointermove の直後に pointercancel が来て止まる。
 async function touchStick(page: Page, me: string): Promise<void> {
@@ -1531,6 +1564,7 @@ async function weight(port: number): Promise<void> {
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d-notloaded", notLoaded);
 await withChrome("check-town3d", async (port) => {
+  await readsAhead(port);
   await fingers(port);
   await people(port);
   await buildings(port);
