@@ -162,3 +162,13 @@ test("タブが裏に回っている間に航海が終わっていたら、船�
   expect(frame(1500).ship).not.toBeNull();
   expect(frame(60_000)).toEqual({ ship: null, riders: new Map(), sailing: false });
 });
+
+test.each([["降りた次のフレームまでの間", 1000 + VOYAGE_MS], ["タブが裏に回っている間", 8000]])("自分が降りたあと、%sに出た次の船も、動いて見える", (_, sailedAt) => {
+  const mine = screen(me, { byShip: true, voyage: { sailedAt: 1000, riders: [me] }, enteredAt: 1000 });
+  mine.frame(1500);
+  mine.joins(ann, { sailedAt, riders: [ann] });
+  const first = mine.frame(sailedAt + 12);
+  expect(first.sailing).toBe(false);
+  expect(first.ship).not.toBeNull();
+  expect(mine.frame(sailedAt + OUTBOUND_MS + 1000).riders.get(ann)).toBeTruthy();
+});
