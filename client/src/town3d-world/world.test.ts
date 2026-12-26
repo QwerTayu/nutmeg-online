@@ -65,6 +65,25 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test("形が 1 つもできなくても、毎フレーム材質を作り直さず、何かが建ったときに 1 回だけ作る", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { queue, compiled, build, finishAll, standBehind } = town(), look = () => standBehind([0, 0], 0);
+  build();
+  while (queue.length > 0) {
+    for (const { fail } of queue.splice(0)) fail();
+    await settled();
+  }
+  for (let i = 0; i < 3; i++) look();
+  expect(compiled).toHaveLength(0);
+  build(shop);
+  await finishAll();
+  look();
+  const once = compiled.length;
+  expect(once).toBeGreaterThan(0);
+  look();
+  expect(compiled).toHaveLength(once);
+});
+
 test("部屋の中にいる間に町ができあがっても、外に出たときに影を描き直す", async () => {
   const { world, shadowMap, build, finishAll } = town();
   shadowMap.needsUpdate = false;

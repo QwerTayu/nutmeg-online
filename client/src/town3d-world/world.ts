@@ -195,6 +195,8 @@ export class TownWorld {
       const mesh = part as Mesh<BufferGeometry, Material>;
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
+    // 1 つも建てられなかった。何かが建つまで待つ。
+    if (kinds.size === 0) return;
     // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
     // three.js は、形が持つ属性の種類でもシェーダーを分けるので、代わりの形にも同じ属性を持たせる。
     const blank = new DataTexture(new Uint8Array(4), 1, 1);
