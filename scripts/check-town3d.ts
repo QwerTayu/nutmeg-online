@@ -446,6 +446,7 @@ async function people(port: number): Promise<void> {
     await nextFrame(page);
     return page.evaluate<{ calls: number; triangles: number }>("(({ calls, triangles }) => ({ calls, triangles }))(window.town3d.info())");
   };
+  await page.waitFor(RAISED, 60000);
   const two = await drawing();
   // 自分のまわりの、1 つおきのマスに立たせる。
   const spots: Tile[] = [];
@@ -459,7 +460,8 @@ async function people(port: number): Promise<void> {
   await page.waitFor(`window.drawnAt > ${Math.max(...crowd.map(({ end }) => end)) + 300}`, 60000);
   check(await page.waitFor("window.town3d.people().length === 30 && window.town3d.people().every((p) => p.leg !== null)", 30000), "30 人の住人が出る", (await peopleDrawn(page)).length);
   const thirty = await drawing();
-  check(thirty.calls === two.calls, `30 人いても、描く回数は 2 人のときと同じ（2 人 ${two.calls} 回・三角形 ${two.triangles}、30 人 ${thirty.calls} 回・三角形 ${thirty.triangles}）`, { two, thirty });
+  // 鴎と煙は動いて画面に出入りするので、その分は数回ゆれる。28 人を別々に描けば、28 回より多く増える。
+  check(thirty.calls <= two.calls + 5, `30 人いても、描く回数は 2 人のときとほぼ同じ（2 人 ${two.calls} 回・三角形 ${two.triangles}、30 人 ${thirty.calls} 回・三角形 ${thirty.triangles}）`, { two, thirty });
   await shot(page, "people-plaza");
   for (let i = 0; i < 3; i++) await page.click("#turn-right");
   await settled(page);
