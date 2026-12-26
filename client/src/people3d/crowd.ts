@@ -1,4 +1,4 @@
-import { BatchedMesh, type Group, MeshLambertMaterial } from "three";
+import { BatchedMesh, type Group, MeshLambertMaterial, type Raycaster, Sphere, Vector3 } from "three";
 import type { Figure } from "./rig";
 
 // 町にいる全員の部品を、1 つの BatchedMesh にまとめて描く。描く回数は、人が何人いても 1 回になる。
@@ -19,6 +19,8 @@ export class Crowd {
   constructor() {
     // 全体を囲む球は、人が歩くたびに変わる。部品ごとに、画面に入るかを見る（BatchedMesh の perObjectFrustumCulled）。
     this.mesh.frustumCulled = false;
+    // 光線を当てる（at）ときも、全体を囲む球は使わない。three.js は球を 1 回だけ計算するので、歩いて球の外に出た人に当たらなくなる。
+    this.mesh.boundingSphere = new Sphere(new Vector3(), Infinity);
     this.mesh.castShadow = this.mesh.receiveShadow = true;
     this.mesh.visible = false;
   }
@@ -50,6 +52,16 @@ export class Crowd {
 
   hide(figure: Figure): void {
     for (const { instance } of this.parts.get(figure) ?? []) this.mesh.setVisibleAt(instance, false);
+  }
+
+  // 光線がいちばん手前で当たる人と、そこまでの距離。だれにも当たらなければ null。
+  at(caster: Raycaster): { readonly figure: Figure; readonly distance: number } | null {
+    const hit = caster.intersectObject(this.mesh, false)[0];
+    if (hit === undefined) return null;
+    for (const [figure, parts] of this.parts) {
+      if (parts.some(({ instance }) => instance === hit.batchId)) return { figure, distance: hit.distance };
+    }
+    return null;
   }
 
   private reserve({ parts }: Figure): void {

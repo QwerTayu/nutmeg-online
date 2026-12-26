@@ -46,13 +46,18 @@ export class Veil {
     return [...this.faint.keys()];
   }
 
+  // from と to の間を、own のほかの物がさえぎっているか。半透明にしている物は、透けて見えるので数えない。
+  hides(from: Vector3, to: Vector3, own?: Veiled): boolean {
+    return [...this.things].some(thing => thing !== own && !this.faint.has(thing) && cuts(thing, from, to));
+  }
+
   // feet は自分の足元。いなければ undefined（どれも元に戻す）。
   update(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
     const { eye, points } = this;
     eye.setFromMatrixPosition(camera.matrixWorld);
     if (feet !== undefined) PARTS.forEach(([up, across], i) => points[i]!.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(across).add(feet).setY(feet.y + up));
     for (const thing of this.things) {
-      const was = this.faint.get(thing) ?? 1, goal = feet !== undefined && this.hides(thing) ? FAINT : 1;
+      const was = this.faint.get(thing) ?? 1, goal = feet !== undefined && points.some(point => cuts(thing, eye, point)) ? FAINT : 1;
       if (was === goal) continue;
       const step = (seconds / FADE_SECONDS) * (1 - FAINT), now = goal < was ? Math.max(goal, was - step) : Math.min(goal, was + step);
       if (now === 1) this.faint.delete(thing);
@@ -60,18 +65,17 @@ export class Veil {
       thing.fade(now);
     }
   }
+}
 
-  private hides({ center, radius, blockedAt }: Veiled): boolean {
-    return this.points.some(point => {
-      const length = this.eye.distanceTo(point);
-      // 視線と、球の真ん中との距離
-      const along = Math.max(0, Math.min(1, ((center.x - this.eye.x) * (point.x - this.eye.x) + (center.y - this.eye.y) * (point.y - this.eye.y) + (center.z - this.eye.z) * (point.z - this.eye.z)) / (length * length)));
-      const dx = this.eye.x + (point.x - this.eye.x) * along - center.x, dy = this.eye.y + (point.y - this.eye.y) * along - center.y, dz = this.eye.z + (point.z - this.eye.z) * along - center.z;
-      if (dx * dx + dy * dy + dz * dz > radius * radius) return false;
-      const hit = blockedAt(this.eye, point);
-      return hit !== null && hit < length - NEAR;
-    });
-  }
+// eye から point への視線を、物がさえぎっているか。
+function cuts({ center, radius, blockedAt }: Veiled, eye: Vector3, point: Vector3): boolean {
+  const length = eye.distanceTo(point);
+  // 視線と、球の真ん中との距離
+  const along = Math.max(0, Math.min(1, ((center.x - eye.x) * (point.x - eye.x) + (center.y - eye.y) * (point.y - eye.y) + (center.z - eye.z) * (point.z - eye.z)) / (length * length)));
+  const dx = eye.x + (point.x - eye.x) * along - center.x, dy = eye.y + (point.y - eye.y) * along - center.y, dz = eye.z + (point.z - eye.z) * along - center.z;
+  if (dx * dx + dy * dy + dz * dz > radius * radius) return false;
+  const hit = blockedAt(eye, point);
+  return hit !== null && hit < length - NEAR;
 }
 
 // 半透明にした材質。元の材質ごとに 1 つ作り、濃さだけを変える。
@@ -83,11 +87,12 @@ export function faintOf(material: Material, opacity: number): Material {
   return copy;
 }
 // root の下の Mesh を、まとめて半透明にする。root に あとから足した Mesh（看板の文字など）も一緒に変わる。
+// 自分で濃さを決めている Mesh（掲示板に寄ったときに重ねる面）は、userData.ownOpacity を付けて外す。
 export function fader(root: Group): (opacity: number) => void {
   const own = new Map<Mesh | InstancedMesh, Material>();
   return opacity => {
     root.traverse(thing => {
-      if (!(thing instanceof Mesh) || Array.isArray(thing.material)) return;
+      if (!(thing instanceof Mesh) || Array.isArray(thing.material) || thing.userData.ownOpacity) return;
       const mesh = thing as Mesh, was = own.get(mesh);
       if (opacity === 1) {
         if (was === undefined) return;

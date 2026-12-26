@@ -31,7 +31,8 @@ function town() {
     }
   });
   const compiled: Object3D[] = [], shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
-  const renderer = { shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
+  const canvas = new EventTarget();
+  const renderer = { domElement: canvas, shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
   const scene = new Scene(), world = new TownWorld(scene, renderer, new DirectionalLight());
   const build = (...shops: Workshop[]) => world.sync(withWorkshops(TOWN, shops), shops);
   // 残りの仕事を、頼まれた順に全部終わらせる。
@@ -50,7 +51,7 @@ function town() {
     scene.updateMatrixWorld(true);
     world.frame(camera, feet, seconds);
   };
-  return { world, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
+  return { world, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
 }
 
 const shop: Workshop = { plot: 4, name: "青葉", kind: "PJ", color: "#2f8f83", members: 5, stage: 1, progress: 0, built: 0 };
@@ -63,6 +64,40 @@ const meshes = (root: Object3D) => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("描画がいったん止まって戻ったら、影を描き直す。部屋の中なら、外に出たときにする", async () => {
+  const { world, canvas, shadowMap, build, finishAll } = town();
+  build();
+  await finishAll();
+  shadowMap.needsUpdate = false;
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(shadowMap.needsUpdate).toBe(true);
+  shadowMap.needsUpdate = false;
+  world.show(false);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.show(true);
+  expect(shadowMap.needsUpdate).toBe(true);
+});
+
+test("形が 1 つもできなくても、毎フレーム材質を作り直さず、何かが建ったときに 1 回だけ作る", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { queue, compiled, build, finishAll, standBehind } = town(), look = () => standBehind([0, 0], 0);
+  build();
+  while (queue.length > 0) {
+    for (const { fail } of queue.splice(0)) fail();
+    await settled();
+  }
+  for (let i = 0; i < 3; i++) look();
+  expect(compiled).toHaveLength(0);
+  build(shop);
+  await finishAll();
+  look();
+  const once = compiled.length;
+  expect(once).toBeGreaterThan(0);
+  look();
+  expect(compiled).toHaveLength(once);
 });
 
 test("部屋の中にいる間に町ができあがっても、外に出たときに影を描き直す", async () => {
@@ -137,6 +172,22 @@ test("掲示板の後ろに立つと、あとから付けた文字の面も一�
   standBehind(BOARD, 40);
   expect(meshes(world.board).length).toBeGreaterThan(1);
   for (const { material } of meshes(world.board)) expect(material.opacity).toBeCloseTo(0.16);
+});
+
+test("掲示板は、手前の建物の向こうでは隠れ、その建物が半透明の間は見える。自分の屋根や柱では隠れない", async () => {
+  const { world, build, finishAll, standBehind } = town(), [x, z] = centerOf(OUTDOOR.lots.find(({ name }) => name === "酒場")!);
+  build();
+  await finishAll();
+  const eye = new Vector3(x, 120, z + 200), behind = new Vector3(x, 20, z - 85);
+  expect(world.hidesBoard(eye, behind)).toBe(true);
+  expect(world.hidesBoard(eye, new Vector3(x, 20, z + 100))).toBe(false);
+  standBehind([x, z], 85);
+  expect(world.hidesBoard(eye, behind)).toBe(false);
+  // 文字の面の 4 つの角の近くを、南と、南から 45 度ずつ回ったところの、いつもの高さのカメラから見る。
+  for (const turn of [-1, 0, 1]) for (const across of [-28, 28]) for (const up of [24, 54]) {
+    const from = new Vector3(BOARD[0] + Math.sin((turn * Math.PI) / 4) * 450, 330, BOARD[1] + Math.cos((turn * Math.PI) / 4) * 450);
+    expect(world.hidesBoard(from, new Vector3(BOARD[0] + across, up, BOARD[1] + 2.1)), `${turn} ${across} ${up}`).toBe(false);
+  }
 });
 
 test("作れなかった工房と鐘楼は、次に町が変わったときに頼み直す", async () => {

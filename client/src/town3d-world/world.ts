@@ -69,6 +69,7 @@ export class TownWorld {
   private readonly ship = new Group();
   // 掲示板。文字の面は、町の表示物（client/src/display3d/）が付ける。
   readonly board = new Group();
+  private boardVeiled: Veiled | undefined;
   // 鐘楼。中の形は showBelfry で替える。
   readonly tower = new Group();
   private readonly root = new Group();
@@ -107,6 +108,8 @@ export class TownWorld {
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
     this.light(scene);
+    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵は消えている。three.js は描き直さない。
+    renderer.domElement.addEventListener("webglcontextrestored", () => this.refreshShadows());
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
@@ -165,7 +168,13 @@ export class TownWorld {
     if (this.root.visible) this.renderer.shadowMap.needsUpdate = true;
   }
 
-  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいなければ undefined）。
+  // from から見て、掲示板の上の点 to が、建物や木の向こうに隠れているか。半透明にしている物は、見えると数える。
+  // 掲示板の屋根と柱は数えない。かさは粗い格子なので、見えている面の縁のそばまで、隠れたことになる。
+  hidesBoard(from: Vector3, to: Vector3): boolean {
+    return this.veil.hides(from, to, this.boardVeiled);
+  }
+
+  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいないときと、自分を見せなくてよいときは undefined）。
   frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
     if (!this.root.visible) return;
     if (!this.calm.matches) this.time += seconds;
@@ -188,6 +197,8 @@ export class TownWorld {
       const mesh = part as Mesh<BufferGeometry, Material>;
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
+    // 1 つも建てられなかった。何かが建つまで待つ。
+    if (kinds.size === 0) return;
     // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
     // three.js は、形が持つ属性の種類でもシェーダーを分けるので、代わりの形にも同じ属性を持たせる。
     const blank = new DataTexture(new Uint8Array(4), 1, 1);
@@ -199,9 +210,12 @@ export class TownWorld {
       this.spare.add(new Mesh(point, faint));
     }
     this.renderer.compile(this.spare, camera, this.scene);
+    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
+    this.renderer.compile(this.board, camera, this.scene);
   }
 
   // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
+  // 掲示板に寄ったときだけは水平に見るので空が映り、背景の色（client/src/town3d.ts）がそのまま空になる。
   private light(scene: Scene): void {
     const { key, rim, renderer } = this, { shadow } = key, center = new Vector3(SIZE / 2, 0, SIZE / 2);
     key.target.position.copy(center);
@@ -246,7 +260,7 @@ export class TownWorld {
   private furnish(): void {
     const { builder, materials } = this;
     this.furnished = true;
-    this.make(builder("shape", ["board"]), packed => this.stand(packed, 0, 0, this.board));
+    this.make(builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
     this.make(builder("shape", ["caravel"]), packed => {
       // 船体の底は、海の面より 9 ボクセル下
       const { group } = this.stand(packed, 0, 0, this.ship);
