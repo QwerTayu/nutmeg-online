@@ -893,6 +893,8 @@ await withChrome("check-town3d", async (port) => {
   await turnWhileHeld(page, me);
   await plaza(page, me);
   await tavern(page, me);
+  // 屋外の町を描き続けるタブを残すと、込んだ機械では、次のタブが動けない。
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
   await rooms(port);
 }, WEBGL_FLAGS);
 console.log("すべて ok");
