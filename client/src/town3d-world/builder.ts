@@ -5,10 +5,10 @@ import type { Job, JobName, Jobs } from "./shapes";
 export type Builder = <K extends JobName>(name: K, ...args: Parameters<Jobs[K]>) => Promise<ReturnType<Jobs[K]>>;
 type Waiting = { readonly resolve: (value: never) => void; readonly reject: (reason: Error) => void };
 
-// Worker の数。スマホでも空いている CPU の数に収める。
+// 町を組み立てる Worker の数。スマホでも空いている CPU の数に収める。
 const WORKERS = 2;
-export function makeBuilder(): Builder {
-  const crew = Array.from({ length: WORKERS }, () => ({ worker: undefined as Worker | undefined, waiting: new Map<number, Waiting>() }));
+export function makeBuilder(workers = WORKERS): Builder {
+  const crew = Array.from({ length: workers }, () => ({ worker: undefined as Worker | undefined, waiting: new Map<number, Waiting>() }));
   const hire = (member: (typeof crew)[number]): Worker => {
     const { waiting } = member, worker = new Worker(new URL("./shapes.worker.ts", import.meta.url), { type: "module", name: "town3d-world" });
     worker.onmessage = ({ data }: MessageEvent<{ id: number; result: never } | { id: number; error: string }>) => {

@@ -1,11 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import type { Guild, MapId, Tile } from "@nutmeg/shared";
+import { isDeepStrictEqual } from "node:util";
+import type { Guild, MapId, Tile, Voyage } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
 import { SAY_SHOWN_MS, STAMP_SHOWN_MS } from "../shared/src/talk.ts";
 import { mapOf, withWorkshops, workshopId, workshopLayout } from "../shared/src/town-map.ts";
+import { MOORED_MS, OUTBOUND_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1 } from "./local-d1.ts";
@@ -310,8 +312,8 @@ async function fogBeyondFeet(page: Page): Promise<void> {
   await resize(844);
 }
 
-// 回したあと、回す前の向きに描き終えるまで待つ。
-const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 3000);
+// 回したあと、回した先の向きを描き終えるまで待つ。カメラは 1 フレームに 0.1 秒分しか進まないので、込んだ機械で 1 秒に数枚しか描けないと、何秒もかかる。
+const settled = (page: Page) => page.waitFor("window.town3d.yaw() === window.town3d.turns() * Math.PI / 4", 15000);
 
 // キーボードでは、回すボタンにフォーカスして Enter を押すと、1 回だけ回る。
 // Space で押したときも同じ click（detail が 0）で回すが、ボイスを使えるときは Space を話すキーに使うので、いつも確かめられる Enter で確かめる。
@@ -384,6 +386,7 @@ type PersonDrawn = {
   gait: "walk" | "idle";
   facing: number;
   leg: number | null;
+  feet: [x: number, y: number, z: number];
   head: { x: number; y: number; top: number; onScreen: boolean } | null;
   // name は、今出ている名前（丸いアイコンだけなら null）。icon は、アイコンの丸の場所。order は、重ねる順（大きいほど手前）。
   // mic は、マイクの印が入（on）か切かと、その場所。印がなければ null。
@@ -652,7 +655,7 @@ async function people(port: number): Promise<void> {
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
-type RoomDrawn = { looks: ("shown" | "faded" | "hidden")[]; seen: number; ms: number };
+type RoomDrawn = { looks: ("shown" | "faded" | "hidden")[]; seen: number; waited: number };
 const room = (page: Page) => page.evaluate<RoomDrawn | null>("window.town3d.room()");
 const memory = (page: Page) => page.evaluate<{ geometries: number; textures: number }>("window.town3d.memory()");
 
@@ -670,7 +673,54 @@ async function seenAllAround(page: Page, name: string): Promise<RoomDrawn[]> {
   return around;
 }
 
-// 建物に入ると床・壁・家具を作り、出ると片付ける。案内所・酒場・工房に入り、工房は 10 回出入りする。
+// 扉をくぐったときに部屋がまだ組み上がっていなければ、できるまで画面を暗いまま隠し、できたら暗いところから明るくする。
+// heldRooms を配列にしている間、部屋を組み立てる仕事を Worker に渡さずにためておく。firstRoom は、初めて頼んだときに町を建て終えていたか。
+// linked は、作ったシェーダーの数。片付けられたものも数える。
+const WATCH_ROOMS = `window.linked = 0;
+const linkProgram = WebGL2RenderingContext.prototype.linkProgram;
+WebGL2RenderingContext.prototype.linkProgram = function (program) {
+  window.linked++;
+  return linkProgram.call(this, program);
+};
+window.Worker = class extends Worker {
+  postMessage(message, ...rest) {
+    const send = () => super.postMessage(message, ...rest);
+    if (message?.job?.[0] === "room") window.firstRoom ??= { built: window.townWorld.ready() !== null };
+    if (window.heldRooms !== undefined && message?.job?.[0] === "room") window.heldRooms.push(send);
+    else send();
+  }
+}`;
+async function darkUntilBuilt(page: Page, id: MapId, walkIn: () => Promise<void>): Promise<void> {
+  // 幕の動きが始まるたびに、始まりの濃さと、そのとき部屋が出ていたかを覚えておく。
+  await page.evaluate(`(() => {
+    const curtain = document.querySelector(".door-fade"), animate = curtain.animate.bind(curtain);
+    window.lifts = [];
+    curtain.animate = (...args) => {
+      const playing = animate(...args);
+      window.lifts.push({ dark: Number(getComputedStyle(curtain).opacity), room: window.town3d.room() !== null });
+      return playing;
+    };
+  })()`);
+  await walkIn();
+  const waiting = `window.whereAmI()?.map === ${JSON.stringify(id)} && window.town3d.room() === null && !document.querySelector(".room-shade").hidden`;
+  check(await page.waitFor(waiting, 10000), "組み上がる前に扉をくぐると、画面を暗いまま隠して待つ", await where(page));
+  const hidden = await page.evaluate<{ covers: boolean; same: boolean; lifts: number }>(`(() => {
+    const shade = document.querySelector(".room-shade"), a = shade.getBoundingClientRect(), b = document.querySelector("#game canvas").getBoundingClientRect();
+    return {
+      covers: a.left <= b.left && a.top <= b.top && a.right >= b.right && a.bottom >= b.bottom && [...document.querySelectorAll(".door-fade, .nameplates, .talks")].every((e) => e.compareDocumentPosition(shade) & Node.DOCUMENT_POSITION_FOLLOWING),
+      same: getComputedStyle(shade).backgroundColor === getComputedStyle(document.querySelector(".door-fade")).backgroundColor, lifts: window.lifts.length,
+    };
+  })()`);
+  check(hidden.covers && hidden.same && hidden.lifts === 0, "暗い間は、町も名前の札も、扉の幕と同じ色の面で隠し、まだ明るくしない", hidden);
+  await shot(page, "room-waiting");
+  await page.evaluate("window.heldRooms.splice(0).forEach((send) => send()), window.heldRooms = undefined, 0");
+  check((await page.waitFor("window.town3d.room() !== null", 30000)) && (await page.evaluate<boolean>('document.querySelector(".room-shade").hidden')), "組み上がると、部屋を出す", await room(page));
+  const lifts = await page.evaluate<{ dark: number; room: boolean }[]>("window.lifts");
+  check(lifts.length === 1 && lifts[0]!.dark > 0.9 && lifts[0]!.room, "部屋が出たときに、暗いところから明るくする", lifts);
+}
+
+// 建物に入ると床・壁・家具を出し、出ると片付ける。案内所・酒場・工房に入り、工房は 10 回出入りする。
+// 部屋は、扉の前まで歩く間に組み立ててあるので、入ったその場で出る。中を見回しても、シェーダーを作り足さない。
 // 工房は、手元の D1 にギルドがあれば、区画の番号がいちばん小さいもの。なければ見本（guilds.example.json）を入れ、終わったら消す。
 async function rooms(port: number): Promise<void> {
   const registered = () => localD1("SELECT plot, name, kind, color, members FROM guilds ORDER BY plot")[0] as Guild[];
@@ -680,7 +730,10 @@ async function rooms(port: number): Promise<void> {
     // 新しい町の工房は、どれも 1 段目。
     const shops = registered().map((guild) => ({ ...guild, stage: 1, progress: 0, built: 0 })), shop = shops[0]!;
     const town = withWorkshops(TOWN, shops);
-    const { page, me } = await enter(port, "部屋");
+    const page = await Page.open(port, "about:blank");
+    await page.send("Page.addScriptToEvaluateOnNewDocument", { source: WATCH_ROOMS });
+    const me = await open(page, "部屋");
+    check(await canWalk(page), "部屋: 3D の町を描き始める");
     const doorsOf = (id: MapId) => ({
       door: mapOf(town, OUTDOOR.id).doors.find((d) => d.to.map === id)!,
       exit: mapOf(town, id).doors.find((d) => d.to.map === OUTDOOR.id)!,
@@ -702,14 +755,17 @@ async function rooms(port: number): Promise<void> {
       { id: "tavern" as MapId, name: "酒場" },
       { id: workshopId(shop.plot), name: "工房", file: "workshop" },
     ];
+    check((await page.waitFor("window.firstRoom !== undefined", 30000)) && (await page.evaluate<boolean>("window.firstRoom.built")), "部屋を先に組み立てるのは、町を建て終えてから");
     for (const { id, name, file } of visits) {
       await walkOnMap(page, me, doorsOf(id).door.tile);
-      const outside = await memory(page);
+      check(await page.waitFor(`window.town3d.roomReady(${JSON.stringify(id)})`, 30000), `${name}: 扉の前まで歩く間に、部屋を組み立てておく`);
+      const outside = await memory(page), linked = () => page.evaluate<number>("window.linked"), before = await linked();
       await goIn(id, name);
       await nextFrame(page);
       if (file !== undefined) await shot(page, file);
       const { calls, triangles } = await page.evaluate<{ calls: number; triangles: number }>("window.town3d.info()");
-      check(triangles > 5000, `${name}: 描く回数 ${calls}、三角形 ${triangles}、組み立て ${Math.round((await room(page))!.ms)} ms`);
+      const { waited } = (await room(page))!;
+      check(triangles > 5000 && waited < 10, `${name}: 入ったその場で出る（待った時間 ${Math.round(waited)} ms）。描く回数 ${calls}、三角形 ${triangles}`);
       await seenAllAround(page, name);
       if (id === workshopId(shop.plot)) {
         // 作業場の、店先との仕切りのすぐ左。右から見ると、仕切りが自分の手前に来る。
@@ -721,6 +777,7 @@ async function rooms(port: number): Promise<void> {
         await clickTile(page, me, doorsOf(id).door.to.tile);
         await standsAt(page, id, doorsOf(id).door.to.tile);
       }
+      check(before > 0 && (await linked()) === before, `${name}: 入っても見回しても、シェーダーを作り足さない（画面が止まらない）`, { before, after: await linked() });
       await goOut(id, name);
       const after = await memory(page);
       check(after.geometries <= outside.geometries && after.textures <= outside.textures, `${name}: 出ると、部屋の形と絵が GPU に残らない`, { outside, after });
@@ -733,11 +790,19 @@ async function rooms(port: number): Promise<void> {
     }
     const after = await memory(page);
     check(after.geometries <= before.geometries && after.textures <= before.textures, "工房を 10 回出入りしても、GPU に載せた形と絵の数が増えない", { before, after });
+    // まだ近くを通っていない、いちばん番号の大きい工房。近づく前から、部屋を組み立てる仕事を止めておく。
+    const far = workshopId(shops.at(-1)!.plot);
+    await page.evaluate("window.heldRooms = [], 0");
+    await walkOnMap(page, me, doorsOf(far).door.tile);
+    await darkUntilBuilt(page, far, () => clickTile(page, me, doorsOf(far).door.tile));
     await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
   } finally {
     if (borrowed) localD1("DELETE FROM guild_repositories; DELETE FROM guilds");
   }
 }
+
+// 地図の 1 マスの長さ（ボクセル。docs/design/tokens.json の scale）。
+const TILE_VOXELS = 23;
 
 // 屋外の町の建物と小物（client/src/town3d-world/）。何がどこに立っているか・半透明の濃さは、画面が開発中だけ置く window.townWorld から読む。
 // 置いた場所・自分が後ろに立った建物の半透明・町を開いたまま建つ工房・扉・描く量を確かめる。工房を建ててから消すので、手元の D1 にギルドがあると、始めずに止まる。
@@ -750,7 +815,7 @@ async function buildings(port: number): Promise<void> {
   check(await page.waitFor(RAISED, 60000), "町の建物と小物を置き終える", await page.evaluate("window.townWorld.lots()"));
   await shot(page, "dock");
 
-  const TILE_VOXELS = 23, lots = await page.evaluate<Standing[]>("window.townWorld.lots()");
+  const lots = await page.evaluate<Standing[]>("window.townWorld.lots()");
   const wrong = OUTDOOR.lots.filter((lot) => {
     const found = lots.find(({ name }) => name === lot.name);
     return found?.at?.[0] !== (lot.x + lot.width / 2) * TILE_VOXELS || found.at[1] !== (lot.y + lot.height / 2) * TILE_VOXELS || found.shape !== (lot.built ? lot.name : "site");
@@ -827,22 +892,137 @@ async function talksAboveHeads(page: Page) {
   return { ok: ok && apart && inside, shown, heads: people.map(({ memberId, head }) => ({ memberId, head })) };
 }
 
+// 港の船と人を、描いたフレームごとに書き留め始める。canWalk は、自分が町に降りて歩けるか。toast は、画面の上に出ている知らせ。
+type ShipFrame = {
+  at: number;
+  ship: { count: number; at: Point; moored: boolean };
+  people: { memberId: string; feet: [x: number, y: number, z: number] }[];
+  canWalk: boolean;
+  toast: string;
+};
+const shipFrames = (page: Page) => page.evaluate<ShipFrame[]>("window.shipFrames");
+const watchShip = (page: Page) => page.evaluate(`(() => {
+  cancelAnimationFrame(window.shipWatch);
+  window.shipFrames = [];
+  const toast = document.getElementById("toast");
+  const read = () => {
+    const at = window.drawnAt;
+    if (at !== undefined && at !== window.shipFrames.at(-1)?.at) window.shipFrames.push({
+      at, ship: window.townWorld.ship(), canWalk: window.display3d.canWalk(), toast: toast.hidden ? "" : toast.textContent,
+      people: window.town3d.people().map(({ memberId, feet }) => ({ memberId, feet })),
+    });
+    window.shipWatch = requestAnimationFrame(read);
+  };
+  read();
+})()`);
+// サーバーの時刻 at を過ぎたフレームを描くまで待つ。
+const drawnPast = (page: Page, at: number) => page.waitFor(`window.drawnAt > ${at}`, 20000);
+
+// 初めて来た人が船で着くところを、町にいるほかの人の画面で見る。船と人の場所は時刻だけから決まるので、フレームの遅い機械でも、フレームの時刻と比べる。
+async function newcomersByShip(page: Page, town: string): Promise<void> {
+  await page.waitFor(RAISED, 60000);
+  const berth = (await page.evaluate<ShipFrame["ship"]>("window.townWorld.ship()")).at;
+  const arrive = async (name: string) => {
+    const id = freshMemberId();
+    const peer = (await Peer.connect(ws, name, id, { town })).stay();
+    const { members, voyage } = await peer.next("snapshot");
+    return { peer, id, voyage: voyage!, landing: members.find((m) => m.memberId === id)!.motion.path[0] };
+  };
+  const feetOf = (frame: ShipFrame, id: string) => frame.people.find(({ memberId }) => memberId === id)?.feet;
+  const onPier = (frame: ShipFrame, id: string, { x, y }: Point) => {
+    const feet = feetOf(frame, id);
+    return feet !== undefined && Math.abs(feet[0] - (x + 0.5) * TILE_VOXELS) < 1e-6 && feet[1] === 0 && Math.abs(feet[2] - (y + 0.5) * TILE_VOXELS) < 1e-6;
+  };
+  // 甲板の上にいる。船の真ん中から、船の長さの半分（58 ボクセル）より近く、地面より高い。
+  const onDeck = (frame: ShipFrame, id: string) => {
+    const feet = feetOf(frame, id), { x, y } = frame.ship.at;
+    return feet !== undefined && Math.abs(feet[0] - (x + 0.5) * TILE_VOXELS) < 21 && Math.abs(feet[2] - (y + 0.5) * TILE_VOXELS) < 58 && feet[1] > 0;
+  };
+
+  await watchShip(page);
+  const first = await arrive("octocat"), { sailedAt } = first.voyage;
+  check(await page.waitFor(`window.display3d.voyage()?.sailedAt === ${sailedAt}`), "初めて来た人を迎えに出た船の時刻が、見ている人にも届く", first.voyage);
+  await drawnPast(page, sailedAt + VOYAGE_MS + 300);
+  const frames = (await shipFrames(page)).filter(({ at }) => at >= sailedAt);
+  const during = (from: number, to: number) => frames.filter(({ at }) => at >= sailedAt + from && at < sailedAt + to);
+  const out = during(0, OUTBOUND_MS), back = during(OUTBOUND_MS, MOORED_MS), after = during(VOYAGE_MS, Infinity), ys = (list: ShipFrame[]) => list.map(({ ship }) => ship.at.y);
+  const brief = frames.map((frame) => ({ at: frame.at - sailedAt, y: frame.ship.at.y, moored: frame.ship.moored, count: frame.ship.count, feet: feetOf(frame, first.id), toast: frame.toast }));
+  check(out.length > 2 && back.length > 2 && after.length > 0 && frames.every(({ ship }) => ship.count === 1), `見ている間、船はいつも 1 隻（${frames.length} フレーム）`, brief);
+  check(ys(out).every((y, i) => i === 0 || y >= ys(out)[i - 1]!) && Math.max(...ys(frames)) > OUTDOOR.height && ys(back).every((y, i) => i === 0 || y <= ys(back)[i - 1]!), "港の船が、沖へ出て戻る", brief);
+  // 船が出たのを知る前に、その人が船着場に見えることもない。
+  check(out.every((frame) => feetOf(frame, first.id) === undefined), "船が沖に着くまで、新しい人はまだ見えない", brief);
+  check(back.every((frame) => onDeck(frame, first.id)), "新しい人は、甲板に乗って戻ってくる", brief);
+  check(frames.every((frame) => onPier(frame, first.id, first.landing) === (frame.at >= sailedAt + VOYAGE_MS)), "船が出てから 4.9 秒で、桟橋に降りる", brief);
+  check(after.every(({ ship }) => ship.moored && isDeepStrictEqual(ship.at, berth)), "船は、元のところに泊まる", brief);
+  const told = frames.filter(({ toast }) => toast === "octocatさんが船で着きました");
+  check(told.length > 0 && told[0]!.at >= sailedAt + MOORED_MS && frames.every(({ at, toast }) => at >= sailedAt + MOORED_MS || !toast.includes("船で着きました")), "船が着くと、画面の上に知らせる", brief);
+  check(frames.every(({ canWalk }) => canWalk), "見ている人は、その間も歩ける");
+
+  // 続けて来た 2 人は、同じ船に乗る。動きを減らす設定の端末でも、船と人は同じように着く。
+  await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await watchShip(page);
+  const pair = [await arrive("旅人 1"), await arrive("旅人 2")] as const, [early, leaver] = pair;
+  const joint = leaver.voyage;
+  check(early.voyage.sailedAt === joint.sailedAt && isDeepStrictEqual(joint.riders, pair.map(({ id }) => id)), "続けて来た 2 人は、同じ船に乗る", joint);
+  await drawnPast(page, joint.sailedAt + OUTBOUND_MS + 300);
+  const [together] = (await shipFrames(page)).filter(({ at }) => at >= joint.sailedAt + OUTBOUND_MS);
+  const [p, q] = pair.map(({ id }) => feetOf(together!, id));
+  check(pair.every(({ id }) => onDeck(together!, id)) && Math.hypot(p![0] - q![0], p![2] - q![2]) > 10, "2 人は、甲板の別のところに立つ", together);
+  // 2D の町の人は、3D の船が着く前に歩き出せる。
+  const walked = await sendTo(early.peer, early.id, { x: 14, y: 36 });
+  await leaver.peer.close();
+  await drawnPast(page, joint.sailedAt + VOYAGE_MS + 300);
+  const rest = (await shipFrames(page)).filter(({ at }) => at >= walked.startedAt + 500), last = rest.at(-1)!;
+  check(walked.startedAt < joint.sailedAt + MOORED_MS && rest.every((frame) => feetOf(frame, early.id)?.[1] === 0 && feetOf(frame, leaver.id) === undefined), "船が着く前に歩き出した人は本当の場所に出し、町を出た人は消す", { walked, rest });
+  check(rest.every(({ ship }) => ship.count === 1) && last.ship.moored && isDeepStrictEqual(last.ship.at, berth), "乗っている人がいなくなっても、船は戻って泊まる", last);
+  await page.send("Emulation.setEmulatedMedia", { features: [] });
+
+  // 写真は撮るのに時間がかかるので、画面の時計を止めて撮る。
+  if (shots !== undefined) {
+    // 沖の方を向くと、船が出てから着くまで画面に入る。
+    for (let i = 0; i < 3; i++) await page.click("#turn-right");
+    await settled(page);
+    // 前の船の知らせが消えてから、次の人を呼ぶ。
+    await page.waitFor('document.getElementById("toast").hidden', 15000);
+    const { peer, voyage } = await arrive("octocat");
+    await page.waitFor(`window.display3d.voyage()?.sailedAt === ${voyage.sailedAt}`);
+    await page.evaluate("window.realNow = Date.now");
+    for (const [name, elapsed] of [["ship-leaves", 900], ["ship-returns", OUTBOUND_MS + 1700], ["ship-arrives", MOORED_MS + 200]] as const) {
+      // 止めた時刻のフレームが見えるように、2 フレーム待つ。知らせは、濃くなるのを待つ。
+      await page.evaluate(`(() => { const at = ${voyage.sailedAt + elapsed} - window.clockOffset(); Date.now = () => at; })()`);
+      await sleep(1500);
+      await shot(page, name);
+    }
+    await page.evaluate("Date.now = window.realNow");
+    for (let i = 0; i < 3; i++) await page.click("#turn-left");
+    await settled(page);
+    await peer.close();
+  }
+  await first.peer.close();
+  await early.peer.close();
+  await nextFrame(page);
+}
+
 // 初めて町に来た人は、船で着く。降りるまでは、キーでもクリックでも歩けず、降りたら歩ける。
 async function arrivesByShip(page: Page): Promise<string> {
   const me = await open(page, "旅人");
   check(await page.waitFor("window.arrivalOnScreen?.()?.landed === false", 15000), "初めて来た人は、船で着く");
+  await watchShip(page);
   const key = (type: "keyDown" | "keyUp") => page.send("Input.dispatchKeyEvent", { type, code: "ArrowUp", key: "ArrowUp", windowsVirtualKeyCode: 38 });
   await key("keyDown");
   await page.tap({ x: 195, y: 300 });
   await nextFrame(page);
-  // 船は 3 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
-  const { sailing, moored } = await page.evaluate<{ sailing: boolean; moored: boolean }>("({ sailing: window.arrivalOnScreen()?.landed === false, moored: window.townWorld.moored() })");
+  // 船は 5 秒ほどで着く。写真は時間がかかるので、確かめてから撮る。
+  const { sailing, ship } = await page.evaluate<{ sailing: boolean; ship: ShipFrame["ship"] }>("({ sailing: window.arrivalOnScreen()?.landed === false, ship: window.townWorld.ship() })");
   check(sailing && page.movesSent === 0, "降りるまでは、キーでもクリックでも歩けない", { sailing, moves: page.movesSent });
-  check(!moored, "着く途中は、港に泊まっている船を隠す（船が 2 隻にならない）");
+  check(!ship.moored && ship.count === 1, "着く途中の船は、港に泊まっている船と同じ 1 隻", ship);
   await shot(page, "ship");
   await key("keyUp");
   check(await page.waitFor("window.arrivalOnScreen() === null && window.display3d.canWalk()", 8000), "船着場に降りる");
-  check(await page.evaluate<boolean>("window.townWorld.moored()"), "降りたあとの船は、港に泊まっている");
+  check(await page.evaluate<boolean>("window.townWorld.ship().moored"), "降りたあとの船は、港に泊まっている");
+  // ほかの人の画面（newcomersByShip）と同じく、船が出てから 4.9 秒で降りる。
+  const { sailedAt } = await page.evaluate<Voyage>("window.display3d.voyage()"), frames = await shipFrames(page);
+  check(frames.every(({ at, canWalk }) => canWalk === (at >= sailedAt + VOYAGE_MS)), "降りる時刻は、ほかの人の画面とそろう", frames.map(({ at, ship, canWalk }) => [at - sailedAt, ship.at.y, canWalk]));
   await shot(page, "ship-landed");
   // 降りるマスは、サーバーが出発点（TOWN.spawn）の近くから選ぶ。
   const { tile } = (await where(page))!;
@@ -940,7 +1120,7 @@ async function plazaNews(page: Page): Promise<void> {
   const facility = () => page.evaluate<{ label: string; bar: number; lit: boolean } | null>("window.display3d.facility()");
   const growing = await facility();
   check(growing?.label === "鐘楼 2/5" && growing.bar === 0.9 && !growing.lit, "鐘楼の札に、名前・段・進み具合が出る", growing);
-  check(await page.evaluate<boolean>('!document.getElementById("toast").textContent.includes("octocat")'), "段が上がらない活動は、画面の上には出さない");
+  check(await page.evaluate<boolean>('!document.getElementById("toast").textContent.includes("hello-world")'), "段が上がらない活動は、画面の上には出さない");
   await grew(5, "octocat がマージして、鐘楼が 1 段建った（3/5）", 3, 0, true);
   check(await page.waitFor("window.display3d.facility()?.lit"), "段が上がると、段のところが光る");
   const built = await facility();
@@ -1039,6 +1219,7 @@ async function displays(port: number): Promise<void> {
   const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
   const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
   check(town !== undefined, "画面と同じ町を選ぶ");
+  await newcomersByShip(page, town);
   await walkOnMap(page, me, { x: 20, y: 21 });
   const friends = await Promise.all(["octocat", "旅人 1"].map(async (name) => {
     const id = freshMemberId();
@@ -1293,16 +1474,58 @@ async function throughDoorWhileReading(page: Page, me: string): Promise<void> {
   await page.resize({ width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
   await nextFrame(page);
   await becomesCentered(page);
-  await clickTile(page, me, door.tile);
-  // 南西へ歩くので、掲示板は画面の右上へ動いていく。読んだ場所を押すまでに動いても外れないよう、文字の面の右上の角の近くを押す。
-  const [, corner] = await boardCorners(page);
-  await page.tap({ x: corner.x - 15, y: corner.y + 12 });
+  await page.evaluate(`document.querySelector("#game canvas").addEventListener("pointerdown", ({ clientX: x, clientY: y }) => {
+    const [a, b, c, d] = window.display3d.board();
+    window.pressedBoard = x > Math.max(a.x, c.x) && x < Math.min(b.x, d.x) && y > Math.max(a.y, b.y) && y < Math.min(c.y, d.y);
+  }, { capture: true })`);
+  // 込んだ機械では、場所を読んでから押すまでに掲示板が動いて、外れることがある。押したときに外れていたら、戻ってやり直す。
+  for (let tries = 1; ; tries++) {
+    await clickTile(page, me, door.tile);
+    // 南西へ歩くので、掲示板は画面の右上へ動いていく。文字の面の右上の角の近くを押す。
+    const [, corner] = await boardCorners(page);
+    await page.tap({ x: corner.x - 15, y: corner.y + 12 });
+    if ((await page.evaluate<boolean>("window.pressedBoard")) || tries === 3) break;
+    await walkOnMap(page, me, { x: 20, y: 21 });
+    await becomesCentered(page);
+  }
   check((await zoomed(page)) && (await boardFills(page)).ok, "扉へ歩いている途中でも、掲示板を押すと寄る", await boardFills(page));
   const inside = await standsAt(page, "tavern", door.to.tile);
   await nextFrame(page);
   check(inside && (await becomesCentered(page)), "寄ったまま扉をくぐると、部屋の中の自分が真ん中に映る", { at: await where(page), view: await centered(page) });
   const now = await closeUpNow(page);
   check(!now.reading && !now.back && now.chrome[2] === true, "部屋の中では、寄るのをやめている", now);
+}
+
+// 放置で開いたままにしても熱くならないように、毎フレームの仕事を小さく保つ。広場に立ち止まって、GPU に送る表の数と、描く量を数える。
+async function weight(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.sent = 0; { const { prototype } = WebGL2RenderingContext, send = prototype.bufferSubData; prototype.bufferSubData = function (...args) { window.sent++; return send.apply(this, args); }; }`,
+  });
+  const me = await open(page, "放置");
+  check(await canWalk(page), "放置: 3D の町を描き始める");
+  await walkOnMap(page, me, { x: 20, y: 21 });
+  await mouseAway(page);
+  // 動く物の表は、鴎（羽を上げた形と下げた形）と煙の 3 つ。木や街灯などの場所は、カメラが止まっている間は送り直さない。
+  const perFrame = () => page.evaluate<number[]>(`new Promise((done) => {
+    const counts = [];
+    let at = window.drawnAt, before = window.sent;
+    const look = () => {
+      if (window.drawnAt !== at) { counts.push(window.sent - before); at = window.drawnAt; before = window.sent; }
+      if (counts.length < 6) requestAnimationFrame(look); else done(counts.slice(1));
+    };
+    requestAnimationFrame(look);
+  })`);
+  const still = await perFrame();
+  check(Math.max(...still) <= 3, "立ち止まっている間に毎フレーム GPU に送る表は、動く物の 3 つだけ", still);
+  const { triangles } = await page.evaluate<{ triangles: number }>("({ triangles: window.town3d.info().triangles })");
+  check(triangles < 230_000, `広場に 1 人で立っているときの三角形 ${triangles} 個`, triangles);
+  await page.click("#turn-right");
+  const turned = await perFrame();
+  check(Math.max(...turned) > 3, "カメラを回すと、映る木や街灯を並べ直して送る", turned);
+  await settled(page);
+  await shot(page, "plaza-right-45");
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
 
 await withChrome("check-town3d-nogl", withoutWebGL);
@@ -1325,6 +1548,7 @@ await withChrome("check-town3d", async (port) => {
   // 屋外の町を描き続けるタブを残すと、込んだ機械では、次のタブが動けない。
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
   await rooms(port);
+  await weight(port);
 }, WEBGL_FLAGS);
 console.log("すべて ok");
 process.exit(0);

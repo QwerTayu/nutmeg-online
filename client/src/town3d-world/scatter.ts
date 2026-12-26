@@ -27,12 +27,17 @@ export class Scatter {
   private readonly apart = new Map<number, { readonly group: Group; readonly fade: (opacity: number) => void }>();
   private readonly meshes: readonly InstancedMesh[];
   private readonly shown: InstancedBufferAttribute;
+  // shown の行列が、何番目の物のものか。
+  private readonly order: Int32Array;
+  // 別に描くものが変わって、並べ直しが要るか。
+  private stale = true;
 
   constructor(private readonly shape: VoxelGroup, bulk: Bulk, at: readonly Placement[], { shadow = true } = {}) {
     this.matrices = at.map(matrixOf);
     const bounds = boundsOf(shape);
     this.spheres = this.matrices.map(m => bounds.clone().applyMatrix4(m));
     this.shown = new InstancedBufferAttribute(new Float32Array(at.length * 16), 16);
+    this.order = new Int32Array(at.length).fill(-1);
     const parts = shape.children.filter(child => child instanceof Mesh);
     this.meshes = parts.map(part => {
       const mesh = new InstancedMesh(part.geometry, part.material, 0);
@@ -63,19 +68,27 @@ export class Scatter {
     }));
   }
 
-  // 画面に映るものだけを並べ直す。カメラか、別に描くものが変わったときに呼ぶ。
-  cull(frustum: Frustum): void {
-    let n = 0;
+  // 画面に映るものだけを並べ直す。毎フレーム呼ぶ。moved は、前に呼んだときからカメラが動いたか。
+  // 行列は変わらないので、並びが前と違うときだけ GPU に送る。放置して立っている間は、何も計算せず、何も送らない。
+  cull(frustum: Frustum, moved: boolean): void {
+    if (!moved && !this.stale) return;
+    this.stale = false;
+    let n = 0, first = -1;
     this.spheres.forEach((sphere, i) => {
       if (this.apart.has(i) || !frustum.intersectsSphere(sphere)) return;
-      this.matrices[i]!.toArray(this.shown.array, n++ * 16);
+      if (this.order[n] !== i) {
+        if (first < 0) first = n;
+        this.order[n] = i;
+        this.matrices[i]!.toArray(this.shown.array, n * 16);
+      }
+      n++;
     });
     for (const mesh of this.meshes) {
       mesh.count = n;
       mesh.visible = n > 0;
     }
-    this.shown.clearUpdateRanges();
-    this.shown.addUpdateRange(0, n * 16);
+    if (first < 0) return;
+    this.shown.addUpdateRange(first * 16, (n - first) * 16);
     this.shown.needsUpdate = true;
   }
 
@@ -90,11 +103,13 @@ export class Scatter {
       }
       this.matrices[i]!.decompose(group.position, group.quaternion, group.scale);
       this.apart.set(i, one = { group, fade: fader(group) });
+      this.stale = true;
       this.group.add(group);
     }
     one.fade(opacity);
     if (opacity < 1) return;
     this.group.remove(one.group);
     this.apart.delete(i);
+    this.stale = true;
   }
 }

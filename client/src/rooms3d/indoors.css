@@ -1,0 +1,2 @@
+/* 部屋の組み立てが間に合わない間、町と名前の札を隠す（client/src/rooms3d/indoors.ts）。扉の暗い幕（client/src/display3d/door-fade.css）の、いちばん暗いところと同じ見た目。 */
+.room-shade { position: absolute; inset: 0; background: var(--nm-role-surface-well); pointer-events: none; }

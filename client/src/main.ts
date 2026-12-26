@@ -6,6 +6,7 @@ import { onlineRows } from "./online";
 import { OnlineBar } from "./online-bar";
 import { TalkBar } from "./talk-bar";
 import { Toast } from "./toast";
+import { arrivalNews } from "./voyage";
 
 // 段階 0 の画面が保存していた、ブラウザで作った仮の ID と、打った名前。ログインに替えたので、開いたときに消す。
 const OLD_KEYS = ["nutmeg-online:id", "nutmeg-online:name"];
@@ -54,12 +55,18 @@ const enter = async (): Promise<void> => {
     const rows = onlineRows(town.members.values(), town.you, town.serverNow(), town.layout);
     online.show(rows, town.voice?.speakers);
   };
+  // 町を描くたびに呼ぶ。
+  const onFrame = (): void => {
+    showOnline();
+    const arrived = town.harbor.takeArrived(town.serverNow(), town.members, town.you);
+    if (arrived.length > 0) toast.show(arrivalNews(arrived));
+  };
   const parent = element("game", HTMLDivElement);
   if (view3d !== undefined && renderer !== null) {
-    new view3d.Town3D(parent, renderer, town, showOnline);
+    new view3d.Town3D(parent, renderer, town, onFrame);
     return;
   }
-  flat?.startFlatGame(parent, town, showOnline);
+  flat?.startFlatGame(parent, town, onFrame);
   if (wants3d && view3d === undefined) toast.show("3D の町を読み込めなかったので、2D の町の画面で開きました。読み直すと、もう一度試します");
   else if (wants3d) toast.show("この端末では WebGL を使えないため、3D の町を描けません。2D の町の画面で開きました");
 };

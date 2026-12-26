@@ -5,6 +5,8 @@ import { ease } from "./board-pose";
 
 // 寄る・戻るのにかかる秒。
 const SECONDS = 0.5;
+// 板の上に重なって開く欄。
+const PANELS = "dialog[open], :is(#menu, #online-list, #palette, .audio-panel):not([hidden])";
 
 export class CloseUp {
   private readonly back = element("board-back", HTMLButtonElement);
@@ -24,14 +26,18 @@ export class CloseUp {
     this.back.addEventListener("focus", () => { this.moved = false; });
     this.back.addEventListener("blur", event => { this.moved ||= event.relatedTarget !== null; });
     window.addEventListener("keydown", event => {
-      // 日本語の変換を取り消す Esc と、開いている欄を閉じる Esc では戻らない。
-      if (event.key === "Escape" && !event.isComposing && document.querySelector("dialog[open]") === null) this.leave();
+      // 日本語の変換を取り消す Esc と、板の上に欄を開いている間の Esc では戻らない。
+      if (event.key === "Escape" && !event.isComposing && document.querySelector(PANELS) === null) this.leave();
     });
   }
 
   // 寄っているか。寄る途中も含み、戻る途中は含まない。
   get open(): boolean {
     return this.opened;
+  }
+  // 人を追う見え方に戻り終えているか。
+  get settled(): boolean {
+    return !this.opened && this.progress === 0;
   }
   // 寄り終えているか。
   get arrived(): boolean {

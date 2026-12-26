@@ -18,6 +18,8 @@
   white-space: nowrap;
 }
 .nameplate[hidden] { display: none; }
+/* GitHub の表示名には、画面の幅より長いものもある。 */
+.nameplate span { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
 .nameplate[data-self] { box-shadow: inset 0 0 0 2px var(--nm-role-nameplate-self); }
 .nameplate i { flex: none; width: 24px; height: 24px; border-radius: 50%; overflow: hidden; }
 .nameplate canvas { display: block; width: 100%; height: 100%; }

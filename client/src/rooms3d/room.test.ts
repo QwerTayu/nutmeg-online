@@ -1,9 +1,10 @@
-import { OUTDOOR, TOWN, type TownMap, type Workshop, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
-import { type BufferGeometry, Group, type Material, Mesh, MeshLambertMaterial, Scene, Vector3 } from "three";
+import type { Workshop } from "@nutmeg/shared";
+import { type BufferGeometry, type Material, Mesh, MeshLambertMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cameraOffset } from "../view3d";
 import { accentOf } from "./accent";
-import { Rooms, lookOf } from "./room";
+import { packRoom } from "./pack";
+import { Room, lookOf } from "./room";
 import type { Screen } from "./rooms";
 
 describe("lookOf", () => {
@@ -37,25 +38,22 @@ test("ギルドの色は、見た目の近い素材になる", () => {
   expect(["#c65e45", "#5479be", "#2f8f83", "#427545", "#8d7bd4", "#f2c14e"].map(accentOf)).toEqual(["red", "sea", "bronze", "green", "plum", "gold"]);
 });
 
-describe("Rooms", () => {
+describe("Room", () => {
   beforeEach(() => {
     const context = { fillRect: () => {}, fillText: () => {}, measureText: () => ({ width: 200 }) };
     vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => context }) });
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  const shop = (stage: number, more: Partial<Workshop> = {}): Workshop => ({ plot: 4, name: "見本", kind: "PJ", stage, members: 5, color: "#c25547", built: 0, progress: 0, ...more });
-  const inside = (s: Workshop): TownMap => mapOf(withWorkshops(TOWN, [s]), workshopId(4));
-  const shown = (scene: Scene): Group => (scene.children[0] instanceof Group ? scene.children[0] : expect.fail("部屋が出ていない"));
-  // 今出している部屋の、GPU に載る物（形・材質・絵）。片付けたら gone に入る。
-  function track(room: Group): { all: Set<unknown>; gone: Set<unknown> } {
+  // 部屋の、GPU に載る物（形・材質・絵）。片付けたら gone に入る。
+  function track(room: Room): { all: Set<unknown>; gone: Set<unknown> } {
     const all = new Set<unknown>(), gone = new Set<unknown>();
     const watch = (o: { addEventListener: (type: "dispose", listener: () => void) => void }) => {
       if (all.has(o)) return;
       all.add(o);
       o.addEventListener("dispose", () => gone.add(o));
     };
-    room.traverse(o => {
+    room.group.traverse(o => {
       if (!(o instanceof Mesh)) return;
       const material = o.material as Material;
       watch(o.geometry as BufferGeometry);
@@ -65,40 +63,23 @@ describe("Rooms", () => {
     return { all, gone };
   }
 
-  test("部屋を出ると、形・材質・看板の絵を全部片付ける。透かした材質も残さない", () => {
-    const scene = new Scene(), rooms = new Rooms(scene);
-    rooms.show(inside(shop(2)), [shop(2)]);
-    const plain = track(shown(scene));
+  test("片付けると、形・材質・看板の絵を全部捨てる。透かした材質も残さない", () => {
+    const shop: Workshop = { plot: 4, name: "見本", kind: "PJ", stage: 2, members: 5, color: "#c25547", built: 0, progress: 0 };
+    const room = new Room(packRoom(shop)), plain = track(room);
     // 作業場の右の仕切りのすぐ左に立ち、東から見て、仕切りを透かす。
     const me = new Vector3(5.5 * 23, 6, 4.5 * 23);
     const eye = cameraOffset((6 * Math.PI) / 4, 556).add(me);
-    shown(scene).updateMatrixWorld(true);
-    const before = rooms.drawn(eye, me)!;
-    rooms.look(eye, me);
-    const after = rooms.drawn(eye, me)!;
+    room.group.updateMatrixWorld(true);
+    const before = room.seen(eye, me);
+    room.look(eye, me);
     // 透かす前は仕切りと右の壁に隠れていて、透かすと見える。
-    expect(before.seen).toBeLessThanOrEqual(0.5);
-    expect(after.looks).toContain("faded");
-    expect(after.seen).toBe(1);
-    const faded = track(shown(scene));
+    expect(before).toBeLessThanOrEqual(0.5);
+    expect(room.looks()).toContain("faded");
+    expect(room.seen(eye, me)).toBe(1);
+    const faded = track(room);
     expect([...faded.all].some(o => !plain.all.has(o))).toBe(true);
-    expect(rooms.show(OUTDOOR, [shop(2)])).toBe(false);
-    expect(scene.children).toEqual([]);
+    room.dispose();
     expect(plain.gone).toEqual(plain.all);
     expect(faded.gone).toEqual(faded.all);
-    expect(rooms.drawn(eye, me)).toBeNull();
-  });
-
-  test("中にいる間に工房の段が上がると作り直し、形が変わらない知らせでは作り直さない", () => {
-    const scene = new Scene(), rooms = new Rooms(scene);
-    rooms.show(inside(shop(1)), [shop(1)]);
-    const first = shown(scene), before = track(first);
-    rooms.show(inside(shop(1, { progress: 5 })), [shop(1, { progress: 5, built: 5 })]);
-    expect(shown(scene)).toBe(first);
-    expect(before.gone.size).toBe(0);
-    rooms.show(inside(shop(2)), [shop(2)]);
-    expect(scene.children.length).toBe(1);
-    expect(shown(scene)).not.toBe(first);
-    expect(before.gone).toEqual(before.all);
   });
 });

@@ -60,7 +60,7 @@ test("町の画面の大きさが 0 のあいだは、札を出さず、頭の�
   expect(people.drawn()[0]?.plate).toBeNull();
 });
 
-test("船に乗っている自分だけを、船の上に置く", () => {
+test("船に乗っている人を船の上に置き、まだ沖にいる人は出さない", () => {
   const you = "2" as MemberId, motion: Motion = { path: [{ x: 20, y: 20 }], startedAt: 0, speed: 4 };
   const members = new Map([id, you].map((memberId) => [memberId, { memberId, name: "octocat", map: OUTDOOR.id, motion } satisfies Presence]));
   const town = { members, you, layout: TOWN, said: new Map() } as unknown as TownConnection;
@@ -69,12 +69,15 @@ test("船に乗っている自分だけを、船の上に置く", () => {
   camera.position.set(20.5 * 23, 0, 900);
   camera.updateMatrixWorld();
   const heads = () => ((people.label(camera, { width: 400, height: 400 })), [people.headOf(id)!, people.headOf(you)!] as const);
-  people.show(OUTDOOR, 1000, { feet: new Vector3(20.5 * 23 + 50, 11, 20.5 * 23), heading: undefined });
+  people.show(OUTDOOR, 1000, new Map([[you, { feet: new Vector3(20.5 * 23 + 50, 11, 20.5 * 23), heading: undefined }]]));
   const [other, aboard] = heads();
   expect(aboard.x).toBeGreaterThan(other.x + 10);
   expect(aboard.y).toBeLessThan(other.y);
   people.show(OUTDOOR, 1100);
   expect(heads()[1].x).toBeCloseTo(other.x);
+  people.show(OUTDOOR, 1200, new Map([[id, null]]));
+  expect(heads()[0]).toBeNull();
+  expect(people.drawn().map(({ memberId }) => memberId)).toEqual([you]);
 });
 
 describe("だれを押したか", () => {
@@ -201,6 +204,19 @@ describe("だれを押したか", () => {
     canvas.dispatchEvent(event("pointermove", chest(near), mouse));
     members.set(near, { ...members.get(near)!, motion: { path: [{ x: 18, y: 20 }], startedAt: 0, speed: 4 } });
     frame(1300);
+    expect(shown(near)?.named).toBe(false);
+  });
+
+  test("タップしたあとに時計が戻っても、名前は 4 秒で消える", () => {
+    const { canvas, frame, event, chest, shown } = townWith(new Map([[near, [20, 20]]]));
+    frame(100_000);
+    for (const type of ["pointerdown", "pointerup"]) canvas.dispatchEvent(event(type, chest(near)));
+    frame(101_000);
+    frame(40_000);
+    expect(shown(near)?.named).toBe(true);
+    frame(40_000 + TAP_SHOWN_MS - 1001);
+    expect(shown(near)?.named).toBe(true);
+    frame(40_000 + TAP_SHOWN_MS - 1000);
     expect(shown(near)?.named).toBe(false);
   });
 

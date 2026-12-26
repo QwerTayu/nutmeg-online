@@ -1,4 +1,4 @@
-import { DAYLIGHT, OUTDOOR, type Lot, type Town, type Workshop, isWestWorkshop, mapOf } from "@nutmeg/shared";
+import { DAYLIGHT, OUTDOOR, type Lot, type Point, type Town, type Workshop, isWestWorkshop, mapOf } from "@nutmeg/shared";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -23,15 +23,17 @@ import {
   Vector3,
   type WebGLRenderer,
 } from "three";
+import { VOXELS, worldOf } from "../view3d";
 import { type Placement, type VoxelMaterials, color, createMaterials } from "../voxel/grid";
 import { siteBoardAt } from "./buildings";
 import { type Builder, makeBuilder } from "./builder";
+import { caravel } from "./harbor";
 import { dropLabel, siteLabel, workshopLabel } from "./labels";
 import { SIZE, TILES, TURF, strips } from "./land";
 import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
 import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
 import { type Sea, sea } from "./sea";
-import { type PackedShape, blockedAt, unpackShape } from "./shape";
+import { type PackedShape, blockedAt, packShape, unpackShape } from "./shape";
 import type { Recipe } from "./shapes";
 import { Veil, type Veiled, faintOf, fader } from "./veil";
 
@@ -47,6 +49,10 @@ const DAY = DAYLIGHT.day;
 const SHADOW_PX = 2048;
 // 影の絵に入れる高さ。いちばん高い港の案内所の旗まで。
 const TALLEST = 180;
+// 船体の底の高さ。海の面より 9 ボクセル下。
+const KEEL = -18;
+// 船の甲板の上の面。船体の底から測る（harbor.ts の caravel）。
+const DECK = 20;
 
 // 1 つだけ置いた物。
 type Standing = { readonly group: Group; readonly veiled: Veiled };
@@ -65,8 +71,12 @@ type Slot = {
 };
 
 export class TownWorld {
-  // 船の泊まるところにもやってある船。舳先は北（海から入ってきた向き。client/src/display3d/arrival.ts）。
+  // 港の船。町に 1 隻だけあり、ふだんは船の泊まるところにいる。初めて来た人を迎えに出るときは、sail で動かす。
+  // 舳先はいつも北（海から入ってきた向き）。沖へは、向きを変えずに後ろへ下がって出る（2D の町の船と同じ）。
   private readonly ship = new Group();
+  // 船のうち、波に揺れるところ。船の形は、この中に置く。
+  private readonly hull = new Group();
+  private moored = true;
   // 掲示板。文字の面は、町の表示物（client/src/display3d/）が付ける。
   readonly board = new Group();
   private boardVeiled: Veiled | undefined;
@@ -82,9 +92,13 @@ export class TownWorld {
   private readonly rim = new DirectionalLight(DAY.rimC, DAY.rim);
   private readonly movers: ((t: number) => void)[] = [];
   private readonly view = new Matrix4();
+  // 前のフレームの view。同じなら、画面に映る物も同じ。
+  private readonly seen = new Matrix4();
   private readonly frustum = new Frustum();
   private layout: Town | undefined;
   private furnished = false;
+  // できなかった、町に 1 つだけの物の頼み直し。
+  private readonly missing: (() => void)[] = [];
   private belfryStage: number | undefined;
   private belfry: Standing | undefined;
   private belfryFailed = false;
@@ -100,24 +114,37 @@ export class TownWorld {
 
   // 半透明の材質を付けた物（warm）。
   private readonly spare = new Group();
+  // そのシェーダーを、GPU に作ってあるか。
+  private warmed = false;
 
   // 地面の絵が貼れたか。貼れるまでは、呼び出す側の色だけの地面を見せておく。
   paved = false;
+  // 町を建て終えて、Worker も GPU も空いているか。
+  get built(): boolean { return this.furnished && this.pending === 0; }
 
   constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, private readonly key: DirectionalLight) {
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
     this.light(scene);
-    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵は消えている。three.js は描き直さない。
-    renderer.domElement.addEventListener("webglcontextrestored", () => this.refreshShadows());
+    // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵と、先に作ったシェーダーは消えている。three.js は作り直さない。
+    renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.warmed = false;
+      this.refreshShadows();
+    });
+    // 海はいちばん後に描く。広い面なので、先に描くと、町に隠れるところの色まで計算してしまう。
+    this.water.mesh.renderOrder = 2;
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
+    // 船で着く人を、波で揺らし始める（frame）より前に甲板に立たせるので、高さは初めから決めておく。
+    this.hull.position.y = KEEL;
+    this.ship.add(this.hull);
+    this.movers.push(bob(this.hull, KEEL, 0.5, 1.2, 0.018, 0));
     this.board.position.set(BOARD[0], 0, BOARD[1]);
     this.tower.position.set(TOWER[0], 0, TOWER[1]);
     scene.add(this.root);
-    this.make(this.builder("carpet"), data => this.pave(data));
-    this.make(this.builder("shoreline"), this.water.shore);
+    this.place(() => this.builder("carpet"), data => this.pave(data));
+    this.place(() => this.builder("shoreline"), this.water.shore);
     if (import.meta.env.DEV) Object.assign(window, { townWorld: this.report() });
   }
 
@@ -125,7 +152,7 @@ export class TownWorld {
   sync(layout: Town, shops: readonly Workshop[]): void {
     if (this.layout === layout) return;
     this.layout = layout;
-    // できなかった鐘楼は、次に町が変わったとき（つなぎ直したときも）に頼み直す。毎フレーム頼み直すと、できない間ずっとくり返す。
+    // できなかった物は、次に町が変わったとき（つなぎ直したときも）に頼み直す。毎フレーム頼み直すと、できない間ずっとくり返す。
     if (this.belfryFailed) this.belfryStage = undefined;
     this.belfryFailed = false;
     for (const lot of mapOf(layout, OUTDOOR.id).lots) {
@@ -134,6 +161,7 @@ export class TownWorld {
       else if (lot.built) this.raise(lot);
       else this.reserve(lot);
     }
+    for (const again of this.missing.splice(0)) again();
     if (!this.furnished) this.furnish();
   }
 
@@ -148,10 +176,42 @@ export class TownWorld {
     }, () => { this.belfryFailed ||= this.belfryStage === stage; });
   }
 
-  // 泊まっている船を出すか。船で着く人の画面では、降りるまで隠す。
-  moor(moored: boolean): void {
-    this.ship.visible = moored;
+  // 船を、地図の上の点 at に動かす。null なら、泊まるところに戻す。毎フレーム呼んでよい。
+  // 走っている船の影は出さない。影の絵を描き直すのは、港を出るときと、戻ったときだけにする。
+  sail(at: Point | null): void {
+    const moored = at === null;
+    if (moored) this.ship.position.set(BERTH[0], 0, BERTH[1]);
+    else {
+      // 町を開いてすぐ船で着くときは、Worker に頼む形がまだない。待つと、人だけが海の上に出るので、ここで作る。
+      if (this.hull.children.length === 0) this.launch(packShape(caravel()));
+      this.ship.position.copy(worldOf(at));
+    }
+    if (moored === this.moored) return;
+    this.moored = moored;
+    this.veil.recheck();
+    this.shadeShip();
     this.refreshShadows();
+  }
+
+  // 甲板の上の点（船の真ん中から、東へ x、南へ z ボクセル）の、今の場所。
+  onDeck(x: number, z: number): Vector3 {
+    return this.hull.localToWorld(new Vector3(-x, DECK, -z));
+  }
+
+  // 船の形を置く。Worker に頼んだ形が、sail が作ったあとに届いたら、使わない。
+  private launch(packed: PackedShape): void {
+    if (this.hull.children.length > 0) return;
+    // 走っている船は、薄くしない。乗っている人の前には、いつも帆やふちがある。
+    this.stand(packed, 0, 0, this.hull, () => this.moored).group.name = "caravel";
+    this.shadeShip();
+  }
+
+  // 泊まっている間だけ、船を影の絵に入れる。
+  private shadeShip(): void {
+    this.hull.traverse(part => {
+      if (this.moored) part.layers.enable(CASTER_LAYER);
+      else part.layers.disable(CASTER_LAYER);
+    });
   }
 
   // 屋外なら町を見せ、建物の中なら隠す。町の影の絵が、建物の中の物に落ちないようにする。
@@ -182,14 +242,24 @@ export class TownWorld {
     for (const move of this.movers) move(this.time);
     this.veil.update(camera, feet, seconds);
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.view);
-    for (const scatter of this.scatters) scatter.cull(this.frustum);
-    if (this.pending === 0 && this.slots.size > 0 && this.spare.children.length === 0) this.warm(camera);
+    const moved = !this.view.equals(this.seen);
+    if (moved) this.frustum.setFromProjectionMatrix(this.seen.copy(this.view));
+    for (const scatter of this.scatters) scatter.cull(this.frustum, moved);
+    if (this.pending === 0 && this.slots.size > 0 && !this.warmed) this.warm(camera);
   }
 
   // 半透明の材質は、元とは別のシェーダーになる。初めて建物の後ろに立ったときに画面が止まらないように、町を置き終えたところで作り、持っておく。
   // 描かないので、scene には入れない。
   private warm(camera: PerspectiveCamera): void {
+    if (this.spare.children.length === 0) this.fillSpare();
+    // 1 つも建てられなかった。何かが建つまで待つ。
+    if (this.spare.children.length === 0) return;
+    this.warmed = true;
+    this.renderer.compile(this.spare, camera, this.scene);
+    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
+    this.renderer.compile(this.board, camera, this.scene);
+  }
+  private fillSpare(): void {
     // 建物の材質ごとに 1 つと、文字の面を 1 つ
     const kinds = new Map<Material | "sign", Mesh<BufferGeometry, Material>>(), own: readonly Material[] = Object.values(this.materials);
     for (const { standing } of this.slots.values()) standing?.group.traverse(part => {
@@ -197,8 +267,6 @@ export class TownWorld {
       const mesh = part as Mesh<BufferGeometry, Material>;
       kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
     });
-    // 1 つも建てられなかった。何かが建つまで待つ。
-    if (kinds.size === 0) return;
     // 材質を捨てるとシェーダーも片付けられるので、材質だけを持っておく。建て替えた建物の形と文字の絵を持ち続けないよう、代わりの物を付ける。
     // three.js は、形が持つ属性の種類でもシェーダーを分けるので、代わりの形にも同じ属性を持たせる。
     const blank = new DataTexture(new Uint8Array(4), 1, 1);
@@ -209,9 +277,6 @@ export class TownWorld {
       if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = blank;
       this.spare.add(new Mesh(point, faint));
     }
-    this.renderer.compile(this.spare, camera, this.scene);
-    // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
-    this.renderer.compile(this.board, camera, this.scene);
   }
 
   // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
@@ -256,23 +321,24 @@ export class TownWorld {
     });
   }
 
+  // 町が変わっても替わらない物を頼む。できなければ、次に町が変わったとき（つなぎ直したときも）に頼み直す。
+  private place<T>(ask: () => Promise<T>, use: (result: T) => void): void {
+    this.make(ask(), use, () => { this.missing.push(() => this.place(ask, use)); });
+  }
+
   // 町が変わっても替わらない物を置く。建物より小さく、あとから出ても目立たないので、建物を頼んだあとに頼む。
   private furnish(): void {
     const { builder, materials } = this;
     this.furnished = true;
-    this.make(builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
-    this.make(builder("shape", ["caravel"]), packed => {
-      // 船体の底は、海の面より 9 ボクセル下
-      const { group } = this.stand(packed, 0, 0, this.ship);
-      this.movers.push(bob(group, -18, 0.5, 1.2, 0.018, 0));
-    });
+    this.place(() => builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; });
+    if (this.hull.children.length === 0) this.place(() => builder("shape", ["caravel"]), packed => this.launch(packed));
     for (const { recipe, at, shadow, veil } of scattered()) this.scatter(recipe, at, { shadow: shadow ?? true, veil: veil ?? false });
-    BOATS.forEach(([kind, at], i) => this.make(builder("shape", ["boat", kind]), packed => {
+    BOATS.forEach(([kind, at], i) => this.place(() => builder("shape", ["boat", kind]), packed => {
       const { group } = this.stand(packed, at[0], at[2]);
       group.rotation.y = at[3] ?? 0;
       this.movers.push(bob(group, at[1], 0.8 + (i % 3) * 0.15, 1, 0.05, i + 1));
     }));
-    this.make(builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
+    this.place(() => builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
       const shape = unpackShape(packed, materials);
       for (const { at: [x, y, z, turn = 0], stretch } of BUNTINGS) for (const part of shape.children) {
         const line = part.clone();
@@ -283,7 +349,7 @@ export class TownWorld {
         this.root.add(line);
       }
     });
-    this.make(Promise.all([builder("outskirts"), builder("turf")]), ([{ blocks, homes, trees }, turfPixels]) => {
+    this.place(() => Promise.all([builder("outskirts"), builder("turf")]), ([{ blocks, homes, trees }, turfPixels]) => {
       const map = new DataTexture(turfPixels, TURF, TURF);
       map.wrapS = map.wrapT = RepeatWrapping;
       crisp(map);
@@ -325,13 +391,15 @@ export class TownWorld {
     g.setIndex(index);
     const ground = new Mesh(g, new MeshLambertMaterial({ map }));
     ground.receiveShadow = true;
+    // 地面は、建物や人のあと、海の前に描く。
+    ground.renderOrder = 1;
     this.root.add(ground);
     this.paved = true;
   }
 
   private scatter(recipe: Recipe, at: readonly Placement[], { shadow, veil }: { shadow: boolean; veil: boolean }): void {
     if (at.length === 0) return;
-    this.make(this.builder("shape", recipe), packed => {
+    this.place(() => this.builder("shape", recipe), packed => {
       const scatter = new Scatter(unpackShape(packed, this.materials), packed.bulk, at, { shadow });
       this.root.add(scatter.group);
       this.scatters.push(scatter);
@@ -339,8 +407,8 @@ export class TownWorld {
     });
   }
 
-  // 物を 1 つ、parent の中の (x, z) に置く。
-  private stand(packed: PackedShape, x: number, z: number, parent: Group = this.root): Standing {
+  // 物を 1 つ、parent の中の (x, z) に置く。hides が false の間は、自分を隠しても半透明にしない。
+  private stand(packed: PackedShape, x: number, z: number, parent: Group = this.root, hides: () => boolean = () => true): Standing {
     const group = new Group(), shape = unpackShape(packed, this.materials), bounds = boundsOf(shape), a = new Vector3(), b = new Vector3();
     for (const part of [...shape.children]) {
       part.layers.enable(CASTER_LAYER);
@@ -352,7 +420,7 @@ export class TownWorld {
       // 物も親も動く（船）ので、当たるかを調べるときの場所で決める。
       get center() { return group.localToWorld(bounds.center.clone()); },
       radius: bounds.radius,
-      blockedAt: (from, to) => blockedAt(packed.bulk, group.worldToLocal(a.copy(from)), group.worldToLocal(b.copy(to))),
+      blockedAt: (from, to) => (hides() ? blockedAt(packed.bulk, group.worldToLocal(a.copy(from)), group.worldToLocal(b.copy(to))) : null),
       // 掲示板の文字のように、親にじかに付けた物も一緒に薄くする。
       fade: fader(parent === this.root ? group : parent),
     };
@@ -426,7 +494,7 @@ export class TownWorld {
 
   // 港の上を回る鴎
   private fly(): void {
-    ([true, false] as const).forEach(up => this.make(this.builder("shape", ["gull", up]), packed => {
+    ([true, false] as const).forEach(up => this.place(() => this.builder("shape", ["gull", up]), packed => {
       const [part] = unpackShape(packed, this.materials).children;
       if (!(part instanceof Mesh)) return;
       const birds = new InstancedMesh(part.geometry, part.material, GULLS.length), m = new Matrix4();
@@ -468,8 +536,13 @@ export class TownWorld {
     if (!import.meta.env.DEV) return {};
     const near = (x: number, z: number, thing: Veiled) => Math.hypot(thing.center.x - x, thing.center.z - z);
     return {
+      // 町に出ている船の数と、船の真ん中のマスと、船が港に泊まっているか。
+      ship: () => {
+        let count = 0;
+        this.scene.traverseVisible(({ name }) => { if (name === "caravel") count++; });
+        return { count, at: { x: this.ship.position.x / VOXELS - 0.5, y: this.ship.position.z / VOXELS - 0.5 }, moored: this.moored };
+      },
       // 頼んだ形が全部置けたか。置けたら、組み立てにかかったミリ秒（まだなら null）。
-      moored: () => this.ship.visible,
       ready: () => (this.pending === 0 ? (this.readyAfter ?? null) : null),
       // 区画ごとの、建っている物。shape は建て方の印、at は真ん中（ボクセル）、opacity は濃さ。
       lots: () => [...this.slots].map(([name, { shape, standing }]) => ({

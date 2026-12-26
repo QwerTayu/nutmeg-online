@@ -5,7 +5,7 @@ import type { Figure } from "./rig";
 // 人ごとに部品の形を足し、毎フレーム、関節の行列を部品に写す。
 
 // はじめに空けておく広さ（およそ 8 人分）。足りなくなったら、町を出た人の跡を詰め、それでも足りなければ GROWTH 倍に広げる。
-const PARTS = 140, VERTICES = 128_000, INDICES = 192_000;
+const PARTS = 140, VERTICES = 40_000, INDICES = 60_000;
 const GROWTH = 1.5;
 
 type Part = { readonly joint: Group; readonly geometry: number; readonly instance: number };

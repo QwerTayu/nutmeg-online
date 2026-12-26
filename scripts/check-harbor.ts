@@ -90,6 +90,7 @@ async function screen(port: number): Promise<void> {
   check(guidePath != null, "案内人も扉まで歩ける");
   const visible = `window.avatarsOnScreen().some(a => a.memberId === "${other}")`;
   check(await page.waitFor(visible), "外で合流する");
+  check(await page.waitFor(`(() => { const t = document.getElementById("toast"); return !t.hidden && t.textContent === "案内人さんが船で着きました"; })()`, 8000), "初めて来た人の船が着くと、画面の上に知らせる");
   const dot = `#chart button[data-member-id="${other}"]`;
   const point = `document.querySelector('${dot}').style`;
   check(await page.waitFor('document.querySelectorAll("#map-corner #chart button").length === 2 && document.querySelector("#chart .you")'), "小さい地図に自分と相手の点がある");

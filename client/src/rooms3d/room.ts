@@ -1,26 +1,26 @@
-import { DAYLIGHT, type TownMap, type Workshop, colorHex, workshopId } from "@nutmeg/shared";
+import { DAYLIGHT, colorHex } from "@nutmeg/shared";
 import {
-  type BufferGeometry,
+  BufferAttribute,
+  BufferGeometry,
   Group,
   type Material,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   MeshLambertMaterial,
   PlaneGeometry,
   PointLight,
-  Quaternion,
   Raycaster,
-  type Scene,
+  Sphere,
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { color, createMaterials, lamps, solidify } from "../voxel/grid";
+import { color, createMaterials, lamps } from "../voxel/grid";
 import { font, text } from "../voxel/news";
-import { type Pane, type Part, type RoomPlan, type Screen, office, tavern, workshop } from "./rooms";
+import type { PackedPart, PackedRoom, PackedSkin } from "./pack";
+import type { Pane, Screen } from "./rooms";
 
-// 部屋の組み立て図（rooms.ts）を three.js の形にして、町の画面（client/src/town3d.ts）に出す。
-// 部屋に入ったときに作り、出たときに形・材質・絵を片付ける。
+// 組み立てた部屋（pack.ts）を、three.js の部品にする。重い計算はしないので、画面の側で、入ったその場で作れる。
+// 出し入れするのは indoors.ts。出たときに、形・材質・絵を片付ける。
 
 // 光は、町の画面と同じ昼（docs/design/tokens.json の daylight.day）。
 const DAY = DAYLIGHT.day;
@@ -58,8 +58,9 @@ const UP = new Vector3(0, 1, 0);
 // ふだんの材質と、透かしたときの材質。
 type Coat = { readonly plain: Material; readonly faded: Material };
 type Skin = { readonly mesh: Mesh; readonly coat: Coat };
+export const fadedOf = (plain: Material): Material => Object.assign(plain.clone(), { transparent: true, opacity: FADED, depthWrite: false });
 
-class Room {
+export class Room {
   readonly group = new Group();
   // 自分を隠すことのあるひとまとまり。look が今の見せ方。
   private readonly covers: { readonly group: Group; readonly skins: readonly Skin[]; readonly screens: readonly Screen[]; look: Look }[] = [];
@@ -68,14 +69,14 @@ class Room {
   private readonly glass = new MeshBasicMaterial({ color: DAY.mid });
   private readonly coats = new Map<Material, Coat>();
 
-  constructor(plan: RoomPlan) {
+  constructor(room: PackedRoom) {
     lamps(this.voxels, DAY.pane);
-    for (const part of plan.parts) {
+    for (const part of room.parts) {
       const { group, skins } = this.build(part);
       if (part.screens.length > 0) this.covers.push({ group, skins, screens: part.screens, look: "shown" });
       this.group.add(group);
     }
-    for (const { at, power, always } of plan.glows) {
+    for (const { at, power, always } of room.glows) {
       // 灯りの色。見本の #ffb45e は design-tokens にないので、窓の灯り（voxel/grid.ts）と同じ、いちばん近い灯りの素材の色を使う。
       const light = new PointLight(color("glow:0.75"), power * (always ? 30 + DAY.lamp * 90 : 12 + DAY.lamp * 150), REACH, DECAY);
       light.position.set(...at);
@@ -125,40 +126,36 @@ class Room {
   private coat(plain: Material): Coat {
     const made = this.coats.get(plain);
     if (made !== undefined) return made;
-    const faded = plain.clone();
-    Object.assign(faded, { transparent: true, opacity: FADED, depthWrite: false });
-    const coat = { plain, faded };
+    const coat = { plain, faded: fadedOf(plain) };
     this.coats.set(plain, coat);
     return coat;
   }
 
-  // ひとまとまりの物を、材質ごとに 1 つの Mesh にまとめる。描く回数は、中の物の数によらない。
-  private build({ at, pieces, glass, sign }: Part): { readonly group: Group; readonly skins: readonly Skin[] } {
-    const group = new Group(), skins: Skin[] = [], shapes = new Map<Material, BufferGeometry[]>();
-    const add = (material: Material, geometry: BufferGeometry) => { shapes.set(material, [...(shapes.get(material) ?? []), geometry]); };
-    for (const { grid, at } of pieces) {
-      for (const mesh of solidify(grid, this.voxels).children) {
-        if (!(mesh instanceof Mesh)) continue;
-        for (const [x, y, z, turn = 0, scale = 1] of at) {
-          const matrix = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(scale, scale, scale));
-          add(mesh.material, (mesh.geometry as BufferGeometry).clone().applyMatrix4(matrix));
-        }
-      }
-    }
-    for (const pane of glass) add(this.glass, plane(pane));
-    if (sign !== undefined) add(new MeshLambertMaterial({ map: lettering(sign.text) }), plane(sign));
-    for (const [material, geometries] of shapes) {
-      const mesh = new Mesh(mergeGeometries(geometries), material);
+  // ひとまとまりの物を、材質ごとに 1 つの Mesh にする。描く回数は、中の物の数によらない。
+  private build({ at, skins: packed, glass, sign }: PackedPart): { readonly group: Group; readonly skins: readonly Skin[] } {
+    const group = new Group(), skins: Skin[] = [];
+    const add = (material: Material, geometry: BufferGeometry) => {
+      const mesh = new Mesh(geometry, material);
       mesh.castShadow = mesh.receiveShadow = material === this.voxels.solid;
       group.add(mesh);
       skins.push({ mesh, coat: this.coat(material) });
-    }
+    };
+    for (const skin of packed) add(this.voxels[skin.kind], unpack(skin));
+    if (glass.length > 0) add(this.glass, mergeGeometries(glass.map(plane)));
+    if (sign !== undefined) add(new MeshLambertMaterial({ map: lettering(sign.text) }), plane(sign));
     group.position.set(at.x, 0, at.z);
     group.rotation.y = at.turn;
     return { group, skins };
   }
 }
 
+function unpack({ position, normal, color: tone, index, sphere: { center, radius } }: PackedSkin): BufferGeometry {
+  const geometry = new BufferGeometry();
+  for (const [name, array] of [["position", position], ["normal", normal], ["color", tone]] as const) geometry.setAttribute(name, new BufferAttribute(array, 3));
+  geometry.setIndex(new BufferAttribute(index, 1));
+  geometry.boundingSphere = new Sphere(new Vector3(...center), radius);
+  return geometry;
+}
 const plane = ({ x, y, z, w, h }: Pane): PlaneGeometry => new PlaneGeometry(w, h).translate(x, y, z);
 
 // 看板の文字。木の板に明るい字で書く。長い名前は、板に収まるまで字を小さくする。
@@ -173,43 +170,4 @@ function lettering(name: string) {
     g.textAlign = "center";
     g.fillText(name, 200, 50 + size * 0.345);
   });
-}
-
-// 自分のいるマップの部屋を 1 つだけ持つ。
-export class Rooms {
-  private readonly scene: Scene;
-  private shown: { readonly key: string; readonly room: Room; readonly ms: number } | undefined;
-
-  constructor(scene: Scene) {
-    this.scene = scene;
-  }
-
-  // map の部屋を出し、前の部屋を片付ける。部屋のないマップ（屋外）では、片付けるだけで false を返す。
-  // 町の地図が替わるたびに呼ばれるので、部屋の形が同じなら作り直さない。
-  show(map: TownMap, workshops: readonly Workshop[]): boolean {
-    const shop = workshops.find(s => workshopId(s.plot) === map.id);
-    const plan = shop !== undefined ? () => workshop(shop) : map.id === "tavern" ? tavern : map.id === "harbor-office" ? office : undefined;
-    const key = shop === undefined ? map.id : [map.id, shop.name, shop.kind, shop.color, shop.members, shop.stage].join("\n");
-    if (plan !== undefined && this.shown?.key === key) return true;
-    if (this.shown !== undefined) {
-      this.scene.remove(this.shown.room.group);
-      this.shown.room.dispose();
-      this.shown = undefined;
-    }
-    if (plan === undefined) return false;
-    const start = performance.now(), room = new Room(plan());
-    this.scene.add(room.group);
-    this.shown = { key, room, ms: performance.now() - start };
-    return true;
-  }
-
-  // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。
-  look(eye: Vector3, me: Vector3): void {
-    this.shown?.room.look(eye, me);
-  }
-
-  // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・組み立てにかかった時間（ms）。屋外では null。
-  drawn(eye: Vector3, me: Vector3): { readonly looks: readonly Look[]; readonly seen: number; readonly ms: number } | null {
-    return this.shown === undefined ? null : { looks: this.shown.room.looks(), seen: this.shown.room.seen(eye, me), ms: this.shown.ms };
-  }
 }

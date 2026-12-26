@@ -4,6 +4,7 @@ import { isRecord, parseJson } from "./json";
 import type { Motion, Path, Placed, Point } from "./motion";
 import { type StampId, isStampId, normalizeSay } from "./talk";
 import type { Visitor } from "./visits";
+import type { Voyage } from "./voyage";
 
 export type MemberId = string & { readonly __brand: "MemberId" };
 
@@ -38,11 +39,14 @@ export type ServerMessage =
       readonly news: readonly NewsItem[];
       // 船で着いた（初めて来たか、地図の配置が替わって保存した位置を捨てた）。画面は、船が入り江に入ってくるところから見せる。
       readonly byShip: boolean;
+      // 船で着いた人が乗っている航海。船がもう戻り始めていたか、満員なら付けない（自分の画面でだけ、短い船旅を見せる）。
+      readonly voyage?: Voyage;
     }
   // 活動 1 件で、設備が育ち、速報が出た。headline なら、画面の上にも速報を出す（PR のマージと、段が建ったとき）。
   | { readonly t: "workshops"; readonly workshops: Workshop[] }
   | { readonly t: "grew"; readonly workshops: Workshop[]; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
-  | { readonly t: "joined"; readonly presence: Presence }
+  // voyage は、この人が港の船に乗ったときだけ付ける。同じ船の、前に乗った人も入っている。
+  | { readonly t: "joined"; readonly presence: Presence; readonly voyage?: Voyage }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly decidedAt?: number; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }
   | { readonly t: "said"; readonly voice: SpeechVoice; readonly memberId: MemberId; readonly text: string; readonly at: number }

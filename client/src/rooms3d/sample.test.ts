@@ -1,9 +1,10 @@
-import { DAYLIGHT, OUTDOOR, TOWN, type TownMap, type Workshop, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
-import { type BufferGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Scene, Vector3 } from "three";
+import { DAYLIGHT, type Workshop } from "@nutmeg/shared";
+import { type BufferGeometry, Color, type Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { Grid } from "../voxel/grid";
 import * as furniture from "./furniture";
-import { Rooms } from "./room";
+import { type RoomOrder, packRoom } from "./pack";
+import { Room } from "./room";
 import * as rooms from "./rooms";
 
 // 写した家具と部屋が、見本（docs/design/voxel/src/）の JavaScript と同じ形を作るかを、同じ入力で両方を動かして比べる。
@@ -75,11 +76,7 @@ function moments(root: Group): number[] {
   });
   return sums;
 }
-function shownRoom(map: TownMap, shops: readonly Workshop[] = []): Group {
-  const scene = new Scene();
-  expect(new Rooms(scene).show(map, shops)).toBe(true);
-  return scene.children[0] instanceof Group ? scene.children[0] : expect.fail("部屋が出ていない");
-}
+const shownRoom = (order: RoomOrder): Group => new Room(packRoom(order)).group;
 function expectSameRoom(mine: Group, plan: rooms.RoomPlan, theirs: SampleRoom): void {
   const a = moments(mine), b = moments(theirs.g);
   expect(a[0]).toBe(b[0]);
@@ -97,8 +94,8 @@ describe("部屋は、見本と同じ形になる", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  test("案内所", () => expectSameRoom(shownRoom(TOWN.maps.get("harbor-office" as TownMap["id"])!), rooms.office(), sampleRooms.office()));
-  test("酒場", () => expectSameRoom(shownRoom(TOWN.maps.get("tavern" as TownMap["id"])!), rooms.tavern(), sampleRooms.tavern()));
+  test("案内所", () => expectSameRoom(shownRoom("office"), rooms.office(), sampleRooms.office()));
+  test("酒場", () => expectSameRoom(shownRoom("tavern"), rooms.tavern(), sampleRooms.tavern()));
   test.each([
     ["PJ", 1, 3, "sea", "#4d94b8"],
     ["PJ", 2, 6, "red", "#c25547"],
@@ -106,20 +103,14 @@ describe("部屋は、見本と同じ形になる", () => {
     ["TM", 1, 5, "green", "#427545"],
   ] as const)("工房 %s %i 段 %i 人", (kind, stage, members, material, color) => {
     const shop: Workshop = { plot: 4, name: "見本", kind, stage, members, color, built: 0, progress: 0 };
-    expectSameRoom(shownRoom(mapOf(withWorkshops(TOWN, [shop]), workshopId(4)), [shop]), rooms.workshop(shop), sampleRooms.workshop({ kind, stage, members, color: material }));
+    expectSameRoom(shownRoom(shop), rooms.workshop(shop), sampleRooms.workshop({ kind, stage, members, color: material }));
   });
 
   test("窓の硝子の色は、見本と同じ昼の空の色", () => {
     const colors: string[] = [];
-    shownRoom(TOWN.maps.get("tavern" as TownMap["id"])!).traverse(o => {
+    shownRoom("tavern").traverse(o => {
       if (o instanceof Mesh && o.material instanceof MeshBasicMaterial && !o.material.vertexColors) colors.push(o.material.color.getHexString());
     });
     expect(new Set(colors)).toEqual(new Set([new Color(DAYLIGHT.day.mid).getHexString()]));
-  });
-
-  test("屋外には部屋を出さない", () => {
-    const scene = new Scene();
-    expect(new Rooms(scene).show(OUTDOOR, [])).toBe(false);
-    expect(scene.children).toEqual([]);
   });
 });
