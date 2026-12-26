@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { CAME_KEY } from "../src/came-before";
 import type { Loading } from "../src/loading";
-import { loadingScreen } from "./inline";
+import { inlineLoading, loadingScreen } from "./inline";
 
 // index.html に書き込む船の画面を、偽の画面と時計で動かす。
 
@@ -95,4 +95,10 @@ test("途中で開けて設定を見せたあと、もう一度初めから出�
 test("動きを減らす設定では、進み具合で灯りだけを変える", () => {
   expect(open({ calm: true }).classes.has("calm")).toBe(true);
   expect(open().classes.has("calm")).toBe(false);
+});
+
+test("index.html に船の画面を入れられなければ、組み立てを止める", () => {
+  const { transformIndexHtml } = inlineLoading() as unknown as { transformIndexHtml: { handler: (html: string) => string } };
+  expect(transformIndexHtml.handler("<body><p></p></body>")).toContain("window.loading");
+  expect(() => transformIndexHtml.handler('<body class="town"></body>')).toThrow("<body>");
 });
