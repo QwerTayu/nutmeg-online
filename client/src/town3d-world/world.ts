@@ -80,6 +80,8 @@ export class TownWorld {
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
   // 頼んだ形のうち、まだ届いていない数。0 になったら、影の絵を描き直す。
   private pending = 0;
+  // 町を隠している間に町が変わり、影の絵が古くなったか。
+  private shadowsStale = false;
   private started = performance.now();
   private readyAfter: number | undefined;
 
@@ -137,13 +139,15 @@ export class TownWorld {
   // 屋外なら町を見せ、建物の中なら隠す。町の影の絵が、建物の中の物に落ちないようにする。
   show(outdoor: boolean): void {
     this.root.visible = outdoor;
+    if (outdoor && this.shadowsStale) this.refreshShadows();
     this.key.shadow.intensity = outdoor ? 1 : 0;
     this.rim.intensity = outdoor ? DAY.rim : 0;
   }
 
-  // 影の絵を、次のフレームで描き直す。毎フレームは呼ばない。
+  // 影の絵を、次のフレームで描き直す。毎フレームは呼ばない。建物の中では町を隠していて影が写らないので、外に出るまで待つ。
   private refreshShadows(): void {
-    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowsStale = !this.root.visible;
+    if (this.root.visible) this.renderer.shadowMap.needsUpdate = true;
   }
 
   // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいなければ undefined）。
