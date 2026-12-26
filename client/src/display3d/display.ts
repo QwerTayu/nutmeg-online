@@ -112,6 +112,7 @@ export class Display3D {
     };
     const display3d = {
       talks: () => this.talk.drawn(),
+      avoided: () => this.talk.avoided(),
       news: () => (this.board.visible ? this.news.drawn() : null),
       // 掲示板の文字の面の、4 つの角（左上・右上・左下・右下）。
       board: () => [[-31, 17], [31, 17], [-31, -17], [31, -17]].map(([x, y]) => onScreen(this.news.face.localToWorld(new Vector3(x, y, 0)))),

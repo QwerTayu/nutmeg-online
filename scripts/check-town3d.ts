@@ -727,6 +727,19 @@ async function talking(page: Page, me: string, friends: readonly { peer: Peer; i
   for (let i = 0; i < 2; i++) await page.click("#turn-left");
   await settled(page);
   check(await page.waitFor("window.display3d.talks().length === 0 && document.querySelectorAll('.talks > *').length === 0", 12000), "消えた吹き出しとスタンプは、ページに残さない");
+
+  // スピーカーの設定を開いたままパレットを開くと、回すボタンは隠れたままで、小さい地図だけが上へ動く。
+  await page.click("#speaker-choose");
+  await page.waitFor('!document.getElementById("speaker-panel").hidden');
+  await page.evaluate(`(() => { document.getElementById("say").value = "地図をよけます"; document.getElementById("talk").requestSubmit(); })()`);
+  await talkUntil(page, me, "t?.bubble?.text === '地図をよけます'");
+  await page.click("#stamp-button");
+  await page.waitFor('!document.getElementById("palette").hidden');
+  await nextFrame(page);
+  const map = await page.evaluate<{ top: number; avoided: number[] }>('({ top: document.getElementById("minimap").getBoundingClientRect().top - document.getElementById("game").getBoundingClientRect().top, avoided: window.display3d.avoided().map((box) => box.top) })');
+  check(map.avoided.some((top) => Math.abs(top - map.top) < 1), "パレットを開いて小さい地図が動くと、吹き出しは動いたあとの地図をよける", map);
+  await page.click("#stamp-button");
+  await page.waitFor('document.getElementById("palette").hidden');
 }
 
 // サーバーから知らせが届いたことにする。people と同じく、window.townSocket は open の前に覚えさせておく。
