@@ -115,7 +115,7 @@ input:is([type=checkbox],[type=radio]) { accent-color:var(--nm-role-accent); }
 .me { display:flex; gap:10px; align-items:center; padding:8px 8px 12px; border-bottom:1px solid var(--nm-role-surface-raised); margin-bottom:6px; }
 .me small { display:block; color:var(--nm-role-text-muted); font-size:var(--nm-font-caption); }
 #settings h3 { margin:0; padding:var(--nm-space-2) var(--nm-space-2) 0; color:var(--nm-role-text-muted); font-size:var(--nm-font-caption); font-weight:600; }
-#settings label, #menu > button:not([hidden]), #settings #push-open {
+#settings label, #menu > button, #settings #push-open {
   display:flex; gap:8px; align-items:center; min-height:var(--nm-size-touch); padding:0 var(--nm-space-2); border-radius:var(--nm-radius-control);
 }
 @media (hover:hover) { #settings label:has(input:enabled):hover { background:var(--nm-role-surface-raised); } }
@@ -136,6 +136,7 @@ input:is([type=checkbox],[type=radio]) { accent-color:var(--nm-role-accent); }
 #settings :is(#activity-error,#visits-error), #push-sheet #push-error, #menu #logout, #save-error { color:var(--nm-role-danger-text); }
 #menu > button, #settings #push-open { width:100%; background:transparent; }
 #settings #push-open::after { content:"›"; margin-left:auto; }
+#menu > button[hidden] { display:none; }
 #menu > button { border-top:1px solid var(--nm-role-surface-raised); border-radius:0; margin-top:4px; }
 #settings :disabled { opacity:.5; }
 #welcome, #push-sheet { width:min(370px, 100vw - var(--left) - var(--right)); max-height:90dvh; padding:var(--nm-space-4); }

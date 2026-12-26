@@ -49,8 +49,8 @@ import { type Groundwork, TownWorld } from "./town3d-world/world";
 import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
-// 町を three.js の 3D で描く画面。WebGL を作れない端末と、URL に ?town3d=0 を付けたときは、代わりに Phaser の 2D の町を出す（client/src/main.ts）。
-// 描くのは、マップの地面（マスごとの色の平らな面）と、人（client/src/people3d/people.ts）だけ。建物は、あとの PR で入れる。
+// 町を three.js の 3D で描く画面。WebGL を作れない端末と、メニューで 2D を選んだ端末、URL に ?town3d=0 を付けたときは、代わりに Phaser の 2D の町を出す（client/src/main.ts）。
+// 描くのは、屋外の町（town3d-world/）・建物の中（rooms3d/）・人（people3d/）・吹き出しや掲示板などの表示物（display3d/）。町の地面が届くまでは、マスごとの色の平らな面を出す。
 // 歩けるマス・道の探し方・サーバーとの同期・扉の出入りは、Phaser の画面（client/src/town-scene.ts）と同じ関数を使う。
 
 // 空と光は、昼の光（docs/design/tokens.json の daylight.day。見本と同じ値）。
