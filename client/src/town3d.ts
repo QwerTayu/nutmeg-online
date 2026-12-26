@@ -40,6 +40,7 @@ import { groundColors, groundPixels } from "./ground3d";
 import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
+import { Pace } from "./pace";
 import { People } from "./people3d/people";
 import { Rooms } from "./rooms3d/room";
 import { deviceRatio } from "./scale";
@@ -56,6 +57,8 @@ const DAY = DAYLIGHT.day;
 // 3D の canvas の細かさの上限（端末の px と CSS px の比）。見本と同じく 2 倍までにして、描く手間を抑える。
 // 掲示板に寄って止まっている間だけは、字がにじまないように、端末の細かさのまま描く（fit）。
 const MAX_PIXEL_RATIO = 2;
+// 1 秒に描く回数の上限。今は使わず、画面の更新のたびに描く。30 にすると、描く手間は 60 Hz の画面で半分、120 Hz の画面で 4 分の 1 になる。
+const MAX_FRAMES_PER_SECOND = Infinity;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
 const TURN_SPEED = 8;
 
@@ -198,7 +201,8 @@ export class Town3D {
     bars.observe(parent, { box: "border-box" });
     // 画面を回したときは、大きさが変わらなくても、切り欠きの分（safe-area）で欄の位置が変わる。
     window.addEventListener("resize", remeasure);
-    this.renderer.setAnimationLoop(time => this.frame(time));
+    const pace = new Pace(MAX_FRAMES_PER_SECOND);
+    this.renderer.setAnimationLoop(time => { if (pace.due(time)) this.frame(time); });
   }
 
   // カメラを 45 度の by 回分だけ回す。キーやジョイスティックを押したままなら、押している画面の向きに合わせて歩き直す。
