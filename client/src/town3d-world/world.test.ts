@@ -119,6 +119,28 @@ test("初めに何もできなくても、次に町が変わったときに、�
   expect(queue).toHaveLength(0);
 });
 
+test("画面に映る物から先に頼む。頼む物は、どこから見ても同じで、できなかった物の頼み直しも、映る物から先にする", async () => {
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  // 広場から北を見る。目の前に掲示板があり、酒場と、手前の右の工房 9 は映らない。
+  const feet = new Vector3(23.5 * 23, 0, 24.5 * 23), camera = new PerspectiveCamera(40, 390 / 844, 4, 9000);
+  camera.position.set(feet.x, 330, feet.z + 450);
+  camera.lookAt(feet);
+  camera.updateMatrixWorld();
+  const shops = [1, 9].map(plot => ({ ...shop, plot })), sorted = town(), plain = town(), names = ({ queue }: typeof plain) => queue.map(({ job }) => JSON.stringify(job));
+  plain.build(...shops);
+  const look = () => sorted.world.sync(withWorkshops(TOWN, shops), shops, { camera, feet });
+  for (let i = 0; i < 2; i++) {
+    look();
+    const asked = names(sorted), place = (part: string) => asked.findIndex(name => name.includes(part));
+    expect(asked.toSorted()).toEqual(names(plain).toSorted());
+    // 町の外の丘は、映る物のすぐあと。
+    expect(place("board")).toBeLessThan(place("outskirts"));
+    for (const hidden of ["tavern", "workshop", "caravel"]) expect(place(hidden), hidden).toBeGreaterThan(place("outskirts"));
+    for (const { fail } of sorted.queue.splice(0)) fail();
+    await settled();
+  }
+});
+
 test("町を建て終えたと言うのは、頼んだ形が全部届いてから。まだ何も頼んでいないうちは言わない", async () => {
   const { world, queue, build, finishAll } = town();
   await finishAll();

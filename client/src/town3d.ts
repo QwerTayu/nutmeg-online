@@ -245,7 +245,8 @@ export class Town3D {
     // 船で着く人は、降りるまで船の上に描く。自分が乗っていれば、カメラも船を追う。
     const riders = this.display.sail(me, now), aboard = this.town.you === null ? null : riders.get(this.town.you);
     this.people.show(this.here, now, riders);
-    if (me !== undefined) this.focus.copy(aboard?.feet ?? worldOf(positionAt(me.motion, now))).y += FOCUS_HEIGHT;
+    const feet = aboard?.feet ?? (me && worldOf(positionAt(me.motion, now)));
+    if (feet !== undefined) this.focus.copy(feet).y += FOCUS_HEIGHT;
 
     const goal = this.turns * TURN;
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
@@ -256,10 +257,10 @@ export class Town3D {
     // 町に入る（snapshot が届く）までは、工房と鐘楼の段が分からない。
     if (me !== undefined) {
       this.world.showBelfry(this.town.facility.stage);
-      this.world.sync(this.town.layout, this.town.workshops);
+      this.world.sync(this.town.layout, this.town.workshops, this.here.id === OUTDOOR.id && feet !== undefined ? { camera: this.camera, feet } : undefined);
     }
     // 掲示板に寄っている間は、自分を見せなくてよいので、半透明にした物を元に戻す。
-    this.world.frame(this.camera, this.display.reading ? undefined : aboard?.feet ?? (me && worldOf(positionAt(me.motion, now))), seconds);
+    this.world.frame(this.camera, this.display.reading ? undefined : feet, seconds);
     // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋には自分の床があるので隠す。
     if (this.ground !== undefined) this.ground.visible = !roomed && !(this.here.id === OUTDOOR.id && this.world.paved);
     this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);
