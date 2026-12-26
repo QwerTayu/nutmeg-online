@@ -735,9 +735,8 @@ async function talking(page: Page, me: string, friends: readonly { peer: Peer; i
   await talkUntil(page, me, "t?.bubble?.text === '地図をよけます'");
   await page.click("#stamp-button");
   await page.waitFor('!document.getElementById("palette").hidden');
-  await nextFrame(page);
-  const map = await page.evaluate<{ top: number; avoided: number[] }>('({ top: document.getElementById("minimap").getBoundingClientRect().top - document.getElementById("game").getBoundingClientRect().top, avoided: window.display3d.avoided().map((box) => box.top) })');
-  check(map.avoided.some((top) => Math.abs(top - map.top) < 1), "パレットを開いて小さい地図が動くと、吹き出しは動いたあとの地図をよける", map);
+  const map = '({ top: document.getElementById("minimap").getBoundingClientRect().top - document.getElementById("game").getBoundingClientRect().top, avoided: window.display3d.avoided().map((box) => box.top) })';
+  check(await page.waitFor(`(({ top, avoided }) => avoided.some((y) => Math.abs(y - top) < 1))(${map})`), "パレットを開いて小さい地図が動くと、吹き出しは動いたあとの地図をよける", await page.evaluate(map));
   await page.click("#stamp-button");
   await page.waitFor('document.getElementById("palette").hidden');
 }
