@@ -8,26 +8,29 @@ type Waiting = { readonly resolve: (value: never) => void; readonly reject: (rea
 // Worker の数。スマホでも空いている CPU の数に収める。
 const WORKERS = 2;
 export function makeBuilder(): Builder {
-  const crew = Array.from({ length: WORKERS }, () => {
-    const worker = new Worker(new URL("./shapes.worker.ts", import.meta.url), { type: "module", name: "town3d-world" }), waiting = new Map<number, Waiting>();
+  const crew = Array.from({ length: WORKERS }, () => ({ worker: undefined as Worker | undefined, waiting: new Map<number, Waiting>() }));
+  const hire = (member: (typeof crew)[number]): Worker => {
+    const { waiting } = member, worker = new Worker(new URL("./shapes.worker.ts", import.meta.url), { type: "module", name: "town3d-world" });
     worker.onmessage = ({ data }: MessageEvent<{ id: number; result: never } | { id: number; error: string }>) => {
       const { id } = data, job = waiting.get(id);
       if ("error" in data) job?.reject(new Error(`町を組み立てられない: ${data.error}`));
       else job?.resolve(data.result);
       waiting.delete(id);
     };
-    // Worker を読み込めなかったとき。待っている仕事を全部やめる。
+    // Worker を読み込めなかったとき。待っている仕事を全部やめる。この Worker はもう返事をしないので、次に頼まれたら作り直す。
     worker.onerror = event => {
+      worker.terminate();
+      member.worker = undefined;
       for (const { reject } of waiting.values()) reject(new Error(`町を組み立てられない: ${event.message}`));
       waiting.clear();
     };
-    return { worker, waiting };
-  });
+    return worker;
+  };
   let last = 0;
   return (name, ...args) => new Promise((resolve, reject) => {
     // 待っている仕事の少ない方に頼む
-    const { worker, waiting } = crew.reduce((a, b) => (b.waiting.size < a.waiting.size ? b : a));
-    waiting.set(++last, { resolve, reject });
+    const member = crew.reduce((a, b) => (b.waiting.size < a.waiting.size ? b : a)), worker = (member.worker ??= hire(member));
+    member.waiting.set(++last, { resolve, reject });
     worker.postMessage({ id: last, job: [name, ...args] as unknown as Job });
   });
 }
