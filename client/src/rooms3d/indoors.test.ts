@@ -36,11 +36,12 @@ function visit() {
   scene.add(people);
   // シェーダーを作るたびに、作った物と、そのときの点の光の数と霧を覚える。linked を false にすると、できあがらない。
   // used は、初めて使うときの処理をした数。1 つに cost ミリ秒かかる。
-  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true, used: 0, cost: 0 }, programs: unknown[] = [];
+  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true, used: 0, cost: 0, broken: false }, programs: unknown[] = [];
   const canvas = new EventTarget();
   const renderer = {
     domElement: canvas, info: { programs },
     compile: (target: Object3D, _: unknown, into: Scene) => {
+      if (gpu.broken) throw new Error("lost");
       let lights = 0;
       for (const root of new Set([target, into])) root.traverseVisible(o => { if (o instanceof PointLight) lights++; });
       compiled.push({ target, lights, fogged: into.fog !== null });
@@ -309,6 +310,17 @@ describe("シェーダー", () => {
     let lit = 0;
     standing()[0]!.traverseVisible(o => { if (o instanceof PointLight) lit++; });
     expect(lit).toBe(2);
+  });
+
+  test("作るのに失敗しても、町の霧と光を元に戻す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { scene, fog, people, gpu, queue, inside } = visit();
+    gpu.broken = true;
+    inside(OFFICE);
+    queue[0]!.fail();
+    await settled();
+    expect(() => inside(OFFICE)).toThrow("lost");
+    expect([scene.fog, scene.children]).toEqual([fog, [people]]);
   });
 
   test("描画がいったん止まって戻ったら、次に入る部屋の分を作り直す", async () => {

@@ -74,10 +74,13 @@ export class RoomShaders {
     for (const light of lit) light.visible = false;
     scene.add(glows);
     scene.fog = null;
-    for (const part of [spare, others]) renderer.compile(part, camera, scene);
-    scene.fog = fog;
-    scene.remove(glows);
-    for (const light of lit) light.visible = true;
+    try {
+      for (const part of [spare, others]) renderer.compile(part, camera, scene);
+    } finally {
+      scene.fog = fog;
+      scene.remove(glows);
+      for (const light of lit) light.visible = true;
+    }
     return (renderer.info.programs ?? []).filter(program => !before.has(program)) as unknown as readonly Program[];
   }
 }
