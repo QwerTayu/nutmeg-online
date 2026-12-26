@@ -1293,6 +1293,38 @@ async function throughDoorWhileReading(page: Page, me: string): Promise<void> {
   check(!now.reading && !now.back && now.chrome[2] === true, "部屋の中では、寄るのをやめている", now);
 }
 
+// 放置で開いたままにしても熱くならないように、毎フレームの仕事を小さく保つ。広場に立ち止まって、GPU に送る表の数と、描く量を数える。
+async function weight(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.sent = 0; { const { prototype } = WebGL2RenderingContext, send = prototype.bufferSubData; prototype.bufferSubData = function (...args) { window.sent++; return send.apply(this, args); }; }`,
+  });
+  const me = await open(page, "放置");
+  check(await canWalk(page), "放置: 3D の町を描き始める");
+  await walkOnMap(page, me, { x: 20, y: 21 });
+  await mouseAway(page);
+  // 動く物の表は、鴎（羽を上げた形と下げた形）と煙の 3 つ。木や街灯などの場所は、カメラが止まっている間は送り直さない。
+  const perFrame = () => page.evaluate<number[]>(`new Promise((done) => {
+    const counts = [];
+    let at = window.drawnAt, before = window.sent;
+    const look = () => {
+      if (window.drawnAt !== at) { counts.push(window.sent - before); at = window.drawnAt; before = window.sent; }
+      if (counts.length < 6) requestAnimationFrame(look); else done(counts.slice(1));
+    };
+    requestAnimationFrame(look);
+  })`);
+  const still = await perFrame();
+  check(Math.max(...still) <= 3, "立ち止まっている間に毎フレーム GPU に送る表は、動く物の 3 つだけ", still);
+  const { triangles } = await page.evaluate<{ triangles: number }>("({ triangles: window.town3d.info().triangles })");
+  check(triangles < 230_000, `広場に 1 人で立っているときの三角形 ${triangles} 個`, triangles);
+  await page.click("#turn-right");
+  const turned = await perFrame();
+  check(Math.max(...turned) > 3, "カメラを回すと、映る木や街灯を並べ直して送る", turned);
+  await settled(page);
+  await shot(page, "plaza-right-45");
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
@@ -1312,6 +1344,7 @@ await withChrome("check-town3d", async (port) => {
   // 屋外の町を描き続けるタブを残すと、込んだ機械では、次のタブが動けない。
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
   await rooms(port);
+  await weight(port);
 }, WEBGL_FLAGS);
 console.log("すべて ok");
 process.exit(0);
