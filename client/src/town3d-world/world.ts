@@ -110,6 +110,8 @@ export class TownWorld {
     this.light(scene);
     // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵は消えている。three.js は描き直さない。
     renderer.domElement.addEventListener("webglcontextrestored", () => this.refreshShadows());
+    // 海はいちばん後に描く。広い面なので、先に描くと、町に隠れるところの色まで計算してしまう。
+    this.water.mesh.renderOrder = 2;
     this.root.add(this.water.mesh, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
@@ -325,6 +327,8 @@ export class TownWorld {
     g.setIndex(index);
     const ground = new Mesh(g, new MeshLambertMaterial({ map }));
     ground.receiveShadow = true;
+    // 地面は、建物や人のあと、海の前に描く。
+    ground.renderOrder = 1;
     this.root.add(ground);
     this.paved = true;
   }

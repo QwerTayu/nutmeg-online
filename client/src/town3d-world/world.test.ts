@@ -100,6 +100,20 @@ test("形が 1 つもできなくても、毎フレーム材質を作り直さ�
   expect(compiled).toHaveLength(once);
 });
 
+test("広い面の地面と海は、町の物のあとに描く", async () => {
+  const { scene, build, finishAll } = town();
+  build(shop);
+  await finishAll();
+  const all = meshes(scene), flat = (mesh: Mesh) => {
+    mesh.geometry.computeBoundingBox();
+    const { x, y, z } = mesh.geometry.boundingBox!.getSize(new Vector3());
+    return y < 0.001 ? x * z : 0;
+  };
+  const [sea, ground] = [...all].sort((a, b) => flat(b) - flat(a));
+  expect(sea!.renderOrder).toBeGreaterThan(ground!.renderOrder);
+  for (const mesh of all) if (mesh !== sea && mesh !== ground) expect(mesh.renderOrder).toBeLessThan(ground!.renderOrder);
+});
+
 test("部屋の中にいる間に町ができあがっても、外に出たときに影を描き直す", async () => {
   const { world, shadowMap, build, finishAll } = town();
   shadowMap.needsUpdate = false;
