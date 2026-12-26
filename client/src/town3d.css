@@ -11,7 +11,8 @@
   display: flex;
   gap: 8px;
 }
-#turn button { width: var(--nm-size-touch); padding: 0; justify-content: center; }
+/* 続けて押しても、ブラウザに画面を拡大させない。 */
+#turn button { width: var(--nm-size-touch); padding: 0; justify-content: center; touch-action: manipulation; }
 #turn button, #board-back {
   height: var(--nm-size-touch);
   box-sizing: border-box;
