@@ -1,5 +1,5 @@
 import { OUTDOOR, TOWN, type Workshop, withWorkshops } from "@nutmeg/shared";
-import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from "three";
+import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, expect, test, vi } from "vitest";
 import { BOARD, centerOf } from "./places";
 import { type Job, work } from "./shapes";
@@ -124,4 +124,14 @@ test("同じ形の工房を頼み直したら、前に頼んだ方があとか�
   first!.finish();
   await settled();
   expect(drawn).toEqual([]);
+});
+
+test("掲示板の後ろに立つと、あとから付けた文字の面も一緒に半透明になる", async () => {
+  const { world, build, finishAll, standBehind } = town(), face = new Mesh(new PlaneGeometry(62, 34), new MeshLambertMaterial());
+  build();
+  await finishAll();
+  world.board.add(face);
+  standBehind(BOARD, 40);
+  expect(meshes(world.board).length).toBeGreaterThan(1);
+  for (const { material } of meshes(world.board)) expect(material.opacity).toBeCloseTo(0.16);
 });

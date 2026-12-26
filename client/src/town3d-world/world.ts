@@ -310,7 +310,7 @@ export class TownWorld {
   }
 
   // 物を 1 つ、parent の中の (x, z) に置く。
-  private stand(packed: PackedShape, x: number, z: number, parent: Object3D = this.root): Standing {
+  private stand(packed: PackedShape, x: number, z: number, parent: Group = this.root): Standing {
     const group = new Group(), shape = unpackShape(packed, this.materials), bounds = boundsOf(shape), a = new Vector3(), b = new Vector3();
     for (const part of [...shape.children]) {
       part.layers.enable(CASTER_LAYER);
@@ -323,7 +323,8 @@ export class TownWorld {
       get center() { return group.localToWorld(bounds.center.clone()); },
       radius: bounds.radius,
       blockedAt: (from, to) => blockedAt(packed.bulk, group.worldToLocal(a.copy(from)), group.worldToLocal(b.copy(to))),
-      fade: fader(group),
+      // 掲示板の文字のように、親にじかに付けた物も一緒に薄くする。
+      fade: fader(parent === this.root ? group : parent),
     };
     this.veil.add(veiled);
     return { group, veiled };
