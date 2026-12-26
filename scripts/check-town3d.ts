@@ -591,6 +591,31 @@ async function turnWhileHeld(page: Page, me: string): Promise<void> {
 }
 
 // 全体マップで広場まで歩き、右に 90 度回して、元に戻す。
+// 丘のすぐ下の道に立って北から見下ろすと、丘に穴が開いて自分が見え、穴の中のマスも押せる。丘の上へは、石段を通って上る。
+async function hill(page: Page, me: string): Promise<void> {
+  const drawnFeet = async (tile: Tile) => {
+    const { x, y } = await page.evaluate<Point>(`window.tileOnScreen(${JSON.stringify(tile)})`), head = (await personDrawn(page, me))?.head;
+    return head !== null && head !== undefined && Math.abs(head.x - x) < 16 && y - head.y > 40 && y - head.y < 100;
+  };
+  await walkOnMap(page, me, { x: 22, y: 12 });
+  check(!(await page.evaluate<boolean>("window.townWorld.hole()")), "南から見れば、丘に穴は開かない");
+  for (let i = 0; i < 4; i++) await page.click("#turn-left");
+  await settled(page);
+  check(await page.waitFor("window.townWorld.hole()"), "北から見下ろすと、自分を隠す丘に穴が開く");
+  await shot(page, "hill-hole");
+  await clickTile(page, me, { x: 23, y: 12 });
+  check(await standsAt(page, OUTDOOR.id, { x: 23, y: 12 }), "穴の中に見えるマスを押すと、そこへ歩く");
+  for (let i = 0; i < 4; i++) await page.click("#turn-right");
+  await settled(page);
+  check(await page.waitFor("!window.townWorld.hole()"), "南からに戻すと、穴が閉じる");
+  await walkOnMap(page, me, { x: 26, y: 10 });
+  check(await drawnFeet({ x: 26, y: 10 }), "石段の途中では、段の上に立つ");
+  await shot(page, "hill-stairs");
+  await clickTile(page, me, { x: 27, y: 6 });
+  check((await standsAt(page, OUTDOOR.id, { x: 27, y: 6 })) && (await drawnFeet({ x: 27, y: 6 })), "丘の上のマスを押すと、石段を上って、丘の上に立つ");
+  await shot(page, "hill-top");
+}
+
 async function plaza(page: Page, me: string): Promise<void> {
   const tile = await walkOnMap(page, me, { x: 20, y: 21 });
   check((await page.evaluate<{ area: string }>("window.whereAmI()")).area === "広場", "広場に着く", tile);
@@ -1791,6 +1816,7 @@ await withChrome("check-town3d", async (port) => {
   await fogBeyondFeet(page);
   await keyboardTurns(page);
   await turnWhileHeld(page, me);
+  await hill(page, me);
   await plaza(page, me);
   await tavern(page, me);
   // 屋外の町を描き続けるタブを残すと、込んだ機械では、次のタブが動けない。

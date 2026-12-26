@@ -1,6 +1,6 @@
 import { Box3, Frustum, Matrix4, type PerspectiveCamera, type Vector3 } from "three";
 import { VOXELS } from "../view3d";
-import { SIZE } from "./land";
+import { SIZE, floorAt } from "./relief";
 
 // 町の物の形を、Worker に頼む順番。画面に映る物を先に、その中では自分に近い物を先に頼む。
 // Worker は頼まれた順に作る（shapes.worker.ts）。映らない酒場を先に頼むと、そのあいだ、目の前の物が出ない。
@@ -25,8 +25,9 @@ export function rankFrom(view: View | undefined): (spots: readonly Spot[]) => nu
   return spots => {
     let best = spots.length === 0 ? HIDDEN - 1 : Infinity;
     for (const { x, z, width, depth, height } of spots) {
-      box.min.set(x - width / 2, 0, z - depth / 2);
-      box.max.set(x + width / 2, height, z + depth / 2);
+      const floor = floorAt(x, z);
+      box.min.set(x - width / 2, floor, z - depth / 2);
+      box.max.set(x + width / 2, floor + height, z + depth / 2);
       best = Math.min(best, Math.hypot(x - feet.x, z - feet.z) + (frustum.intersectsBox(box) ? 0 : HIDDEN));
     }
     return best;

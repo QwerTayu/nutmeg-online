@@ -248,9 +248,11 @@ test("広い面の地面と海は、町の物のあとに描く", async () => {
     const { x, y, z } = mesh.geometry.boundingBox!.getSize(new Vector3());
     return y < 0.001 ? x * z : 0;
   };
-  const [sea, ground] = [...all].sort((a, b) => flat(b) - flat(a));
-  expect(sea!.renderOrder).toBeGreaterThan(ground!.renderOrder);
-  for (const mesh of all) if (mesh !== sea && mesh !== ground) expect(mesh.renderOrder).toBeLessThan(ground!.renderOrder);
+  // 地面は、丘の上と、その下の 2 枚
+  const [sea, low, hill, ...rest] = [...all].sort((a, b) => flat(b) - flat(a));
+  expect(hill!.renderOrder).toBe(low!.renderOrder);
+  expect(sea!.renderOrder).toBeGreaterThan(low!.renderOrder);
+  for (const mesh of rest) expect(mesh.renderOrder).toBeLessThan(low!.renderOrder);
 });
 
 test("部屋の中にいる間に町ができあがっても、外に出たときに影を描き直す", async () => {

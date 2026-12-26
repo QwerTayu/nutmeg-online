@@ -1,7 +1,8 @@
 import { DAYLIGHT } from "@nutmeg/shared";
 import { Color, DataTexture, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, RedFormat, type Texture } from "three";
 import { color } from "../voxel/grid";
-import { SHORE, SIZE, WATER } from "./land";
+import { SHORE, WATER } from "./land";
+import { SIZE } from "./relief";
 
 // 海。3 ボクセルごとの升で色を決め、筋の波と、岸の泡を動かす。見本（docs/design/voxel/src/air.js の sea）を写したもの。
 // 見本との違い: 地図の左上の角が原点。昼の光だけ。泡の色 vec3(0.96, 0.97, 0.94) は design-tokens にないので、石灰の素材のいちばん明るい段で代える。

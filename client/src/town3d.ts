@@ -46,7 +46,8 @@ import { People } from "./people3d/people";
 import { Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
 import { type Groundwork, TownWorld } from "./town3d-world/world";
-import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
+import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep } from "./view3d";
+import { feetAt } from "./town3d-world/relief";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面。WebGL を作れない端末と、メニューで 2D を選んだ端末、URL に ?town3d=0 を付けたときは、代わりに Phaser の 2D の町を出す（client/src/main.ts）。
@@ -133,7 +134,7 @@ export class Town3D {
     key.position.set(...DAY.sun);
     this.scene.add(hemi, key);
     this.world = new TownWorld(this.scene, renderer, key, ground);
-    this.people = new People(parent, this.renderer.domElement, this.scene, town);
+    this.people = new People(parent, this.renderer.domElement, this.scene, town, (eye, at) => this.world.cutFrom(eye, at));
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
     this.rooms = new Rooms(parent, renderer, this.camera, this.scene, this.people.root);
 
@@ -151,6 +152,7 @@ export class Town3D {
         this.camera,
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
+        this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : undefined,
       );
       if (tile !== null) this.walkTo(tile);
     });
@@ -171,7 +173,7 @@ export class Town3D {
     if (import.meta.env.DEV) {
       const tileOnScreen = (tile: Tile) => {
         const rect = this.renderer.domElement.getBoundingClientRect();
-        const at = worldOf(tile).project(this.camera);
+        const at = feetAt(this.here.id, tile).project(this.camera);
         return { x: rect.left + ((at.x + 1) / 2) * rect.width, y: rect.top + ((1 - at.y) / 2) * rect.height };
       };
       const whereAmI = () => {
@@ -256,7 +258,7 @@ export class Town3D {
     // 船で着く人は、降りるまで船の上に描く。自分が乗っていれば、カメラも船を追う。
     const riders = this.display.sail(me, now, this.loading.over), aboard = this.town.you === null ? null : riders.get(this.town.you);
     this.people.show(this.here, now, riders);
-    const feet = aboard?.feet ?? (me && worldOf(positionAt(me.motion, now)));
+    const feet = aboard?.feet ?? (me && feetAt(me.map, positionAt(me.motion, now)));
     if (feet !== undefined) this.focus.copy(feet).y += FOCUS_HEIGHT;
 
     const goal = this.turns * TURN;
@@ -297,7 +299,7 @@ export class Town3D {
     // 画面に映っていない人は数えない。町に人がいる間は、ボットがどこかを歩いている。
     for (const { map, motion } of this.town.members.values()) {
       if (map !== this.here.id || now >= walkEndsAt(motion)) continue;
-      const at = worldOf(positionAt(motion, now)).project(this.camera);
+      const at = feetAt(map, positionAt(motion, now)).project(this.camera);
       if (at.z < 1 && Math.abs(at.x) < EDGE && Math.abs(at.y) < EDGE) return true;
     }
     return false;

@@ -23,15 +23,17 @@ import {
   Vector3,
   type WebGLRenderer,
 } from "three";
-import { VOXELS, worldOf } from "../view3d";
+import { type Relief, VOXELS, worldOf } from "../view3d";
 import { type Placement, type VoxelMaterials, color, createMaterials } from "../voxel/grid";
 import { siteBoardAt } from "./buildings";
 import { type Builder, makeBuilder } from "./builder";
 import { caravel } from "./harbor";
 import { dropLabel, siteLabel, workshopLabel } from "./labels";
-import { SIZE, TILES, TURF, strips } from "./land";
+import { Cutaway } from "./cutaway";
+import { type Strip, TURF, cellar, strips } from "./land";
 import { HIDDEN, type Spot, type View, rankFrom, small } from "./order";
 import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
+import { RELIEF, SIZE, TILES, floorAt } from "./relief";
 import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
 import { type Sea, sea } from "./sea";
 import { type PackedShape, blockedAt, packShape, unpackShape } from "./shape";
@@ -96,6 +98,9 @@ export class TownWorld {
   readonly tower = new Group();
   private readonly root = new Group();
   private readonly materials: VoxelMaterials = createMaterials();
+  // 丘のうち、自分を隠したら穴を開けるところ。
+  private readonly cutaway = new Cutaway();
+  private readonly cutMaterials: VoxelMaterials = createMaterials();
   private readonly builder: Builder;
   private readonly veil = new Veil();
   private readonly scatters: Scatter[] = [];
@@ -144,6 +149,8 @@ export class TownWorld {
     this.builder = ground.builder;
     // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
     this.materials.solid.shadowSide = FrontSide;
+    this.cutMaterials.solid.shadowSide = FrontSide;
+    this.cutaway.wrap(this.cutMaterials.solid);
     this.light(scene);
     // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵と、先に作ったシェーダーは消えている。three.js は作り直さない。
     renderer.domElement.addEventListener("webglcontextrestored", () => {
@@ -271,6 +278,16 @@ export class TownWorld {
     return this.veil.hides(from, to, this.boardVeiled);
   }
 
+  // 町の地面の高低。eye から見て、丘に開けた穴の中では、穴の底の高さにする。
+  reliefFrom(eye: Vector3): Relief {
+    const at = new Vector3();
+    return { top: RELIEF.top, at: (x, z) => (this.cutaway.gone(eye, at.set(x, floorAt(x, z), z)) ? 0 : at.y) };
+  }
+  // eye から見た点 at が、丘に開けた穴の中にあって、描かれていないか。
+  cutFrom(eye: Vector3, at: Vector3): boolean {
+    return this.cutaway.gone(eye, at);
+  }
+
   // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいないときと、自分を見せなくてよいときは undefined）。
   frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
     if (!this.root.visible) return;
@@ -278,6 +295,7 @@ export class TownWorld {
     this.water.tick(this.time);
     for (const move of this.movers) move(this.time);
     this.veil.update(camera, feet, seconds);
+    this.cutaway.update(camera, feet, seconds);
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const moved = !this.view.equals(this.seen);
     if (moved) this.frustum.setFromProjectionMatrix(this.seen.copy(this.view));
@@ -375,7 +393,7 @@ export class TownWorld {
     this.furnished = true;
     this.place(() => builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; }, [{ x: BOARD[0], z: BOARD[1], width: 4 * VOXELS, depth: 2 * VOXELS, height: 90 }]);
     if (this.hull.children.length === 0) this.place(() => builder("shape", ["caravel"]), packed => this.launch(packed), [{ x: BERTH[0], z: BERTH[1], width: 80, depth: 180, height: 170 }]);
-    for (const { recipe, at, shadow, veil } of scattered()) this.scatter(recipe, at, { shadow: shadow ?? true, veil: veil ?? false });
+    for (const { recipe, at, shadow = true, veil = false, cut = false } of scattered()) this.scatter(recipe, at, { shadow, veil, cut });
     BOATS.forEach(([kind, at], i) => this.place(() => builder("shape", ["boat", kind]), packed => {
       const { group } = this.stand(packed, at[0], at[2]);
       group.rotation.y = at[3] ?? 0;
@@ -400,17 +418,17 @@ export class TownWorld {
       const map = new DataTexture(turfPixels, TURF, TURF);
       map.wrapS = map.wrapT = RepeatWrapping;
       crisp(map);
-      const grass = new MeshLambertMaterial({ map, vertexColors: true });
-      for (const { position, normal, uv, color: tone, index } of blocks) {
+      const grass = new MeshLambertMaterial({ map, vertexColors: true }), cut = this.cutaway.wrap(grass.clone());
+      for (const { cliff, position, normal, uv, color: tone, index } of blocks) {
         const g = new BufferGeometry();
         g.setAttribute("position", new BufferAttribute(position, 3));
         g.setAttribute("normal", new BufferAttribute(normal, 4, true));
         g.setAttribute("uv", new BufferAttribute(uv, 2));
         g.setAttribute("color", new BufferAttribute(tone, 3));
         g.setIndex(new BufferAttribute(index, 1));
-        this.root.add(new Mesh(g, grass));
+        this.root.add(new Mesh(g, cliff ? cut : grass));
       }
-      for (const [kinds, at] of [[farHouses, homes], [farTrees, trees]] as const) kinds.forEach((packed, i) => this.spread(packed, at.filter((_, k) => k % kinds.length === i), { shadow: false, veil: true }));
+      for (const [kinds, at] of [[farHouses, homes], [farTrees, trees]] as const) kinds.forEach((packed, i) => this.spread(packed, at.filter((_, k) => k % kinds.length === i), { shadow: false, veil: true, cut: false }));
     });
     this.fly();
     this.smoke();
@@ -421,10 +439,16 @@ export class TownWorld {
     const map = new DataTexture(data, SIZE, SIZE);
     map.colorSpace = SRGBColorSpace;
     crisp(map);
-    const list = strips(), position = new Float32Array(list.length * 12), uv = new Float32Array(list.length * 8), normal = new Int8Array(list.length * 16), index: number[] = [];
-    list.forEach(([x, y, w], i) => {
+    const { hill, low } = strips();
+    this.lay([...low, ...cellar()], new MeshLambertMaterial({ map }));
+    this.lay(hill, this.cutaway.wrap(new MeshLambertMaterial({ map })));
+    this.paved = true;
+  }
+  private lay(list: readonly Strip[], material: Material): void {
+    const position = new Float32Array(list.length * 12), uv = new Float32Array(list.length * 8), normal = new Int8Array(list.length * 16), index: number[] = [];
+    list.forEach(([x, y, w, level], i) => {
       [[x, y], [x, y + 1], [x + w, y + 1], [x + w, y]].forEach(([a = 0, b = 0], k) => {
-        position.set([(a / TILES) * SIZE, 0, (b / TILES) * SIZE], (i * 4 + k) * 3);
+        position.set([(a / TILES) * SIZE, level, (b / TILES) * SIZE], (i * 4 + k) * 3);
         uv.set([a / TILES, b / TILES], (i * 4 + k) * 2);
         normal.set([0, 127, 0, 0], (i * 4 + k) * 4);
       });
@@ -435,34 +459,33 @@ export class TownWorld {
     g.setAttribute("uv", new BufferAttribute(uv, 2));
     g.setAttribute("normal", new BufferAttribute(normal, 4, true));
     g.setIndex(index);
-    const ground = new Mesh(g, new MeshLambertMaterial({ map }));
+    const ground = new Mesh(g, material);
     ground.receiveShadow = true;
     // 地面は、建物や人のあと、海の前に描く。
     ground.renderOrder = 1;
     this.root.add(ground);
-    this.paved = true;
   }
 
   // 同じ形を、at の全部に置く。
-  private scatter(recipe: Recipe, at: readonly Placement[], options: { shadow: boolean; veil: boolean }): void {
+  private scatter(recipe: Recipe, at: readonly Placement[], options: { shadow: boolean; veil: boolean; cut: boolean }): void {
     if (at.length === 0) return;
     this.place(() => this.builder("shape", recipe), packed => this.spread(packed, at, options), at.map(([x, , z]) => small(x, z)));
   }
-  private spread(packed: PackedShape, at: readonly Placement[], { shadow, veil }: { shadow: boolean; veil: boolean }): void {
-    const scatter = new Scatter(unpackShape(packed, this.materials), packed.bulk, at, { shadow });
+  private spread(packed: PackedShape, at: readonly Placement[], { shadow, veil, cut }: { shadow: boolean; veil: boolean; cut: boolean }): void {
+    const scatter = new Scatter(unpackShape(packed, cut ? this.cutMaterials : this.materials), packed.bulk, at, { shadow });
     this.root.add(scatter.group);
     this.scatters.push(scatter);
     if (veil) for (const thing of scatter.veiled) this.veil.add(thing);
   }
 
-  // 物を 1 つ、parent の中の (x, z) に置く。hides が false の間は、自分を隠しても半透明にしない。
+  // 物を 1 つ、parent の中の (x, z) に置く。町にじかに置くときは、地面の上。hides が false の間は、自分を隠しても半透明にしない。
   private stand(packed: PackedShape, x: number, z: number, parent: Group = this.root, hides: () => boolean = () => true): Standing {
     const group = new Group(), shape = unpackShape(packed, this.materials), bounds = boundsOf(shape), a = new Vector3(), b = new Vector3();
     for (const part of [...shape.children]) {
       part.layers.enable(CASTER_LAYER);
       group.add(part);
     }
-    group.position.set(x, 0, z);
+    group.position.set(x, parent === this.root ? floorAt(x, z) : 0, z);
     parent.add(group);
     const veiled: Veiled = {
       // 物も親も動く（船）ので、当たるかを調べるときの場所で決める。
@@ -597,6 +620,8 @@ export class TownWorld {
         name, shape, at: standing === undefined ? null : [standing.group.position.x, standing.group.position.z], opacity: standing === undefined ? null : this.veil.opacity(standing.veiled),
       })),
       belfry: () => ({ stage: this.belfryStage, standing: this.belfry !== undefined, opacity: this.belfry === undefined ? null : this.veil.opacity(this.belfry.veiled) }),
+      // 丘に、自分を見せる穴が開いているか。
+      hole: () => this.cutaway.open,
       // 作ったシェーダーの数。半透明にしたときに増えると、画面が一瞬止まる。
       programs: () => this.renderer.info.programs?.length ?? 0,
       // 半透明になっている物の数と、いちばん近いものまでの距離。

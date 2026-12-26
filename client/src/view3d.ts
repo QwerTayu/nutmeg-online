@@ -59,14 +59,22 @@ export function tileAtWorld(x: number, z: number): Tile {
   return { x: Math.floor(x / VOXELS), y: Math.floor(z / VOXELS) };
 }
 
-const ground = new Plane(new Vector3(0, 1, 0), 0);
+// 地面の高低。top はいちばん高いところ、at は 3D の点 (x, z) の地面の高さ。
+export type Relief = { readonly top: number; readonly at: (x: number, z: number) => number };
+const FLAT: Relief = { top: 0, at: () => 0 };
+// 光線が地面に当たるところを探す刻み（ボクセル）。
+const STRIDE = 1;
 const caster = new Raycaster();
 
 // 画面の点（-1〜1 の正規化した座標。x は右、y は上が正）から地面へ光線を出し、当たったマスを返す。空を指したときは null。
-export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number): Tile | null {
+export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number, relief = FLAT): Tile | null {
   caster.setFromCamera(new Vector2(ndcX, ndcY), camera);
-  const hit = caster.ray.intersectPlane(ground, new Vector3());
-  return hit === null ? null : tileAtWorld(hit.x, hit.z);
+  // カメラは、いつもいちばん高い地面より上にある。その高さから高さ 0 まで、光線をたどる。
+  const at = caster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -relief.top), new Vector3());
+  if (at === null) return null;
+  const stride = caster.ray.direction.clone().multiplyScalar(STRIDE);
+  while (at.y > relief.at(at.x, at.z)) at.add(stride);
+  return tileAtWorld(at.x, at.z);
 }
 
 // 画面の上で見た向き（キーとジョイスティックの 8 方向。x は右、y は下が正）を、カメラを turns 回（45 度ずつ）回した分だけ回し、

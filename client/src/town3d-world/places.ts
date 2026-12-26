@@ -1,6 +1,7 @@
 import { OUTDOOR, WORLD_SCALE, type Lot, type TileRect, TOWN } from "@nutmeg/shared";
 import { type Placement, hash } from "../voxel/grid";
-import { TILES, WATER, kindAt, shoreEdges } from "./land";
+import { WATER, hillEdges, shoreEdges } from "./land";
+import { HILL_ROWS, STAIRS, TILES, floorAt, kindAt, levelAt } from "./relief";
 import type { Recipe } from "./shapes";
 
 // 町に置く物と、その場所。見本（docs/design/voxel/src/world.js の world）の配置を、今の地図に合わせたもの。
@@ -10,8 +11,8 @@ import type { Recipe } from "./shapes";
 // - 道しるべは、腕が人の頭の高さに張り出すので、モニターの敷地の空きに立てる。
 
 const TILE = WORLD_SCALE.voxelsPerTile;
-// マスの数（小数も使う）で書いた場所を、ボクセルにする。整数はマスの左上の角。
-const at = (x: number, y: number, height = 0, turn = 0, scale = 1): Placement => [x * TILE, height, y * TILE, turn, scale];
+// マスの数（小数も使う）で書いた場所を、ボクセルにする。整数はマスの左上の角。高さを書かなければ、地面の上。
+const at = (x: number, y: number, height = floorAt(x * TILE, y * TILE), turn = 0, scale = 1): Placement => [x * TILE, height, y * TILE, turn, scale];
 // マスの四角の真ん中。
 export const centerOf = ({ x, y, width, height }: TileRect): readonly [x: number, z: number] => [(x + width / 2) * TILE, (y + height / 2) * TILE];
 
@@ -34,6 +35,8 @@ type Scattered = {
   readonly shadow?: boolean;
   // 自分を隠したら、半透明にするか。人の背より低い物と細い物は、しない。
   readonly veil?: boolean;
+  // 自分を隠したら、丸く穴を開けるか（cutaway.ts）。丘の壁と、丘に生えた花。
+  readonly cut?: boolean;
 };
 
 const everyTile = (use: (x: number, y: number, kind: string) => void) => {
@@ -45,7 +48,7 @@ function trees(): Scattered[] {
   everyTile((x, y, kind) => {
     if (kind !== "tree") return;
     const r = hash(x, y, 61);
-    kinds[r < 0.34 ? 2 : r < 0.6 ? 0 : r < 0.82 ? 1 : 3]!.push(at(x + 0.5, y + 0.5, 0, r * 40, 0.85 + hash(x, y, 62) * 0.35));
+    kinds[r < 0.34 ? 2 : r < 0.6 ? 0 : r < 0.82 ? 1 : 3]!.push(at(x + 0.5, y + 0.5, levelAt(y), r * 40, 0.85 + hash(x, y, 62) * 0.35));
   });
   const recipes: readonly Recipe[] = [["tree", 0], ["tree", 1], ["cypress"], ["tree", 4]];
   return recipes.map((recipe, i) => ({ recipe, at: kinds[i]!, veil: true }));
@@ -53,9 +56,9 @@ function trees(): Scattered[] {
 function beds(): Scattered[] {
   const kinds: Placement[][] = [[], [], []];
   everyTile((x, y, kind) => {
-    if ((kind === "grass" || kind === "hill") && hash(x, y, 63) > 0.72) kinds[Math.floor(hash(x, y, 64) * 3)]!.push([(x + 0.5) * TILE + 4, 0, (y + 0.5) * TILE, hash(x, y, 65) * 6, 1]);
+    if ((kind === "grass" || kind === "hill") && hash(x, y, 63) > 0.72) kinds[Math.floor(hash(x, y, 64) * 3)]!.push([(x + 0.5) * TILE + 4, levelAt(y), (y + 0.5) * TILE, hash(x, y, 65) * 6, 1]);
   });
-  return ([0, 1, 3] as const).map((seed, i) => ({ recipe: ["flowers", seed], at: kinds[i]!, shadow: false }));
+  return ([0, 1, 3] as const).map((seed, i) => ({ recipe: ["flowers", seed], at: kinds[i]!, shadow: false, cut: true }));
 }
 function rocks(): Scattered {
   const list: Placement[] = [at(40.9, 47.7, WATER - 4, 1, 1.6), at(42, 48.9, WATER - 4, 3, 1.2), at(48.6, 47.8, WATER - 5, 2, 1.7), at(47.6, 48.8, WATER - 3, 5, 1.1)];
@@ -64,11 +67,14 @@ function rocks(): Scattered {
   return { recipe: ["crag"], at: list };
 }
 
-// 街灯。灯りの高さは 47、てっぺんは 61
+// 街灯。灯りの高さは 47、てっぺんは 61。FOOT は、丘の壁に寄せて立てる線。
+const FOOT = HILL_ROWS + 0.15;
 const LAMPS: readonly (readonly [number, number])[] = [
-  [14, 20], [34, 20], [14, 27], [34, 27], [20, 27], [28, 27], [25, 12], [27, 12], [6, 29], [13, 29], [11, 36], [43, 17], [43, 22], [43, 29], [43, 34], [43, 42],
-  [23, 30], [23, 36], [32, 38], [23, 38], [20, 36], [37, 38], [37, 12], [12, 12], [31, 12],
+  [14, 20], [34, 20], [14, 27], [34, 27], [20, 27], [28, 27], [25.5, FOOT], [28.5, FOOT], [6, 29], [13, 29], [11, 36], [43, 17], [43, 22], [43, 29], [43, 34], [43, 42],
+  [23, 30], [23, 36], [32, 38], [23, 38], [20, 36], [37, 38], [37, FOOT], [12, FOOT], [31, FOOT],
 ];
+// 丘の縁の生け垣の、左の端。どれも 2 マスの長さ。
+const HEDGES: readonly number[] = [21, 23, 29, 31.2];
 // 縞の杭。赤と青を交互に
 const POLES: readonly (readonly [number, number])[] = [[11.2, 35.6], [14.2, 35.6], [17.2, 35.6], [12.6, 38.4], [15.8, 38.4], [10.6, 38.4], [21.8, 45], [27, 45.2], [33, 45.2]];
 const poles = (odd: number) => POLES.filter((_, i) => i % 2 === odd).map(([x, y]) => at(x, y, -28));
@@ -76,8 +82,13 @@ const poles = (odd: number) => POLES.filter((_, i) => i % 2 === odd).map(([x, y]
 const JETTY = [17.8, 38.95] as const;
 
 export function scattered(): Scattered[] {
-  const edges = shoreEdges();
+  const edges = shoreEdges(), [bare, ivy, blossom] = hillEdges();
   return [
+    { recipe: ["hillWall", 0], at: bare, cut: true },
+    { recipe: ["hillWall", 1], at: ivy, cut: true },
+    { recipe: ["hillWall", 2], at: blossom, cut: true },
+    { recipe: ["stairs"], at: [at(STAIRS.x, STAIRS.y, 0)] },
+    { recipe: ["hedge", 46], at: HEDGES.map(x => at(x, HILL_ROWS - 0.6)), veil: true },
     { recipe: ["quay"], at: edges.quay, shadow: false },
     { recipe: ["beach"], at: edges.beach, shadow: false },
     { recipe: ["pierEdge"], at: edges.pier },

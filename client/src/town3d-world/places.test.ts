@@ -3,7 +3,7 @@ import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import type { Grid, Placement } from "../voxel/grid";
 import { type WorkshopStyle, mirrored, site, siteBoard, workshop } from "./buildings";
-import { SIZE, TILES } from "./land";
+import { SIZE, TILES, floorAt } from "./relief";
 import { BOARD, BUILDINGS, TOWER, centerOf, plotOf, scattered } from "./places";
 import { matrixOf } from "./scatter";
 import { GRIDS, type Recipe } from "./shapes";
@@ -16,7 +16,7 @@ const CORE = 4;
 
 const gridOf = ([name, ...args]: Recipe): Grid => (GRIDS[name] as (...a: unknown[]) => Grid)(...args);
 
-// 町を真上から見て、人の体の高さに物があるところ。1 ボクセルに 1 つ。花と葉は、分けて通るので数えない。
+// 町を真上から見て、そこに立つ人の体の高さに物があるところ。1 ボクセルに 1 つ。花と葉は、分けて通るので数えない。
 class Plan {
   readonly taken = new Uint8Array(SIZE * SIZE);
   put({ min, size: [w, , d], data, names }: Grid, places: readonly Placement[]): void {
@@ -26,7 +26,8 @@ class Plan {
     });
     for (const matrix of places.map(matrixOf)) for (const voxel of solid) {
       const { x, y, z } = at.copy(voxel).applyMatrix4(matrix);
-      if (y > ANKLE && y < HEAD && x >= 0 && z >= 0 && x < SIZE && z < SIZE) this.taken[Math.floor(z) * SIZE + Math.floor(x)] = 1;
+      const up = y - floorAt(x, z);
+      if (up > ANKLE && up < HEAD && x >= 0 && z >= 0 && x < SIZE && z < SIZE) this.taken[Math.floor(z) * SIZE + Math.floor(x)] = 1;
     }
   }
   // 体が a のマスの真ん中から b のマスの真ん中まで歩くとき、物に当たるか。
@@ -57,7 +58,7 @@ describe("町に置いた物", () => {
     for (const lot of map.lots) {
       const [x, z] = centerOf(lot), shop = shops.find(({ plot }) => plot === plotOf(lot));
       const grids = !lot.built ? [site(lot.width, lot.height), siteBoard(lot.width, lot.height)] : [shop === undefined ? gridOf(BUILDINGS[lot.name]!) : workshopAt(lot, styleOf(shop))];
-      for (const grid of grids) plan.put(grid, [[x, 0, z]]);
+      for (const grid of grids) plan.put(grid, [[x, floorAt(x, z), z]]);
     }
     expect(blocked(plan, map)).toEqual([]);
   });

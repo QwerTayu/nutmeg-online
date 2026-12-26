@@ -1,9 +1,11 @@
 import {
+  type MapId,
   type MemberId,
   type Motion,
   type Presence,
   type TownMap,
   WORLD_SCALE,
+  OUTDOOR,
   locate,
   roleHex,
   settle,
@@ -24,7 +26,8 @@ import {
 import type { TownConnection } from "../connection";
 import type { Size } from "../framing";
 import { stickDirection } from "../stick";
-import { VOXELS, worldOf } from "../view3d";
+import { feetAt, slopeAt } from "../town3d-world/relief";
+import { VOXELS } from "../view3d";
 import { Crowd } from "./crowd";
 import { dice, lookOf } from "./look";
 import { type Gait, pose } from "./motion";
@@ -124,7 +127,8 @@ export class People {
   private hovered: { readonly memberId: MemberId | null; readonly at: number } | undefined;
   private tapped: Naming["tapped"];
 
-  constructor(parent: HTMLElement, canvas: HTMLCanvasElement, scene: Scene, town: TownConnection) {
+  // cut は、eye から見た点 at が、丘に開けた穴の中にあって描かれていないか（client/src/town3d-world/cutaway.ts）。
+  constructor(parent: HTMLElement, canvas: HTMLCanvasElement, scene: Scene, town: TownConnection, private readonly cut: (eye: Vector3, at: Vector3) => boolean = () => false) {
     this.town = town;
     this.scene = scene;
     this.layer = nameplateLayer(parent);
@@ -156,7 +160,7 @@ export class People {
         person.here = false;
         continue;
       }
-      this.move(person, motion, now, seconds, aboard);
+      this.move(person, map, motion, now, seconds, aboard);
       if (person.figure) this.draw(person, now, seconds);
       else waiting.push(presence.memberId);
       person.plate.showName(presence.name);
@@ -175,7 +179,11 @@ export class People {
     }
     const me = you === null ? undefined : this.people.get(you);
     this.ring.visible = me !== undefined;
-    if (me) this.ring.position.copy(me.feet).setY(me.feet.y + 0.5);
+    if (me === undefined) return;
+    // 石段では、輪が段に埋まらないように、坂に沿わせて段の角より上に置く。
+    const slope = here.id === OUTDOOR.id ? slopeAt(me.feet.x, me.feet.z) : 0;
+    this.ring.position.copy(me.feet).setY(me.feet.y + (slope === 0 ? 0.5 : 2.5));
+    this.ring.rotation.x = slope;
   }
 
   // 名前の札を、頭の上に置く。カメラを置いたあとに呼ぶ。size は町の canvas の CSS の大きさ。
@@ -286,7 +294,7 @@ export class People {
       if (thing instanceof Mesh && !(thing instanceof InstancedMesh) && thing !== crowd.mesh && !(thing.material as Material).transparent) solid.push(thing);
     });
     caster.far = hit.distance;
-    if (caster.intersectObjects(solid, false).length > 0) return null;
+    if (caster.intersectObjects(solid, false).some(({ point }) => !this.cut(camera.position, point))) return null;
     return [...this.people].find(([, { figure }]) => figure === hit.figure)?.[0] ?? null;
   }
 
@@ -309,9 +317,9 @@ export class People {
   }
 
   // 位置と、向きと、歩いているかを、道と時刻から決める。
-  private move(person: Person, motion: Motion, now: number, seconds: number, aboard: Aboard | undefined): void {
+  private move(person: Person, map: MapId, motion: Motion, now: number, seconds: number, aboard: Aboard | undefined): void {
     const { point, next } = locate(motion, now);
-    person.feet.copy(aboard?.feet ?? worldOf(point));
+    person.feet.copy(aboard?.feet ?? feetAt(map, point));
     person.heading = aboard?.heading ?? headingOf(motion, next) ?? person.heading;
     // 同じマップに現れた人は、はじめから進む向きを向かせる。
     person.facing = person.here ? turnToward(person.facing, person.heading, Math.min(1, seconds * TURN_SPEED)) : person.heading;

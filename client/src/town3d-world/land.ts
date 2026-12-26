@@ -1,29 +1,18 @@
-import { OUTDOOR, TOWN_JSON, WORLD_SCALE } from "@nutmeg/shared";
+import { WORLD_SCALE } from "@nutmeg/shared";
 import { Grid, color, hash } from "../voxel/grid";
 import { compass, paint } from "../voxel/ground";
 import { lime, mod, q } from "../voxel/kit";
 import type { Placement } from "../voxel/grid";
+import { HILL, HILL_ROWS, SIZE, STAIRS, TILES, kindAt, levelAt } from "./relief";
 
 // 町の地面・岸・海岸線・町の外の丘。見本（docs/design/voxel/src/world.js）の land・edges・country・shoreline を写したもの。
 // どれも three.js の部品を作らず、絵の画素・頂点・置き場所だけを返す（組み立ては shapes.worker.ts、置くのは world.ts）。
 // 見本は町の真ん中が原点だが、ここでは地図の左上の角が原点（client/src/view3d.ts と同じ）。
-// 丘は、2026-12 の間は平らなまま（ADR.md の 2026-12-26 の行）。見本の段差・石段・丘の壁は、丘を高くするときに写す。
+// 高さは relief.ts が決める。
 
 const TILE = WORLD_SCALE.voxelsPerTile;
-// 町は縦も横も TILES マス。
-export const TILES = OUTDOOR.width;
-export const SIZE = TILES * TILE;
 // 海の面の高さ。
 export const WATER = -9;
-
-// マスの地面の種類（assets/maps/town.json のタイルの type）。町の外は null。
-const kinds: readonly string[] = (() => {
-  const { layers, tilesets } = TOWN_JSON.town, ground = layers.find(layer => layer.name === "ground"), set = tilesets[0];
-  if (!ground || !("data" in ground) || !set) throw new Error("町の地面がない");
-  const types = new Map(set.tiles.map(tile => [tile.id + set.firstgid, tile.type]));
-  return ground.data.map(gid => types.get(gid & 0x0fffffff) ?? "");
-})();
-export const kindAt = (x: number, y: number): string | null => (x < 0 || y < 0 || x >= TILES || y >= TILES ? null : kinds[y * TILES + x]!);
 
 type PaintGround = (x: number, z: number) => string;
 // 道は小さな丸石、区画は大きな敷石、広場は縁取りのある石畳
@@ -50,7 +39,7 @@ const plaza: PaintGround = (x, z) => {
 };
 const pier: PaintGround = (x, z) => paint.f(x, z) ?? "timber:0.25";
 // 種類ごとの塗り方。書いていない種類（区画・工房・屋根・正面・扉）は、敷石。
-const INK: Readonly<Record<string, PaintGround>> = { sand: paint.s, pier, plaza, road: cobble, grass: paint.g, hill: paint.g, tree: paint.g, rock: paint.g };
+const INK: Readonly<Record<string, PaintGround>> = { sand: paint.s, pier, plaza, road: cobble, grass: paint.g, hill: paint.g, cliff: paint.g, tree: paint.g, rock: paint.g };
 
 // 地面の絵。1 画素 = 1 ボクセル、RGBA、上の行から。
 export function carpet(): Uint8Array<ArrayBuffer> {
@@ -63,7 +52,7 @@ export function carpet(): Uint8Array<ArrayBuffer> {
     }
     return c;
   };
-  const soft = (kind: string) => kind === "grass" || kind === "hill" || kind === "tree" || kind === "sand";
+  const soft = (kind: string) => kind === "grass" || kind === "hill" || kind === "cliff" || kind === "tree" || kind === "sand";
   for (let z = 0; z < SIZE; z++) for (let x = 0; x < SIZE; x++) {
     let k = kindAt((x / TILE) | 0, (z / TILE) | 0)!;
     if (k === "sea") k = "sand";
@@ -96,24 +85,63 @@ export function turf(): Uint8Array<ArrayBuffer> {
   return data;
 }
 
-// 海でないマスの面。横に続くマスは 1 枚にまとめる。[左のマス, 上のマス, 横のマスの数]
-export function strips(): (readonly [x: number, y: number, width: number])[] {
-  const out: [number, number, number][] = [];
-  for (let y = 0; y < TILES; y++) for (let x = 0; x < TILES; x++) {
-    if (kindAt(x, y) === "sea") continue;
+// 地面の面。同じ高さで横に続くマスは 1 枚にまとめる。[左のマス, 上のマス, 横のマスの数, 高さ]
+export type Strip = readonly [x: number, y: number, width: number, level: number];
+function runs(top: number, bottom: number, level: (y: number) => number, laid: (kind: string) => boolean): Strip[] {
+  const out: Strip[] = [];
+  for (let y = top; y < bottom; y++) for (let x = 0; x < TILES; x++) {
+    if (!laid(kindAt(x, y)!)) continue;
     let w = 1;
-    while (x + w < TILES && kindAt(x + w, y) !== "sea") w++;
-    out.push([x, y, w]);
+    while (x + w < TILES && laid(kindAt(x + w, y)!)) w++;
+    out.push([x, y, w, level(y)]);
     x += w;
   }
   return out;
 }
+// 海と石段のほかのマスの面。hill が丘の上、low がその下。
+export const strips = () => ({
+  hill: runs(0, HILL_ROWS, levelAt, kind => kind !== "stairs"),
+  low: runs(HILL_ROWS, TILES, levelAt, kind => kind !== "sea"),
+});
+// 丘の縁の真下の地面。丘に穴を開けたとき（cutaway.ts）だけ見える。
+export const cellar = (): Strip[] => runs(HILL_ROWS - 5, HILL_ROWS, () => 0, () => true);
 
 // 岸壁の 1 区切り（1 マス分）。原点は左の端で、+z が海。海の面より下は、少しだけ作る。
 export function quay(): Grid {
   const h = 24, low = 12, g = new Grid(0, low, -3, TILE - 1, h, 2);
   for (let x = 0; x < TILE; x++) for (let y = low; y <= h - 3; y++) g.set(x, y, 0, lime(x, y, 1, y < 6 ? 1.25 : 1.7));
   return g.box(0, h - 2, -3, TILE - 1, h, 2, (x, y) => `lime:${y === h ? (x === 0 ? 1.5 : 2.6) : 1.75}`);
+}
+// 丘の壁の 1 区切り（1 マス分）。原点は左の端の下で、+z が低い側。ivy が 1 なら蔦、2 なら花の咲いた蔦が、上から垂れる。
+export function hillWall(ivy: 0 | 1 | 2): Grid {
+  const h = HILL, seed = 2 + ivy, g = new Grid(0, 0, -3, TILE - 1, h, 2);
+  for (let x = 0; x < TILE; x++) for (let y = 0; y <= h - 3; y++) g.set(x, y, 0, lime(x, y, seed, y < 6 ? 1.25 : 1.7));
+  g.box(0, h - 2, -3, TILE - 1, h, 2, (x, y) => `lime:${y === h ? (x === 0 ? 1.5 : 2.6) : 1.75}`);
+  if (ivy) for (let x = 0; x < TILE; x++) for (let y = 0; y < h; y++) {
+    const m = x >> 1, r = y >> 1, long = h * (0.25 + 0.7 * hash(m, seed, 3)) * Math.sin(((x + 0.5) / TILE) * Math.PI) ** 0.5;
+    if (h - y < long && hash(m, r, seed) > 0.22) g.set(x, y, y > h - 4 ? 2 : 1, ivy > 1 && hash(m, r, seed + 1) > 0.6 ? "violet:2" : `grass:${q(0.75 + hash(m, r, seed + 2) * 1.5)}`);
+  }
+  return g;
+}
+// 丘の壁を置くところ。丘のマスと、低いマスか石段の境ごとに 1 つ。hillWall の種類ごとに分ける。
+export function hillEdges(): readonly [Placement[], Placement[], Placement[]] {
+  const out: [Placement[], Placement[], Placement[]] = [[], [], []];
+  for (let y = 0; y < HILL_ROWS; y++) for (let x = 0; x < TILES; x++) for (const [dx, dy, turn] of SIDES) {
+    const next = kindAt(x + dx, y + dy);
+    if (kindAt(x, y) === "stairs" || next === null || (next !== "stairs" && levelAt(y + dy) === HILL)) continue;
+    const [a, b] = edgeOf(x, y, turn, 1);
+    out[([0, 1, 0, 2, 0] as const)[Math.floor(hash(a | 0, b | 0) * 5)]!].push([a, 0, b, turn]);
+  }
+  return out;
+}
+// 丘へ上る石段。4 ボクセル進むごとに、2 ボクセル下りる。原点は、上の端の左の下。
+export function stairs(): Grid {
+  const width = STAIRS.width * TILE, depth = STAIRS.height * TILE, g = new Grid(0, 0, 0, width - 1, HILL, depth - 1);
+  for (let z = 0; z < depth; z++) {
+    const h = Math.max(0, HILL - 2 * Math.floor(z / 4) - 2);
+    g.box(0, Math.max(0, h - 3), z, width - 1, h, z, (x, y) => `lime:${y < h ? 1.25 : mod(z, 4) === 3 ? 2.75 : q(1.9 + (hash((x + (z >> 2) * 7) >> 4, z >> 2) - 0.5) * 0.5)}`);
+  }
+  return g;
 }
 // 砂浜の端。水へ 3 段で下りる
 export function beach(): Grid {
@@ -126,18 +154,25 @@ export function pierEdge(): Grid {
   const g = new Grid(0, 16, -5, TILE - 1, 34, 1);
   return g.box(0, 26, -1, TILE - 1, 30, 0, (_, y) => `timber:${y === 30 ? 2.25 : 1.25}`).box(3, 16, -4, 7, 34, 0, (_, y) => (y < 22 ? "timber:0.25" : "timber:1"));
 }
+// マスの 4 つの辺。となりのマスへの向きと、+z をその向きに向ける角度。
+const SIDES = [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]] as const;
+// マスの辺の、低い側から見て左の端から、マスの中へ d だけ入ったところ。
+function edgeOf(x: number, y: number, turn: number, d: number): readonly [x: number, z: number] {
+  const c = Math.cos(turn), s = Math.sin(turn), h = TILE / 2;
+  return [(x + 0.5) * TILE - c * h + s * (h - d), (y + 0.5) * TILE + s * h + c * (h - d)];
+}
 // 岸のふちに置くもの。陸のマスと海のマスの境ごとに 1 つ。
 export function shoreEdges(): { quay: Placement[]; beach: Placement[]; pier: Placement[] } {
   const out = { quay: [] as Placement[], beach: [] as Placement[], pier: [] as Placement[] };
-  for (let y = 0; y < TILES; y++) for (let x = 0; x < TILES; x++) for (const [dx, dy, turn] of [[0, 1, 0], [1, 0, Math.PI / 2], [0, -1, Math.PI], [-1, 0, -Math.PI / 2]] as const) {
+  for (let y = 0; y < TILES; y++) for (let x = 0; x < TILES; x++) for (const [dx, dy, turn] of SIDES) {
     const k = kindAt(x, y);
     if (k === "sea" || kindAt(x + dx, y + dy) !== "sea") continue;
-    const cx = (x + 0.5) * TILE, cz = (y + 0.5) * TILE, c = Math.cos(turn), s = Math.sin(turn), h = TILE / 2;
-    // 境の左の端から、陸へ d だけ入ったところ
-    const spot = (d: number) => [cx - c * h + s * (h - d), cz + s * h + c * (h - d)] as const;
-    if (k === "sand") out.beach.push([cx + dx * h, WATER, cz + dy * h, turn]);
-    else if (k === "pier") out.pier.push([spot(0)[0], -30, spot(0)[1], turn]);
-    else out.quay.push([spot(1)[0], -24, spot(1)[1], turn]);
+    if (k === "sand") out.beach.push([(x + 0.5 + dx / 2) * TILE, WATER, (y + 0.5 + dy / 2) * TILE, turn]);
+    else {
+      const [a, b] = edgeOf(x, y, turn, k === "pier" ? 0 : 1);
+      if (k === "pier") out.pier.push([a, -30, b, turn]);
+      else out.quay.push([a, -24, b, turn]);
+    }
   }
   return out;
 }
@@ -179,11 +214,12 @@ function height(x: number, z: number): number {
   const s = Math.sin, a = x - SIZE / 2, b = z - SIZE / 2;
   const ridge = Math.max(0, s(a * 0.0021 + 1) * 0.5 + s(a * 0.0047 + b * 0.002) * 0.3 + s(b * 0.0035 + a * 0.0011) * 0.35 + 0.75);
   // 町の端に立つ人とカメラの間を、丘がさえぎらない高さまでにする（カメラは 35 度ほど見下ろす）。
-  return Math.round((Math.max(0, away(x, z) - 60) * Math.min(0.3, 0.32 * ridge)) / 14) * 14;
+  return levelAt(Math.floor(z / TILE)) + Math.round((Math.max(0, away(x, z) - 60) * Math.min(0.3, 0.32 * ridge)) / 14) * 14;
 }
 export type Outskirts = {
-  // 区画ごとの、丘の見える面。uv は、草の絵（turf）の貼り方。color は 1 を超えることがある。
+  // 区画ごとの、丘の見える面。cliff は、町の丘の縁の線をまたぐ区画か。uv は、草の絵（turf）の貼り方。color は 1 を超えることがある。
   readonly blocks: readonly {
+    readonly cliff: boolean;
     readonly position: Float32Array<ArrayBuffer>;
     readonly normal: Int8Array<ArrayBuffer>;
     readonly uv: Float32Array<ArrayBuffer>;
@@ -214,7 +250,7 @@ export function outskirts(): Outskirts {
       const x = x0 + i * CELL, z = z0 + j * CELL, X = x + CELL, Z = z + CELL;
       if (!outside(x, z)) continue;
       // 町に続くところは、町の草と同じ色にする
-      const h = height(x, z), c = h === 0 ? plain : tones[Math.floor(hash(Math.floor(x / 184), Math.floor(z / 138), 9) * 3.6) % 4]!;
+      const h = height(x, z), c = h === levelAt(Math.floor(z / TILE)) ? plain : tones[Math.floor(hash(Math.floor(x / 184), Math.floor(z / 138), 9) * 3.6) % 4]!;
       quad([[x, h, z], [x, h, Z], [X, h, Z], [X, h, z]], [0, 1, 0], c);
       // 隣より高いところだけ、横の面を作る。隣が海なら、海の面の下まで
       const side = (a: number, b: number) => (outside(a, b) ? height(a, b) : a + CELL > 0 && a < SIZE && b + CELL > 0 && b < SIZE ? h : WATER - 6);
@@ -228,7 +264,7 @@ export function outskirts(): Outskirts {
       if (out > 170 && r > 0.95) homes.push([x + CELL / 2, h, z + CELL / 2, hash(z, x) > 0.7 ? 0.35 : 0, 4]);
       else if (out > 25 && r < (wood > 0.55 ? 0.5 : 0.07)) trees.push([x + CELL * hash(x, z, 5), h, z + CELL * hash(x, z, 6), r * 20, 3 + hash(x, z, 7) * 1.5]);
     }
-    if (index.length) blocks.push({ position: new Float32Array(position), normal: new Int8Array(normal), uv: new Float32Array(uv), color: new Float32Array(colors), index: new Uint16Array(index) });
+    if (index.length) blocks.push({ cliff: z0 + bz * CELL < HILL_ROWS * TILE && z0 + (bz + BLOCK) * CELL > (HILL_ROWS - 5) * TILE, position: new Float32Array(position), normal: new Int8Array(normal), uv: new Float32Array(uv), color: new Float32Array(colors), index: new Uint16Array(index) });
   }
   return { blocks, homes, trees };
 }

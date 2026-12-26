@@ -2,10 +2,10 @@ import { Color } from "three";
 import { type Ramp, colorHex } from "@nutmeg/shared";
 import { packRoom } from "../rooms3d/pack";
 import type { Grid } from "../voxel/grid";
-import { belfry, board, cypress, flowers, lamp, sign, tree } from "../voxel/pieces";
+import { belfry, board, cypress, flowers, hedge, lamp, sign, tree } from "../voxel/pieces";
 import { GUILD_PAINT, type WorkshopStyle, mirrored, office, site, siteBoard, tavern, workshop } from "./buildings";
 import { boat, bunting, caravel, cargo, crag, farHouse, farTree, gull, jetty, pole } from "./harbor";
-import { beach, carpet, outskirts, pierEdge, quay, shoreline, turf } from "./land";
+import { beach, carpet, hillWall, outskirts, pierEdge, quay, shoreline, stairs, turf } from "./land";
 import { type PackedShape, type Tint, joinShapes, packShape } from "./shape";
 
 // 町と部屋を組み立てる仕事の一覧。どれも、渡した値だけから決まり、Worker とのあいだで写せる値を返す（builder.ts）。
@@ -13,7 +13,7 @@ import { type PackedShape, type Tint, joinShapes, packShape } from "./shape";
 // 置く物の名前ごとの、格子の作り方。
 export const GRIDS = {
   tavern, office, board, belfry, tree, cypress, lamp, sign, flowers,
-  caravel, boat, pole, cargo, gull, bunting, crag, farHouse, farTree, quay, beach, pierEdge, jetty,
+  caravel, boat, pole, cargo, gull, bunting, crag, farHouse, farTree, quay, beach, pierEdge, jetty, hillWall, stairs, hedge,
 } satisfies Record<string, (...args: never[]) => Grid>;
 type Grids = typeof GRIDS;
 export type GridName = keyof Grids;
