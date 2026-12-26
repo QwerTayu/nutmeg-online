@@ -28,6 +28,8 @@ export class Nameplate {
   readonly element = document.createElement("div");
   private readonly name = document.createElement("span");
   private readonly mic: SVGSVGElement;
+  // 今出しているマイクの印。まだ決めていなければ null。
+  private shownMic: boolean | undefined | null = null;
   private measured: number | undefined;
 
   constructor(layer: HTMLElement, memberId: MemberId, isYou: boolean) {
@@ -48,14 +50,15 @@ export class Nameplate {
     this.measured = undefined;
   }
 
-  // on は、マイクが入っているか。ボイスを使えないときと、ボットは undefined（印を出さない）。
+  // on は、マイクが入っているか。ボイスを使えないときと、ボットは undefined（印を出さない）。毎フレーム呼ばれるので、変わったときだけ書き換える。
   showMic(on: boolean | undefined): void {
+    if (on === this.shownMic) return;
+    this.shownMic = on;
     if (this.mic.hasAttribute("hidden") !== (on === undefined)) this.measured = undefined;
     this.mic.toggleAttribute("hidden", on === undefined);
     this.mic.classList.toggle("on", on === true);
     const icon = on ? "#icon-mic" : "#icon-mic-off";
-    const use = this.mic.querySelector("use");
-    if (use?.getAttribute("href") !== icon) use?.setAttribute("href", icon);
+    this.mic.querySelector("use")?.setAttribute("href", icon);
   }
 
   // 札の幅（CSS px）。名前とマイクの印が変わったときだけ測り直す。まだ出していなければ 0。
