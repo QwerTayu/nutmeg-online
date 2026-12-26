@@ -277,16 +277,16 @@ export class Town3D {
     // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋には自分の床があるので隠す。
     if (this.ground !== undefined) this.ground.visible = !roomed && !(this.here.id === OUTDOOR.id && this.world.paved);
     this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);
+    // 自分の周りの物を置けた割合。建物の中から始まったときは、部屋が出たら 1。船の画面が開いたあとは数えない。
+    const placed = me === undefined || this.loading.over ? undefined : view === undefined ? Number(!this.rooms.waiting) : this.world.placed(view);
+    if (placed === 1) this.world.reveal();
     if (!this.rooms.waiting) {
       this.renderer.render(this.scene, this.camera);
       if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     }
-    // 自分の周りの物が全部置けて、それを描いたら、船の画面を開ける。建物の中から始まったときは、部屋が出たら開ける。
-    if (me !== undefined && !this.loading.over) {
-      const placed = view === undefined ? Number(!this.rooms.waiting) : this.world.placed(view);
-      if (placed === 1) this.loading.end();
-      else this.loading.set(PROGRESS.entered + (1 - PROGRESS.entered) * placed);
-    }
+    // 全部置けて、それを描いたら、船の画面を開ける。
+    if (placed === 1) this.loading.end();
+    else if (placed !== undefined) this.loading.set(PROGRESS.entered + (1 - PROGRESS.entered) * placed);
     if (this.moving(now, goal)) this.busyUntil = time + SETTLE_MS;
     this.onFrame();
   }

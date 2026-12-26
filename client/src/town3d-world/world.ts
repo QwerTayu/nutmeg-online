@@ -197,6 +197,11 @@ export class TownWorld {
     return left === 0 ? 1 : 1 - left / this.most;
   }
 
+  // 船の画面（client/loading/）を開けて、町を見せ始める。影の絵は、頼んだ形が全部届いたときに描き直すので、それまでに置けた物の影を、ここで 1 回描く。
+  reveal(): void {
+    this.refreshShadows();
+  }
+
   // 鐘楼を、その段の形にする（0〜5）。今と同じ段なら何もしない。形が届いたら差し替わる。
   showBelfry(stage: number): void {
     if (this.belfryStage === stage) return;

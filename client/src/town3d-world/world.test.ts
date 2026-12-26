@@ -194,6 +194,20 @@ test("画面に映る物が全部置けたら 1 になる。映らない物は�
   }
 });
 
+test("町を見せ始めるとき、映らない物がまだ届いていなくても、置けた物の影を描き直す", async () => {
+  const { world, queue, shadowMap } = town(), view = fromPlaza();
+  shadowMap.needsUpdate = false;
+  world.showBelfry(0);
+  world.sync(withWorkshops(TOWN, []), [], view);
+  while (world.placed(view) < 1) {
+    queue.shift()!.finish();
+    await settled();
+  }
+  expect([world.built, shadowMap.needsUpdate]).toEqual([false, false]);
+  world.reveal();
+  expect(shadowMap.needsUpdate).toBe(true);
+});
+
 test("町を建て終えたと言うのは、頼んだ形が全部届いてから。まだ何も頼んでいないうちは言わない", async () => {
   const { world, queue, build, finishAll } = town();
   await finishAll();
