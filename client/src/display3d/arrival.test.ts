@@ -119,9 +119,13 @@ test("船が戻り始めてから来た人は、自分の画面でだけ、短�
   expect(late.frame(4200 + SAIL_MS + STEP_MS - 1).sailing).toBe(true);
   expect(late.frame(4200 + SAIL_MS + STEP_MS)).toEqual({ ship: null, riders: new Map(), sailing: false });
   expect(late.frame(7500)).toEqual({ ship: null, riders: new Map(), sailing: false });
+  // 見せない船の人は、着いたとも知らせない。
+  const arrived = (now: number) => late.harbor.takeArrived(now, late.members, ben);
+  expect(arrived(6000 + MOORED_MS)).toEqual([]);
   // そのあとの船は、見せる。
   late.joins(me, { sailedAt: 12_000, riders: [me] });
   expect(late.frame(13_000).ship).not.toBeNull();
+  expect(arrived(12_000 + MOORED_MS)).toEqual([me]);
 });
 
 test("町を描き始めるのが遅れても、船が港に入ってくるところから見せる", () => {
@@ -136,7 +140,7 @@ test("船の画面が開くまでは、自分を乗せた船を沖で待たせ�
   const offshore = frame(1000 + OUTBOUND_MS, false).ship!;
   // 開く前なら、着くはずの時刻を過ぎても、沖にいる。
   for (const now of [1000 + VOYAGE_MS, 19_000]) expect(frame(now, false)).toMatchObject({ ship: offshore, sailing: true });
-  expect(harbor.mooredAt).toBe(19_000 + SAIL_MS);
+  expect(harbor.landedAt).toBe(19_000 + SAIL_MS + STEP_MS);
   expect(frame(19_100).ship!.y).toBeLessThan(offshore.y);
   expect(frame(19_000 + SAIL_MS + STEP_MS - 1).sailing).toBe(true);
   expect(frame(19_000 + SAIL_MS + STEP_MS)).toEqual({ ship: null, riders: new Map(), sailing: false });

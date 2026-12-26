@@ -36,11 +36,12 @@ function visit() {
   scene.add(people);
   // シェーダーを作るたびに、作った物と、そのときの点の光の数と霧を覚える。linked を false にすると、できあがらない。
   // used は、初めて使うときの処理をした数。1 つに cost ミリ秒かかる。
-  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true, used: 0, cost: 0 }, programs: unknown[] = [];
+  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true, used: 0, cost: 0, broken: false }, programs: unknown[] = [];
   const canvas = new EventTarget();
   const renderer = {
     domElement: canvas, info: { programs },
     compile: (target: Object3D, _: unknown, into: Scene) => {
+      if (gpu.broken) throw new Error("lost");
       let lights = 0;
       for (const root of new Set([target, into])) root.traverseVisible(o => { if (o instanceof PointLight) lights++; });
       compiled.push({ target, lights, fogged: into.fog !== null });
@@ -180,14 +181,18 @@ describe("組み立てが間に合わないとき", () => {
 
   test("Worker でできなかったら、画面の側で組み立てる", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const { rooms, inside, queue, standing } = visit();
+    const { rooms, outside, inside, queue, asked, standing } = visit();
     inside(OFFICE);
-    queue[0]!.fail();
+    queue.shift()!.fail();
     await settled();
     // 組み立てたフレームでシェーダーを頼み、次のフレームで出す。
     inside(OFFICE);
     inside(OFFICE);
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
+    // 組み立てた形は覚えておき、外に出ても頼み直さない。
+    outside(DOOR[OFFICE]);
+    expect(asked()).toEqual(["tavern"]);
+    expect(rooms.prepared(OFFICE, [])).toBe(true);
   });
 
   test("Worker の返事が 4 秒来なければ、画面の側で組み立てる。待っている間に町の地図が替わっても、入ったときから数える", () => {
@@ -295,6 +300,33 @@ describe("シェーダー", () => {
     expect(rooms.waiting).toBe(false);
   });
 
+  test("ほかの部屋の中にいる間に届いた部屋も、その部屋の点の光の数で作る。中にいる部屋の光は消えない", async () => {
+    const { compiled, outside, inside, queue, standing } = visit();
+    outside(DOOR[OFFICE]);
+    queue[0]!.finish();
+    await settled();
+    inside(OFFICE);
+    inside(OFFICE);
+    const before = compiled.length;
+    queue[1]!.finish();
+    await settled();
+    expect(compiled.slice(before).map(({ lights }) => lights)).toEqual([4, 4]);
+    let lit = 0;
+    standing()[0]!.traverseVisible(o => { if (o instanceof PointLight) lit++; });
+    expect(lit).toBe(2);
+  });
+
+  test("作るのに失敗しても、町の霧と光を元に戻す", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { scene, fog, people, gpu, queue, inside } = visit();
+    gpu.broken = true;
+    inside(OFFICE);
+    queue[0]!.fail();
+    await settled();
+    expect(() => inside(OFFICE)).toThrow("lost");
+    expect([scene.fog, scene.children]).toEqual([fog, [people]]);
+  });
+
   test("描画がいったん止まって戻ったら、次に入る部屋の分を作り直す", async () => {
     const { rooms, compiled, gpu, canvas, outside, inside, finishAll } = visit();
     gpu.linked = false;
@@ -308,5 +340,16 @@ describe("シェーダー", () => {
     // 消えた分には触らず、作り直した分だけを使えるようにして、部屋を出す。
     inside(OFFICE);
     expect([gpu.used, rooms.waiting]).toEqual([2, false]);
+  });
+
+  test("描画がいったん止まって戻ったあとも、覚えている部屋の扉へ歩き出したときに、入る前に作り直す", async () => {
+    const { rooms, compiled, canvas, outside, finishAll } = visit();
+    outside(DOOR[OFFICE]);
+    await finishAll();
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    const before = compiled.length;
+    outside(DOOR[TAVERN]);
+    expect(compiled.slice(before).map(({ lights }) => lights).sort()).toEqual([2, 2, 4, 4]);
+    expect(rooms.prepared(TAVERN, [])).toBe(true);
   });
 });

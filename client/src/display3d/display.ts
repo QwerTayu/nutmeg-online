@@ -1,4 +1,4 @@
-import { OUTDOOR, type Placed, TOWN, type TownMap } from "@nutmeg/shared";
+import { OUTDOOR, type Placed, STEP_MS, TOWN, type TownMap } from "@nutmeg/shared";
 import { type Group, type PerspectiveCamera, Raycaster, type Scene, Vector2, Vector3 } from "three";
 import type { TownConnection } from "../connection";
 import type { Covered, Size } from "../framing";
@@ -197,7 +197,7 @@ export class Display3D {
       // この画面で見せている（見せ終えた）、いちばん新しい航海。
       voyage: () => this.town.harbor.voyage,
       // 船で着く自分の船が、港に泊まる時刻。
-      mooredAt: () => this.town.harbor.mooredAt,
+      mooredAt: () => this.town.harbor.landedAt - STEP_MS,
     };
     Object.assign(window, { arrivalOnScreen, display3d });
   }

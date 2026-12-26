@@ -104,16 +104,20 @@ export class Rooms {
     for (const { order } of doors.filter(({ order }) => order !== undefined).sort((a, b) => a.far - b.far).slice(0, AHEAD)) this.keep(order!);
   }
 
-  // 部屋の頂点を覚えておく。まだなければ Worker に頼む。前にできなかったものは、頼み直す。
+  // 部屋の頂点を覚えておく。まだなければ Worker に頼む。前にできなかったものは、画面の側でも組み立てていなければ、頼み直す。
   private keep({ key, room }: Order): void {
-    const old = this.kept.get(key), entry: Kept = old === undefined || old.lost ? {} : old;
+    const old = this.kept.get(key), entry: Kept = old === undefined || (old.lost && old.packed === undefined) ? {} : old;
     this.kept.delete(key);
     this.kept.set(key, entry);
     for (const oldest of this.kept.keys()) {
       if (this.kept.size <= KEPT) break;
       this.kept.delete(oldest);
     }
-    if (entry === old) return;
+    if (entry === old) {
+      // 形は覚えていても、描画がいったん止まって戻ると、シェーダーは消えている。
+      if (entry.packed !== undefined) this.shaders.ready(entry.packed.glows.length);
+      return;
+    }
     this.builder("room", room).then(packed => {
       entry.packed ??= packed;
       this.shaders.ready(packed.glows.length);

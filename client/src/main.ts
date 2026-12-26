@@ -80,7 +80,14 @@ const enter = async (): Promise<void> => {
   };
   const parent = element("game", HTMLDivElement);
   if (loaded !== undefined && renderer !== null) {
-    new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground, window.loading);
+    try {
+      new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground, window.loading);
+    } catch (error) {
+      // 組み立ての途中で失敗すると、作りかけの画面が残る。読み直して、2D の町の画面で開く。
+      console.error(error);
+      rememberVisit(false);
+      location.replace("/?town3d=0");
+    }
     return;
   }
   flat?.startFlatGame(parent, town, () => {

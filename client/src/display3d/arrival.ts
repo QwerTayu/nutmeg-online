@@ -33,8 +33,6 @@ type Trip = {
 
 export class ShipArrival {
   private trip: Trip | undefined;
-  // 自分の船旅が終わった時刻（気づいたフレームの時刻ではない。その間に次の船が出ることがある）。それより前に出た船は、もう泊まっていることにする。
-  private landedAt = -Infinity;
 
   constructor(private readonly town: TownConnection, private readonly ship: Pick<TownWorld, "sail" | "onDeck">) {}
 
@@ -46,12 +44,9 @@ export class ShipArrival {
     if (town.takeArrivalByShip()) now = this.embark(you);
     if (!open && this.trip !== undefined && now > this.trip.back) this.depart({ ...this.trip, back: now });
 
-    if (this.trip !== undefined && now >= this.trip.back + SAIL_MS + STEP_MS) {
-      this.landedAt = this.trip.back + SAIL_MS + STEP_MS;
-      this.trip = undefined;
-    }
+    if (this.trip !== undefined && now >= town.harbor.landedAt) this.trip = undefined;
     const { trip } = this, latest = town.harbor.voyage;
-    const voyage = latest !== null && (trip === undefined ? latest.sailedAt >= this.landedAt : latest.sailedAt === trip.sailedAt) ? latest : null;
+    const voyage = latest !== null && (trip === undefined ? latest.sailedAt >= town.harbor.landedAt : latest.sailedAt === trip.sailedAt) ? latest : null;
     const sailedAt = trip === undefined ? voyage?.sailedAt : trip.back - OUTBOUND_MS;
     const sailing = sailedAt === undefined ? null : sailingAt(now - sailedAt, TOWN.berth, OUTDOOR.height, trip !== undefined);
     ship.sail(sailing?.ship ?? null);
@@ -89,6 +84,6 @@ export class ShipArrival {
 
   private depart(trip: Trip): void {
     this.trip = trip;
-    this.town.harbor.mooredAt = trip.back + SAIL_MS;
+    this.town.harbor.landedAt = trip.back + SAIL_MS + STEP_MS;
   }
 }
