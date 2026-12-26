@@ -172,3 +172,13 @@ test.each([["降りた次のフレームまでの間", 1000 + VOYAGE_MS], ["タ�
   expect(first.ship).not.toBeNull();
   expect(mine.frame(sailedAt + OUTBOUND_MS + 1000).riders.get(ann)).toBeTruthy();
 });
+
+test("描き始めるのが遅れて船が遅く着く画面では、一緒に乗った人の知らせも、船が着いてから出す", () => {
+  const both = { sailedAt: 1000, riders: [ann, me] }, mine = screen(me, { byShip: true, voyage: both, enteredAt: 1900 });
+  mine.members.set(ann, standing(ann, 1000));
+  mine.frame(3500);
+  const arrived = (now: number) => mine.harbor.takeArrived(now, mine.members, me);
+  expect(arrived(1000 + MOORED_MS)).toEqual([]);
+  expect(arrived(3500 + SAIL_MS - 1)).toEqual([]);
+  expect(arrived(3500 + SAIL_MS)).toEqual([ann]);
+});

@@ -9,6 +9,8 @@ export class Harbor {
   // この画面で見せる、いちばん新しい航海。終わったものも、次の船が出るまで残る。
   voyage: Voyage | null = null;
   private enteredAt = 0;
+  // この画面で、自分の乗った船が港に着く時刻。描き始めるのが遅れると、ほかの人の画面より遅い（client/src/display3d/arrival.ts が書く）。
+  mooredAt = -Infinity;
   // 着いたのを知らせ終えた航海の、出た時刻。
   private told: number | undefined;
 
@@ -24,9 +26,10 @@ export class Harbor {
   }
 
   // 船が港に着いたときに 1 回だけ、乗ってきた人（自分のほかで、まだ町にいる人）の名前を返す。それまでとそのあとは、空。
+  // 自分の船がまだ港に着いていなければ、着くまで待つ。
   takeArrived(now: number, members: ReadonlyMap<MemberId, Presence>, you: MemberId | null): readonly string[] {
     if (this.voyage === null || this.voyage.sailedAt === this.told) return [];
-    const { sailedAt, riders } = this.voyage, late = now - sailedAt - MOORED_MS;
+    const { sailedAt, riders } = this.voyage, late = now - Math.max(sailedAt + MOORED_MS, this.mooredAt);
     if (late < 0) return [];
     this.told = sailedAt;
     return late > LATE_MS ? [] : riders.flatMap(id => (id === you ? [] : members.get(id)?.name ?? []));

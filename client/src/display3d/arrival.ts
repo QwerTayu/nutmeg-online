@@ -84,6 +84,7 @@ export class ShipArrival {
     this.trip = voyage === null || seat < 0
       ? { back: now, sailedAt: undefined, seat: 0 }
       : { back: Math.max(now, voyage.sailedAt + OUTBOUND_MS), sailedAt: voyage.sailedAt, seat };
+    town.harbor.mooredAt = this.trip.back + SAIL_MS;
     return now;
   }
 }
