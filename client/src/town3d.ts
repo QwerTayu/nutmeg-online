@@ -24,6 +24,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   NearestFilter,
+  type Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   SRGBColorSpace,
@@ -177,9 +178,17 @@ export class Town3D {
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
-        // 今出している部屋（屋外では null）と、GPU に載せている形と絵の数。
+        // 今出している部屋（屋外では null）。
         room: () => this.rooms.drawn(this.camera.position, this.focus),
-        memory: () => this.renderer.info.memory,
+        // GPU にある形と絵の数。画面にまだ映っていない屋外の物は、初めて映ったときに載る。先に全部を 1 回描いて、数をそろえる。
+        memory: () => {
+          const culled: Object3D[] = [];
+          this.scene.traverse(object => { if (object.frustumCulled) culled.push(object); });
+          for (const object of culled) object.frustumCulled = false;
+          this.renderer.render(this.scene, this.camera);
+          for (const object of culled) object.frustumCulled = true;
+          return { ...this.renderer.info.memory };
+        },
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
