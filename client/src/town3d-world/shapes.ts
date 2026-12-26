@@ -1,5 +1,6 @@
 import { Color } from "three";
 import { type Ramp, colorHex } from "@nutmeg/shared";
+import { packRoom } from "../rooms3d/pack";
 import type { Grid } from "../voxel/grid";
 import { belfry, board, cypress, flowers, lamp, sign, tree } from "../voxel/pieces";
 import { GUILD_PAINT, type WorkshopStyle, mirrored, office, site, siteBoard, tavern, workshop } from "./buildings";
@@ -7,7 +8,7 @@ import { boat, bunting, caravel, cargo, crag, farHouse, farTree, gull, jetty, po
 import { beach, carpet, outskirts, pierEdge, quay, shoreline, turf } from "./land";
 import { type PackedShape, type Tint, joinShapes, packShape } from "./shape";
 
-// 町を組み立てる仕事の一覧。どれも、渡した値だけから決まり、Worker とのあいだで写せる値を返す（builder.ts）。
+// 町と部屋を組み立てる仕事の一覧。どれも、渡した値だけから決まり、Worker とのあいだで写せる値を返す（builder.ts）。
 
 // 置く物の名前ごとの、格子の作り方。
 export const GRIDS = {
@@ -37,6 +38,8 @@ export const JOBS = {
   // 建設予定地。幅と奥行きはマスの数。
   site: (width: number, depth: number): PackedShape => joinShapes(packShape(siteBoard(width, depth)), packShape(site(width, depth))),
   carpet, turf, shoreline, outskirts,
+  // 建物の中（client/src/rooms3d/）。
+  room: packRoom,
 };
 export type Jobs = typeof JOBS;
 export type JobName = keyof Jobs;

@@ -1,0 +1,137 @@
+import { type MapId, type Tile, type TownMap, type Workshop, workshopId } from "@nutmeg/shared";
+import type { Scene, Vector3 } from "three";
+import { makeBuilder } from "../town3d-world/builder";
+import { type PackedRoom, type RoomOrder, packRoom } from "./pack";
+import { type Look, Room } from "./room";
+import "./indoors.css";
+
+// 自分のいる部屋を 1 つだけ出す。扉をくぐったその場で出せるように、行き先に近い部屋を Worker で先に組み立てておく。
+// 間に合わなかったら、できるまで画面を暗いまま隠し（waiting）、できたら、扉の明暗（client/src/display3d/door-fade.ts）で明るくする。
+
+// 先に組み立てる部屋の数。自分の行き先に近い扉から数える。
+const AHEAD = 2;
+// 組み立てた頂点を覚えておく部屋の数。AHEAD より多くして、同じ部屋を何度も組み立て直さないようにする。GPU には、今いる部屋だけを載せる。
+// 頂点は、いちばん大きい酒場で 6.7 MB。
+const KEPT = 4;
+// 部屋ができるのを暗いまま待つ、いちばん長い時間（ms）。過ぎたら、画面が止まっても、画面の側で組み立てる。
+const PATIENCE = 4000;
+
+// どの部屋か。key は形の印で、同じなら形も同じ。
+type Order = { readonly key: string; readonly room: RoomOrder };
+function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
+  if (id === "harbor-office") return { key: id, room: "office" };
+  if (id === "tavern") return { key: id, room: "tavern" };
+  const shop = workshops.find(({ plot }) => workshopId(plot) === id);
+  return shop && { key: [id, shop.name, shop.kind, shop.color, shop.members, shop.stage].join("\n"), room: shop };
+}
+
+// 頼んだ部屋。packed は届いた頂点。lost は、Worker で組み立てられなかった。
+type Kept = { packed?: PackedRoom; lost?: true };
+
+export class Rooms {
+  // 町を組み立てる Worker とは分ける。町に入ってすぐは、そちらに仕事がたまっていて、部屋の番がなかなか来ない。
+  private readonly builder = makeBuilder(1);
+  private readonly shade = document.createElement("div");
+  // 新しく使ったものほど後ろ。
+  private readonly kept = new Map<string, Kept>();
+  // 今いるマップと行き先（show に前に渡されたもの）。
+  private map: TownMap | undefined;
+  private goal: Tile | undefined;
+  // 自分のいる部屋と、入った時刻。屋外では undefined。
+  private wanted: (Order & { readonly id: MapId; readonly since: number }) | undefined;
+  // 今出している部屋。waited は、入ってから出すまでにかかった時間（ms）。
+  private shown: { readonly id: MapId; readonly key: string; readonly room: Room; readonly waited: number } | undefined;
+
+  // parent には、扉の幕より後に作って、幕の上に重ねる。
+  constructor(parent: HTMLElement, private readonly scene: Scene) {
+    this.shade.className = "room-shade";
+    this.shade.hidden = true;
+    parent.append(this.shade);
+  }
+
+  // 自分のいる部屋がまだ出せない。この間は、画面を隠しているので、町を描かなくてよい。
+  get waiting(): boolean {
+    return this.wanted !== undefined && this.shown === undefined;
+  }
+
+  // 毎フレーム、カメラを置く前に呼ぶ。map は自分のいるマップ（町の地図が替わったら新しいもの）、goal は自分の道の終わりのマス。
+  // 部屋のないマップ（屋外）なら false を返す。
+  show(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): boolean {
+    const moved = goal?.x !== this.goal?.x || goal?.y !== this.goal?.y;
+    if (map !== this.map) this.enter(map, workshops);
+    if (map !== this.map || moved) this.prepare(map, goal, workshops);
+    this.map = map;
+    this.goal = goal;
+    this.settle();
+    this.shade.hidden = !this.waiting;
+    return this.wanted !== undefined;
+  }
+
+  // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。
+  look(eye: Vector3, me: Vector3): void {
+    this.shown?.room.look(eye, me);
+  }
+
+  // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・入ってから出すまでにかかった時間（ms）。屋外と、出せるのを待っている間は null。
+  drawn(eye: Vector3, me: Vector3): { readonly looks: readonly Look[]; readonly seen: number; readonly waited: number } | null {
+    return this.shown === undefined ? null : { looks: this.shown.room.looks(), seen: this.shown.room.seen(eye, me), waited: this.shown.waited };
+  }
+
+  // 確かめるときに読む。id の部屋に入ったら、その場で出せるか。
+  prepared(id: MapId, workshops: readonly Workshop[]): boolean {
+    const order = orderOf(id, workshops);
+    return order !== undefined && this.kept.get(order.key)?.packed !== undefined;
+  }
+
+  private enter(map: TownMap, workshops: readonly Workshop[]): void {
+    const order = orderOf(map.id, workshops), { wanted } = this;
+    // 暗いまま待っている間に町の地図が替わっても、待つ時間は入ったときから数える。
+    const since = this.waiting && wanted?.id === map.id ? wanted.since : performance.now();
+    this.wanted = order && { ...order, id: map.id, since };
+    if (order !== undefined) this.keep(order);
+    // 中にいる間に形が変わった（工房の段が上がった）ときは、新しい形ができるまで、前の形を出しておく。
+    if (this.shown?.id !== map.id) this.clear();
+  }
+
+  private prepare(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): void {
+    if (goal === undefined) return;
+    const doors = map.doors.map(({ tile, to }) => ({ order: orderOf(to.map, workshops), far: Math.hypot(tile.x - goal.x, tile.y - goal.y) }));
+    for (const { order } of doors.filter(({ order }) => order !== undefined).sort((a, b) => a.far - b.far).slice(0, AHEAD)) this.keep(order!);
+  }
+
+  // 部屋の頂点を覚えておく。まだなければ Worker に頼む。前にできなかったものは、頼み直す。
+  private keep({ key, room }: Order): void {
+    const old = this.kept.get(key), entry: Kept = old === undefined || old.lost ? {} : old;
+    this.kept.delete(key);
+    this.kept.set(key, entry);
+    for (const oldest of this.kept.keys()) {
+      if (this.kept.size <= KEPT) break;
+      this.kept.delete(oldest);
+    }
+    if (entry === old) return;
+    this.builder("room", room).then(packed => { entry.packed ??= packed; }, (error: unknown) => {
+      console.error(error);
+      entry.lost = true;
+    });
+  }
+
+  // 自分のいる部屋を、できていれば出す。
+  private settle(): void {
+    const { wanted, shown } = this;
+    if (wanted === undefined || wanted.key === shown?.key) return;
+    const waited = performance.now() - wanted.since, entry = this.kept.get(wanted.key)!;
+    // Worker でできなかったか、返事が来ない。
+    if (entry.lost || waited > PATIENCE) entry.packed ??= packRoom(wanted.room);
+    if (entry.packed === undefined) return;
+    this.clear();
+    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed), waited };
+    this.scene.add(this.shown.room.group);
+  }
+
+  private clear(): void {
+    if (this.shown === undefined) return;
+    this.scene.remove(this.shown.room.group);
+    this.shown.room.dispose();
+    this.shown = undefined;
+  }
+}

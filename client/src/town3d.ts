@@ -41,7 +41,7 @@ import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
 import { People } from "./people3d/people";
-import { Rooms } from "./rooms3d/room";
+import { Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
 import { TownWorld } from "./town3d-world/world";
 import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
@@ -83,11 +83,13 @@ export class Town3D {
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
   private readonly people: People;
   // 建物の中（案内所・工房・酒場）の床・壁・家具。
-  private readonly rooms = new Rooms(this.scene);
+  private readonly rooms: Rooms;
   // 吹き出し・掲示板・鐘楼の札・船で着くところ・扉の明暗（client/src/display3d/）。
   private readonly display: Display3D;
   // 自分がいるマップと、地面を描いたときの町（工房が建つと、町の地図が替わる）。
   private here: TownMap = OUTDOOR;
+  // 扉をくぐったあと、まだ明るくしていないか。部屋ができていなければ、できるまで暗いまま待つ（client/src/rooms3d/indoors.ts）。
+  private entering = false;
   private drawnLayout: Town | undefined;
   // 回すボタンで決めた向き（45 度の何回分か）と、今見せている向き（ラジアン。決めた向きへ少しずつ近づける）。
   private turns = 0;
@@ -122,6 +124,7 @@ export class Town3D {
     this.world = new TownWorld(this.scene, renderer, key);
     this.people = new People(parent, this.renderer.domElement, this.scene, town);
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
+    this.rooms = new Rooms(parent, this.scene);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     // 掲示板に寄っている間は歩かない（押したままのキーは、frame で離したことにする）。
@@ -178,8 +181,9 @@ export class Town3D {
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
-        // 今出している部屋（屋外では null）。
+        // 今出している部屋（屋外と、部屋ができるのを待っている間は null）と、id の部屋に入ったらその場で出せるか。
         room: () => this.rooms.drawn(this.camera.position, this.focus),
+        roomReady: (id: TownMap["id"]) => this.rooms.prepared(id, this.town.workshops),
         // GPU にある形と絵の数。画面にまだ映っていない屋外の物は、初めて映ったときに載る。先に全部を 1 回描いて、数をそろえる。
         memory: () => {
           const culled: Object3D[] = [];
@@ -231,6 +235,11 @@ export class Town3D {
     if (me !== undefined && me.map !== this.here.id) {
       this.here = mapOf(this.town.layout, me.map);
       this.drawGround();
+      this.entering = true;
+    }
+    const roomed = this.rooms.show(this.here, me?.motion.path.at(-1), this.town.workshops);
+    if (this.entering && !this.rooms.waiting) {
+      this.entering = false;
       this.display.enter();
     }
     this.minimap.show(this.town.members, this.town.you, now);
@@ -252,11 +261,13 @@ export class Town3D {
     }
     // 掲示板に寄っている間は、自分を見せなくてよいので、半透明にした物を元に戻す。
     this.world.frame(this.camera, this.display.reading ? undefined : aboard?.feet ?? (me && worldOf(positionAt(me.motion, now))), seconds);
-    // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋の中では drawGround が決める。
-    if (this.here.id === OUTDOOR.id && this.ground !== undefined) this.ground.visible = !this.world.paved;
+    // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋には自分の床があるので隠す。
+    if (this.ground !== undefined) this.ground.visible = !roomed && !(this.here.id === OUTDOOR.id && this.world.paved);
     this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);
-    this.renderer.render(this.scene, this.camera);
-    if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
+    if (!this.rooms.waiting) {
+      this.renderer.render(this.scene, this.camera);
+      if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
+    }
     this.onFrame();
   }
 
@@ -313,8 +324,6 @@ export class Town3D {
     this.world.show(outdoor);
     this.scene.fog = outdoor ? this.fog : null;
     (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
-    // 部屋には自分の床があるので、マスの色の平らな面は隠す。
-    this.ground.visible = !this.rooms.show(this.here, this.town.workshops);
   }
 
   // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
