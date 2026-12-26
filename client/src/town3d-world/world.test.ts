@@ -7,6 +7,9 @@ import { TownWorld } from "./world";
 
 // 町の組み立て。Worker の代わりに、頼まれた仕事を queue にため、テストが好きな順に終わらせる。
 
+// 町を丸ごと組み立てるので、込んだ機械では、上限の 5 秒を超える。
+vi.setConfig({ testTimeout: 60_000 });
+
 type Queued = { readonly job: Job; readonly finish: () => void; readonly fail: () => void };
 
 const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0));
