@@ -95,3 +95,33 @@ test("半透明の工房の看板を貼り替えると、新しい看板も半�
   expect(sign().material.opacity).toBeCloseTo(0.16);
   expect(dispose).toHaveBeenCalled();
 });
+
+test("工房を作っている間に名前が変わったら、できあがったときに新しい名前を貼る", async () => {
+  const { drawn, queue, build, finishAll } = town();
+  build();
+  await finishAll();
+  build(shop);
+  drawn.length = 0;
+  build({ ...shop, name: "若葉" });
+  // 前に建っている建設予定地には、工房の名前を貼らない。
+  expect(drawn).toEqual([]);
+  expect(queue).toHaveLength(1);
+  await finishAll();
+  expect(drawn).toEqual(["若葉"]);
+});
+
+test("同じ形の工房を頼み直したら、前に頼んだ方があとから届いても使わない", async () => {
+  const { drawn, queue, build, finishAll } = town();
+  build();
+  await finishAll();
+  build(shop);
+  const [first] = queue.splice(0);
+  build();
+  build({ ...shop, name: "若葉" });
+  await finishAll();
+  expect(drawn.at(-1)).toBe("若葉");
+  drawn.length = 0;
+  first!.finish();
+  await settled();
+  expect(drawn).toEqual([]);
+});

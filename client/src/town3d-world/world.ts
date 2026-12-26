@@ -51,7 +51,18 @@ const TALLEST = 180;
 // 1 つだけ置いた物。
 type Standing = { readonly group: Group; readonly veiled: Veiled };
 // 建物の区画に、今あるもの（作っている途中なら standing は前のもの）。
-type Slot = { shape: string; label: string; standing?: Standing; sign?: ReturnType<typeof workshopLabel | typeof siteLabel> | undefined };
+type Sign = ReturnType<typeof workshopLabel | typeof siteLabel> | undefined;
+type Slot = {
+  shape: string;
+  label: string;
+  // 今の label の文字を作る。
+  write: () => Sign;
+  // 形を頼んだ回数と、standing を頼んだのが何回目か。違えば、新しい形を作っている途中。
+  asked: number;
+  stood: number;
+  standing?: Standing;
+  sign?: Sign;
+};
 
 export class TownWorld {
   // 船の泊まるところにもやってある船。舳先は北（海から入ってきた向き。client/src/display3d/arrival.ts）。
@@ -345,8 +356,8 @@ export class TownWorld {
     this.fill(lot, JSON.stringify([style, guild]), JSON.stringify([name, kind, stage, progress]), () => this.builder("workshop", style, guild, west), () => workshopLabel(shop));
   }
   // 区画に、shape の形を建てて、label の文字を貼る。shape と label は中身の印で、前と同じならそのままにする。
-  private fill(lot: Lot, shape: string, label: string, build: () => Promise<PackedShape>, write: () => Slot["sign"]): void {
-    const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "" };
+  private fill(lot: Lot, shape: string, label: string, build: () => Promise<PackedShape>, write: () => Sign): void {
+    const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "", write, asked: 0, stood: 0 };
     this.slots.set(lot.name, slot);
     const relabel = () => {
       // 半透明のままだと、外す文字の元の材質が残り、新しい文字だけが濃く出る。いったん元の濃さに戻し、貼り替えてから薄くし直す。
@@ -356,23 +367,27 @@ export class TownWorld {
         slot.sign.removeFromParent();
         dropLabel(slot.sign);
       }
-      slot.sign = write();
+      slot.sign = slot.write();
       if (slot.sign !== undefined) standing?.group.add(slot.sign);
       if (opacity < 1) standing?.veiled.fade(opacity);
     };
     const fresh = slot.shape !== shape, renamed = slot.label !== label;
     slot.label = label;
+    slot.write = write;
     if (!fresh) {
-      if (renamed && slot.standing !== undefined) relabel();
+      // 形がまだ届いていなければ、届いたときに今の文字を貼る。
+      if (renamed && slot.stood === slot.asked) relabel();
       return;
     }
     slot.shape = shape;
+    const turn = ++slot.asked;
     const [x, z] = centerOf(lot);
     this.make(build(), packed => {
-      // 作っている間に、別の形に変わった
-      if (slot.shape !== shape) return;
+      // 作っている間に、別の形を頼んだ
+      if (slot.asked !== turn) return;
       if (slot.standing !== undefined) this.drop(slot.standing);
       slot.standing = this.stand(packed, x, z);
+      slot.stood = turn;
       relabel();
     });
   }
