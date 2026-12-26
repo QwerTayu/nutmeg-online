@@ -45,6 +45,7 @@ import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
 import { avatarHue } from "./online";
+import { Rooms } from "./rooms3d/room";
 import { deviceRatio } from "./scale";
 import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
@@ -93,6 +94,8 @@ export class Town3D {
     new MeshBasicMaterial({ color: roleHex("nameplate-text") }),
   );
   private readonly markers = new Map<MemberId, Marker>();
+  // 建物の中（案内所・工房・酒場）の床・壁・家具。
+  private readonly rooms = new Rooms(this.scene);
   // 自分がいるマップと、地面を描いたときの町（工房が建つと、町の地図が替わる）。
   private here: TownMap = OUTDOOR;
   private drawnLayout: Town | undefined;
@@ -184,6 +187,9 @@ export class Town3D {
         // 今かかっている霧（なければ null）と、カメラから注視点（自分の足元の少し上）までの距離。
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
+        // 今出している部屋（屋外では null）と、GPU に載せている形と絵の数。
+        room: () => this.rooms.drawn(this.camera.position, this.focus),
+        memory: () => this.renderer.info.memory,
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
@@ -230,6 +236,7 @@ export class Town3D {
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
     this.aim(size);
+    this.rooms.look(this.camera.position, this.focus);
     this.renderer.render(this.scene, this.camera);
     if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.onFrame();
@@ -284,6 +291,8 @@ export class Town3D {
     this.sea.visible = outdoor;
     this.scene.fog = outdoor ? this.fog : null;
     (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
+    // 部屋には自分の床があるので、マスの色の平らな面は隠す。
+    this.ground.visible = !this.rooms.show(this.here, this.town.workshops);
   }
 
   // 人の仮の印を、今いるマスに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人の印は消す。
