@@ -73,3 +73,14 @@ test.each(["dialog[open]", "#menu", "#online-list", "#palette", ".audio-panel"])
   escape();
   expect(closeUp.open).toBe(false);
 });
+
+test("戻り終えるまでは、人を追う見え方に戻ったと見ない", () => {
+  const closeUp = opened(new Part("button"));
+  closeUp.advance(1);
+  expect(closeUp.settled).toBe(false);
+  closeUp.leave();
+  closeUp.advance(0.3);
+  expect([closeUp.open, closeUp.settled]).toEqual([false, false]);
+  closeUp.advance(0.3);
+  expect(closeUp.settled).toBe(true);
+});

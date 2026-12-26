@@ -35,6 +35,10 @@ export class CloseUp {
   get open(): boolean {
     return this.opened;
   }
+  // 人を追う見え方に戻り終えているか。
+  get settled(): boolean {
+    return !this.opened && this.progress === 0;
+  }
   // 寄り終えているか。
   get arrived(): boolean {
     return this.opened && this.progress === 1;

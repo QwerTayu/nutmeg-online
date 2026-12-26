@@ -119,8 +119,9 @@ export class Display3D {
   }
 
   // ここを押しても歩かないか。掲示板の文字の上と、掲示板に寄っている間は、どこでも。
-  holds(event: MouseEvent): boolean {
-    return this.closeUp.open || this.onFace(event);
+  // マウスでは、戻る途中も。カメラがまだ水平に近く、押したところの地面が、見えているよりずっと遠くになる。
+  holds(event: PointerEvent): boolean {
+    return this.closeUp.open || (event.pointerType !== "touch" && !this.closeUp.settled) || this.onFace(event);
   }
 
   // 掲示板の文字の上か。手前の建物に隠れているところと、手前に立っている人の上は、そちらを押したと見る。
