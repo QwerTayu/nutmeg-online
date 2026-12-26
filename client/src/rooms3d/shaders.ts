@@ -65,15 +65,22 @@ export class RoomShaders {
     }
   }
 
-  // 部屋の中と同じ光（点の光が lights 個、霧なし）を、作る間だけ scene に置く。
+  // 部屋の中と同じ光（点の光が lights 個、霧なし）を、作る間だけ scene に置く。中にいる部屋の点の光は、数に入らないように、その間だけ消す。
   private make(lights: number): readonly Program[] {
     const { renderer, camera, scene, spare, others } = this, { fog } = scene, before = new Set(renderer.info.programs);
     const glows = new Group().add(...Array.from({ length: lights }, () => new PointLight()));
+    const lit: PointLight[] = [];
+    scene.traverseVisible(part => { if (part instanceof PointLight) lit.push(part); });
+    for (const light of lit) light.visible = false;
     scene.add(glows);
     scene.fog = null;
-    for (const part of [spare, others]) renderer.compile(part, camera, scene);
-    scene.fog = fog;
-    scene.remove(glows);
+    try {
+      for (const part of [spare, others]) renderer.compile(part, camera, scene);
+    } finally {
+      scene.fog = fog;
+      scene.remove(glows);
+      for (const light of lit) light.visible = true;
+    }
     return (renderer.info.programs ?? []).filter(program => !before.has(program)) as unknown as readonly Program[];
   }
 }
