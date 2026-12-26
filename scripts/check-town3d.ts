@@ -1,9 +1,12 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import type { Tile } from "@nutmeg/shared";
+import { fileURLToPath } from "node:url";
+import type { Guild, MapId, Tile } from "@nutmeg/shared";
 import { walkEndsAt } from "../shared/src/motion.ts";
-import { mapOf } from "../shared/src/town-map.ts";
+import { mapOf, withWorkshops, workshopId, workshopLayout } from "../shared/src/town-map.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
+import { localD1 } from "./local-d1.ts";
 import { check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
 
@@ -14,7 +17,7 @@ import { OUTDOOR, TOWN } from "./town.ts";
 // 2D の画面を確かめるスクリプト（check:stick など）には付けない。付けると、2 つ目のタブが返らないことがあった。
 const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"];
 const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
-// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中）。
+// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場・案内所・工房の中）。
 const shots = process.env.TOWN3D_SHOTS;
 
 // 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。フォルダがまだなければ作る。
@@ -354,6 +357,93 @@ async function tavern(page: Page, me: string): Promise<void> {
   check(await page.waitFor("window.town3d.fog() !== null"), "外に出ると霧が戻る");
 }
 
+type RoomDrawn = { looks: ("shown" | "faded" | "hidden")[]; seen: number; ms: number };
+const room = (page: Page) => page.evaluate<RoomDrawn | null>("window.town3d.room()");
+const memory = (page: Page) => page.evaluate<{ geometries: number; textures: number }>("window.town3d.memory()");
+
+// カメラを 45 度ずつ 1 周させ、どの向きでも、自分の体の半分以上が部屋の物に隠れずに見えるかを確かめる。見せ方を向きごとに返す。
+async function seenAllAround(page: Page, name: string): Promise<RoomDrawn[]> {
+  const around: RoomDrawn[] = [];
+  for (let k = 0; k < 8; k++) {
+    await page.click("#turn-right");
+    await settled(page);
+    await nextFrame(page);
+    around.push((await room(page))!);
+  }
+  check(around.every((r) => r.seen >= 0.5), `${name}: 8 方向のどこから見ても、自分が壁や家具に隠れない`, around);
+  check(around.some((r) => r.looks.includes("hidden")) && around.some((r) => !r.looks.includes("hidden")), `${name}: 手前に来た壁だけを消す`, around.map((r) => r.looks));
+  return around;
+}
+
+// 建物に入ると床・壁・家具を作り、出ると片付ける。案内所・酒場・工房に入り、工房は 10 回出入りする。
+// 工房は、手元の D1 にギルドがあれば、区画の番号がいちばん小さいもの。なければ見本（guilds.example.json）を入れ、終わったら消す。
+async function rooms(port: number): Promise<void> {
+  const registered = () => localD1("SELECT plot, name, kind, color, members FROM guilds ORDER BY plot")[0] as Guild[];
+  const borrowed = registered().length === 0;
+  if (borrowed) execFileSync(process.execPath, ["./guilds.ts", "../guilds.example.json"].map((file) => fileURLToPath(new URL(file, import.meta.url))));
+  try {
+    // 新しい町の工房は、どれも 1 段目。
+    const shops = registered().map((guild) => ({ ...guild, stage: 1, progress: 0, built: 0 })), shop = shops[0]!;
+    const town = withWorkshops(TOWN, shops);
+    const { page, me } = await enter(port, "部屋");
+    const doorsOf = (id: MapId) => ({
+      door: mapOf(town, OUTDOOR.id).doors.find((d) => d.to.map === id)!,
+      exit: mapOf(town, id).doors.find((d) => d.to.map === OUTDOOR.id)!,
+    });
+    const goIn = async (id: MapId, name: string) => {
+      const { door } = doorsOf(id);
+      await clickTile(page, me, door.tile);
+      check((await standsAt(page, id, door.to.tile)) && (await page.waitFor("window.town3d.room() !== null")), `${name}: 入ると、床・壁・家具が出る`, await where(page));
+    };
+    const goOut = async (id: MapId, name: string) => {
+      const { exit } = doorsOf(id);
+      await clickTile(page, me, exit.tile);
+      check((await standsAt(page, OUTDOOR.id, exit.to.tile)) && (await page.waitFor("window.town3d.room() === null")), `${name}: 出ると、部屋を片付けて町に戻る`, await where(page));
+      await nextFrame(page);
+    };
+    // 酒場の画面は、上の tavern が撮る。
+    const visits: readonly { id: MapId; name: string; file?: string }[] = [
+      { id: "harbor-office" as MapId, name: "案内所", file: "office" },
+      { id: "tavern" as MapId, name: "酒場" },
+      { id: workshopId(shop.plot), name: "工房", file: "workshop" },
+    ];
+    for (const { id, name, file } of visits) {
+      await walkOnMap(page, me, doorsOf(id).door.tile);
+      const outside = await memory(page);
+      await goIn(id, name);
+      await nextFrame(page);
+      if (file !== undefined) await shot(page, file);
+      const { calls, triangles } = await page.evaluate<{ calls: number; triangles: number }>("window.town3d.info()");
+      check(triangles > 5000, `${name}: 描く回数 ${calls}、三角形 ${triangles}、組み立て ${Math.round((await room(page))!.ms)} ms`);
+      await seenAllAround(page, name);
+      if (id === workshopId(shop.plot)) {
+        // 作業場の、店先との仕切りのすぐ左。右から見ると、仕切りが自分の手前に来る。
+        const { bench, height } = workshopLayout(shop), beside = { x: bench - 1, y: height - 2 };
+        await clickTile(page, me, beside);
+        check(await standsAt(page, id, beside), "工房: 作業場の仕切りの横に立つ", await where(page));
+        const around = await seenAllAround(page, "工房の仕切りの横");
+        check(around.some((r) => r.looks.includes("faded")), "工房: 自分の手前に来た仕切りを透かす", around.map((r) => r.looks));
+        await clickTile(page, me, doorsOf(id).door.to.tile);
+        await standsAt(page, id, doorsOf(id).door.to.tile);
+      }
+      await goOut(id, name);
+      const after = await memory(page);
+      check(after.geometries <= outside.geometries && after.textures <= outside.textures, `${name}: 出ると、部屋の形と絵が GPU に残らない`, { outside, after });
+    }
+    const id = workshopId(shop.plot), before = await memory(page);
+    for (let i = 0; i < 10; i++) {
+      await goIn(id, `工房（${i + 1} 回目）`);
+      await nextFrame(page);
+      await goOut(id, `工房（${i + 1} 回目）`);
+    }
+    const after = await memory(page);
+    check(after.geometries <= before.geometries && after.textures <= before.textures, "工房を 10 回出入りしても、GPU に載せた形と絵の数が増えない", { before, after });
+    await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+  } finally {
+    if (borrowed) localD1("DELETE FROM guild_repositories; DELETE FROM guilds");
+  }
+}
+
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
@@ -366,6 +456,7 @@ await withChrome("check-town3d", async (port) => {
   await turnWhileHeld(page, me);
   await plaza(page, me);
   await tavern(page, me);
+  await rooms(port);
 }, WEBGL_FLAGS);
 console.log("すべて ok");
 process.exit(0);
