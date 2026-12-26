@@ -124,7 +124,7 @@ export class Town3D {
     this.world = new TownWorld(this.scene, renderer, key);
     this.people = new People(parent, this.renderer.domElement, this.scene, town);
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
-    this.rooms = new Rooms(parent, this.scene);
+    this.rooms = new Rooms(parent, renderer, this.camera, this.scene, this.people.root);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     // 掲示板に寄っている間は歩かない（押したままのキーは、frame で離したことにする）。

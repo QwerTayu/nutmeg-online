@@ -1,8 +1,9 @@
 import { type MapId, type Tile, type TownMap, type Workshop, workshopId } from "@nutmeg/shared";
-import type { Scene, Vector3 } from "three";
+import type { Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { makeBuilder } from "../town3d-world/builder";
 import { type PackedRoom, type RoomOrder, packRoom } from "./pack";
 import { type Look, Room } from "./room";
+import { RoomShaders } from "./shaders";
 import "./indoors.css";
 
 // 自分のいる部屋を 1 つだけ出す。扉をくぐったその場で出せるように、行き先に近い部屋を Worker で先に組み立てておく。
@@ -31,6 +32,7 @@ type Kept = { packed?: PackedRoom; lost?: true };
 export class Rooms {
   // 町を組み立てる Worker とは分ける。町に入ってすぐは、そちらに仕事がたまっていて、部屋の番がなかなか来ない。
   private readonly builder = makeBuilder(1);
+  private readonly shaders: RoomShaders;
   private readonly shade = document.createElement("div");
   // 新しく使ったものほど後ろ。
   private readonly kept = new Map<string, Kept>();
@@ -42,8 +44,9 @@ export class Rooms {
   // 今出している部屋。waited は、入ってから出すまでにかかった時間（ms）。
   private shown: { readonly id: MapId; readonly key: string; readonly room: Room; readonly waited: number } | undefined;
 
-  // parent には、扉の幕より後に作って、幕の上に重ねる。
-  constructor(parent: HTMLElement, private readonly scene: Scene) {
+  // others は、部屋の中でも描く物（住人）。parent には、扉の幕より後に作って、幕の上に重ねる。
+  constructor(parent: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera, private readonly scene: Scene, others: Object3D) {
+    this.shaders = new RoomShaders(renderer, camera, scene, others);
     this.shade.className = "room-shade";
     this.shade.hidden = true;
     parent.append(this.shade);
@@ -79,8 +82,8 @@ export class Rooms {
 
   // 確かめるときに読む。id の部屋に入ったら、その場で出せるか。
   prepared(id: MapId, workshops: readonly Workshop[]): boolean {
-    const order = orderOf(id, workshops);
-    return order !== undefined && this.kept.get(order.key)?.packed !== undefined;
+    const order = orderOf(id, workshops), packed = order && this.kept.get(order.key)?.packed;
+    return packed !== undefined && this.shaders.ready(packed.glows.length);
   }
 
   private enter(map: TownMap, workshops: readonly Workshop[]): void {
@@ -109,7 +112,10 @@ export class Rooms {
       this.kept.delete(oldest);
     }
     if (entry === old) return;
-    this.builder("room", room).then(packed => { entry.packed ??= packed; }, (error: unknown) => {
+    this.builder("room", room).then(packed => {
+      entry.packed ??= packed;
+      this.shaders.ready(packed.glows.length);
+    }, (error: unknown) => {
       console.error(error);
       entry.lost = true;
     });
@@ -119,10 +125,10 @@ export class Rooms {
   private settle(): void {
     const { wanted, shown } = this;
     if (wanted === undefined || wanted.key === shown?.key) return;
-    const waited = performance.now() - wanted.since, entry = this.kept.get(wanted.key)!;
+    const waited = performance.now() - wanted.since, late = waited > PATIENCE, entry = this.kept.get(wanted.key)!;
     // Worker でできなかったか、返事が来ない。
-    if (entry.lost || waited > PATIENCE) entry.packed ??= packRoom(wanted.room);
-    if (entry.packed === undefined) return;
+    if (entry.lost || late) entry.packed ??= packRoom(wanted.room);
+    if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || late)) return;
     this.clear();
     this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed), waited };
     this.scene.add(this.shown.room.group);

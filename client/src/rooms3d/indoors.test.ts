@@ -1,5 +1,5 @@
 import { OUTDOOR, TOWN, type Tile, type TownMap, type Workshop, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
-import { Mesh, PointLight, Scene } from "three";
+import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PointLight, Scene, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Job, work } from "../town3d-world/shapes";
 import { Rooms } from "./indoors";
@@ -31,8 +31,22 @@ function visit() {
       queue.push({ job, finish: () => this.onmessage?.({ data: structuredClone({ id, result: work(job) }) }), fail: () => this.onmessage?.({ data: { id, error: "boom" } }) });
     }
   });
-  const scene = new Scene();
-  const rooms = new Rooms({ append: () => {} } as unknown as HTMLElement, scene);
+  const scene = new Scene(), people = new Group(), fog = new Fog(0);
+  scene.fog = fog;
+  scene.add(people);
+  // シェーダーを作るたびに、作った物と、そのときの点の光の数と霧を覚える。linked を false にすると、できあがらない。
+  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true }, programs: unknown[] = [];
+  const canvas = new EventTarget();
+  const renderer = {
+    domElement: canvas, info: { programs },
+    compile: (target: Object3D, _: unknown, into: Scene) => {
+      let lights = 0;
+      for (const root of new Set([target, into])) root.traverseVisible(o => { if (o instanceof PointLight) lights++; });
+      compiled.push({ target, lights, fogged: into.fog !== null });
+      programs.push({ isReady: () => gpu.linked });
+    },
+  } as unknown as WebGLRenderer;
+  const rooms = new Rooms({ append: () => {} } as unknown as HTMLElement, renderer, new PerspectiveCamera(), scene, people);
   const shops: Workshop[] = [];
   // 屋外で goal へ歩く。工房の一覧を変えたら、町の地図も替わる。
   let town = TOWN;
@@ -48,8 +62,8 @@ function visit() {
     await settled();
   };
   const asked = () => queue.map(({ job: [, order] }) => (typeof order === "object" ? `工房 ${(order as unknown as Workshop).plot}` : order));
-  const standing = () => [...scene.children];
-  return { rooms, shade, queue, build, outside, inside, finishAll, asked, standing };
+  const standing = () => scene.children.filter(o => o !== people);
+  return { rooms, scene, fog, people, shade, queue, compiled, gpu, canvas, build, outside, inside, finishAll, asked, standing };
 }
 
 beforeEach(() => { vi.useFakeTimers({ toFake: ["performance"] }); });
@@ -188,5 +202,60 @@ describe("中にいる間に工房が変わったとき", () => {
     expect(standing().length).toBe(1);
     expect(standing()[0]).not.toBe(first);
     expect(gone).toHaveBeenCalled();
+  });
+});
+
+describe("シェーダー", () => {
+  test("部屋が届いたときに、その部屋の点の光の数で、部屋の材質・透かした材質・住人の分を作る。同じ数の光では作り直さない", async () => {
+    const { scene, fog, people, compiled, build, outside, inside, finishAll, standing } = visit();
+    build(shop(4));
+    outside(DOOR[TAVERN]);
+    expect(compiled).toEqual([]);
+    await finishAll();
+    // 酒場は 4 つ、案内所は 2 つ。部屋の中には霧がない。
+    expect(compiled.map(({ lights, fogged }) => [lights, fogged])).toEqual([[4, false], [4, false], [2, false], [2, false]]);
+    expect(compiled[1]!.target).toBe(people);
+    // 作り終えたら、町の霧と光を元に戻す。
+    expect([scene.fog, scene.children]).toEqual([fog, [people]]);
+    // 工房（1 段目）の点の光は、案内所と同じ 2 つ。
+    inside(workshopId(4));
+    await finishAll();
+    inside(workshopId(4));
+    expect(compiled.length).toBe(4);
+    // 実際の部屋に出てくる材質（看板の文字も）が、そのままのものも透かしたものも、全部入っている。
+    const kindsOf = (root: Object3D, faded: boolean) => {
+      const kinds = new Set<string>();
+      root.traverse(o => {
+        if (!(o instanceof Mesh)) return;
+        const m = o.material as MeshLambertMaterial;
+        if (m.transparent === faded) kinds.add([m.type, m.vertexColors, m.map !== null, ...Object.keys(o.geometry.attributes).sort()].join());
+      });
+      return [...kinds].sort();
+    };
+    const used = kindsOf(standing()[0]!, false);
+    expect(used.length).toBe(4);
+    for (const faded of [false, true]) expect(kindsOf(compiled[0]!.target, faded)).toEqual(used);
+  });
+
+  test("できあがるまでは暗いまま待ち、4 秒たったら、できていなくても出す", async () => {
+    const { rooms, gpu, inside, finishAll } = visit();
+    gpu.linked = false;
+    inside(OFFICE);
+    await finishAll();
+    inside(OFFICE);
+    expect(rooms.waiting).toBe(true);
+    vi.advanceTimersByTime(4100);
+    inside(OFFICE);
+    expect(rooms.waiting).toBe(false);
+  });
+
+  test("描画がいったん止まって戻ったら、次に入る部屋の分を作り直す", async () => {
+    const { compiled, canvas, outside, inside, finishAll } = visit();
+    outside(DOOR[OFFICE]);
+    await finishAll();
+    const before = compiled.length;
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    inside(OFFICE);
+    expect(compiled.length).toBe(before + 2);
   });
 });

@@ -58,6 +58,7 @@ const UP = new Vector3(0, 1, 0);
 // ふだんの材質と、透かしたときの材質。
 type Coat = { readonly plain: Material; readonly faded: Material };
 type Skin = { readonly mesh: Mesh; readonly coat: Coat };
+export const fadedOf = (plain: Material): Material => Object.assign(plain.clone(), { transparent: true, opacity: FADED, depthWrite: false });
 
 export class Room {
   readonly group = new Group();
@@ -125,7 +126,7 @@ export class Room {
   private coat(plain: Material): Coat {
     const made = this.coats.get(plain);
     if (made !== undefined) return made;
-    const coat = { plain, faded: Object.assign(plain.clone(), { transparent: true, opacity: FADED, depthWrite: false }) };
+    const coat = { plain, faded: fadedOf(plain) };
     this.coats.set(plain, coat);
     return coat;
   }
