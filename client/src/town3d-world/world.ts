@@ -82,6 +82,8 @@ export class TownWorld {
   private readonly rim = new DirectionalLight(DAY.rimC, DAY.rim);
   private readonly movers: ((t: number) => void)[] = [];
   private readonly view = new Matrix4();
+  // 前のフレームの view。同じなら、画面に映る物も同じ。
+  private readonly seen = new Matrix4();
   private readonly frustum = new Frustum();
   private layout: Town | undefined;
   private furnished = false;
@@ -184,8 +186,9 @@ export class TownWorld {
     for (const move of this.movers) move(this.time);
     this.veil.update(camera, feet, seconds);
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    this.frustum.setFromProjectionMatrix(this.view);
-    for (const scatter of this.scatters) scatter.cull(this.frustum);
+    const moved = !this.view.equals(this.seen);
+    if (moved) this.frustum.setFromProjectionMatrix(this.seen.copy(this.view));
+    for (const scatter of this.scatters) scatter.cull(this.frustum, moved);
     if (this.pending === 0 && this.slots.size > 0 && this.spare.children.length === 0) this.warm(camera);
   }
 

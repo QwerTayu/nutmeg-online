@@ -1,4 +1,4 @@
-import { type Group, type InstancedMesh, type Material, Mesh, type PerspectiveCamera, Vector3 } from "three";
+import { type Group, type InstancedMesh, type Material, Matrix4, Mesh, type PerspectiveCamera, Vector3 } from "three";
 
 // 自分とカメラの間にある物を、半透明にする。見本（docs/design/voxel/src/town.js の reveal）と同じ濃さ。
 // 見本は、物を囲む箱に視線が当たるかで決める。ここでは、物のかさ（shape.ts の Bulk）に当たるかで決め、
@@ -12,6 +12,9 @@ const FADE_SECONDS = 0.2;
 const NEAR = 14;
 // 自分の、見えていてほしいところ。足元からの高さと、画面の横へのずれ（ボクセル）。頭と胸の、左右の端。
 const PARTS = [[26, -6], [26, 6], [13, -6], [13, 6]] as const;
+// PARTS の真ん中の高さと、真ん中からいちばん遠い点までの長さ。
+const MIDDLE = 19.5;
+const SPREAD = Math.hypot(26 - MIDDLE, 6);
 
 export type Veiled = {
   // 物を囲む球。視線から離れた物を、すぐに除くため。
@@ -29,12 +32,19 @@ export class Veil {
   private readonly faint = new Map<Veiled, number>();
   private readonly eye = new Vector3();
   private readonly points = PARTS.map(() => new Vector3());
+  private readonly middle = new Vector3();
+  // 前に調べたときのカメラと足元と、調べた濃さになり終えたか。
+  private readonly seenFrom = new Matrix4();
+  private seenFeet: Vector3 | undefined;
+  private settled = false;
 
   add(thing: Veiled): void {
     this.things.add(thing);
+    this.settled = false;
   }
   remove(thing: Veiled): void {
     this.things.delete(thing);
+    this.settled = false;
     this.faint.delete(thing);
   }
   // 今の濃さ。元のままなら 1。
@@ -52,30 +62,41 @@ export class Veil {
   }
 
   // feet は自分の足元。いなければ undefined（どれも元に戻す）。
+  // 物は数百あるので、カメラと足元と物が前と同じ間（放置して立っている間）は、調べ直さない。水に浮かぶ船の揺れでは、調べ直さない。
   update(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
-    const { eye, points } = this;
+    const { eye, points, middle, seenFeet } = this;
+    const same = this.seenFrom.equals(camera.matrixWorld) && (feet === undefined ? seenFeet === undefined : seenFeet?.equals(feet) === true);
+    if (same && this.settled) return;
+    this.seenFrom.copy(camera.matrixWorld);
+    this.seenFeet = feet?.clone();
+    this.settled = true;
     eye.setFromMatrixPosition(camera.matrixWorld);
-    if (feet !== undefined) PARTS.forEach(([up, across], i) => points[i]!.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(across).add(feet).setY(feet.y + up));
+    if (feet !== undefined) {
+      PARTS.forEach(([up, across], i) => points[i]!.setFromMatrixColumn(camera.matrixWorld, 0).multiplyScalar(across).add(feet).setY(feet.y + up));
+      middle.copy(feet).setY(feet.y + MIDDLE);
+    }
     for (const thing of this.things) {
-      const was = this.faint.get(thing) ?? 1, goal = feet !== undefined && points.some(point => cuts(thing, eye, point)) ? FAINT : 1;
+      const was = this.faint.get(thing) ?? 1, goal = feet !== undefined && beside(thing.center, eye, middle) <= thing.radius + SPREAD && points.some(point => cuts(thing, eye, point)) ? FAINT : 1;
       if (was === goal) continue;
       const step = (seconds / FADE_SECONDS) * (1 - FAINT), now = goal < was ? Math.max(goal, was - step) : Math.min(goal, was + step);
       if (now === 1) this.faint.delete(thing);
       else this.faint.set(thing, now);
       thing.fade(now);
+      if (now !== goal) this.settled = false;
     }
   }
 }
 
+// 点 center と、eye から point への視線との距離。
+function beside(center: Vector3, eye: Vector3, point: Vector3): number {
+  const along = Math.max(0, Math.min(1, ((center.x - eye.x) * (point.x - eye.x) + (center.y - eye.y) * (point.y - eye.y) + (center.z - eye.z) * (point.z - eye.z)) / eye.distanceToSquared(point)));
+  return Math.hypot(eye.x + (point.x - eye.x) * along - center.x, eye.y + (point.y - eye.y) * along - center.y, eye.z + (point.z - eye.z) * along - center.z);
+}
 // eye から point への視線を、物がさえぎっているか。
 function cuts({ center, radius, blockedAt }: Veiled, eye: Vector3, point: Vector3): boolean {
-  const length = eye.distanceTo(point);
-  // 視線と、球の真ん中との距離
-  const along = Math.max(0, Math.min(1, ((center.x - eye.x) * (point.x - eye.x) + (center.y - eye.y) * (point.y - eye.y) + (center.z - eye.z) * (point.z - eye.z)) / (length * length)));
-  const dx = eye.x + (point.x - eye.x) * along - center.x, dy = eye.y + (point.y - eye.y) * along - center.y, dz = eye.z + (point.z - eye.z) * along - center.z;
-  if (dx * dx + dy * dy + dz * dz > radius * radius) return false;
+  if (beside(center, eye, point) > radius) return false;
   const hit = blockedAt(eye, point);
-  return hit !== null && hit < length - NEAR;
+  return hit !== null && hit < eye.distanceTo(point) - NEAR;
 }
 
 // 半透明にした材質。元の材質ごとに 1 つ作り、濃さだけを変える。
