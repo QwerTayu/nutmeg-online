@@ -1,6 +1,6 @@
 import type { Tile } from "@nutmeg/shared";
 import { afterEach, expect, test, vi } from "vitest";
-import { listenForWalk } from "./keys";
+import { keysBlocked, listenForWalk } from "./keys";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -31,4 +31,12 @@ test("歩けない間に入ると、押したままの向きを離し、矢印�
   key("keydown", "ArrowUp");
   expect(steps.at(-1)).toEqual({ x: 0, y: -1 });
   stop();
+});
+
+test("船の画面（client/loading/）が町を隠している間は、キーで歩いたり話したりできない", () => {
+  let shown = true;
+  vi.stubGlobal("document", { querySelector: (selector: string) => (shown && selector.includes("#loading:not([hidden], .gone)") ? {} : null) });
+  expect(keysBlocked()).toBeTruthy();
+  shown = false;
+  expect(keysBlocked()).toBeNull();
 });

@@ -55,8 +55,9 @@ export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Point, 
   return { path, more: false };
 }
 
+// #loading は、町が見えるまで出しておく船の画面（client/loading/）。薄くして開け始めたら（.gone）、もう歩ける。
 export const keysBlocked = () => document.querySelector(
-  "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden])",
+  "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden]), #loading:not([hidden], .gone)",
 );
 
 // paused の間は、押したままのキーとジョイスティックを離したことにし、歩くキーをブラウザに渡す。
