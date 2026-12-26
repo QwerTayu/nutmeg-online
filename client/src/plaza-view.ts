@@ -1,6 +1,7 @@
-import { FACILITY, type Facility, type NewsItem, type Point } from "@nutmeg/shared";
+import { type Facility, type NewsItem, type Point } from "@nutmeg/shared";
 import { drawPixels } from "./buildings";
 import Phaser from "phaser";
+import { NO_NEWS, facilityFraction, facilityLabel, newsText } from "./plaza";
 import { canvasPxPerTownPx } from "./scale";
 import { clampScroll, maxScroll, moreBelow, scrollAfterAddedAbove, scrollThumb } from "./scroll";
 import { measurer, wrapText } from "./wrap";
@@ -37,7 +38,7 @@ export class BellTower {
       .fillRoundedRect(footprint.left, footprint.top, footprint.right - footprint.left, footprint.bottom - footprint.top, 6);
     this.blocks = scene.add.graphics();
     this.label = scene.add
-      .text(this.x, 0, `${FACILITY.name} 0/${FACILITY.stages}`, {
+      .text(this.x, 0, facilityLabel({ stage: 0 }), {
         fontFamily: "sans-serif",
         fontSize: `${LABEL_PX}px`,
         color: "#ffffff",
@@ -58,14 +59,14 @@ export class BellTower {
     const grewTo = this.drawnFor !== undefined && facility.stage > this.drawnFor.stage ? facility.stage : null;
     this.drawnFor = facility;
     drawPixels(this.blocks, facility.stage);
-    this.label.setText(`${FACILITY.name} ${facility.stage}/${FACILITY.stages}`);
+    this.label.setText(facilityLabel(facility));
     const barY = this.label.y + this.label.height + 1;
     this.bar
       .clear()
       .fillStyle(0x000000, 0.45)
       .fillRect(this.x - BASE_W / 2, barY, BASE_W, BAR_H)
       .fillStyle(0x7fd17f)
-      .fillRect(this.x - BASE_W / 2, barY, BASE_W * this.barFraction(facility), BAR_H);
+      .fillRect(this.x - BASE_W / 2, barY, BASE_W * facilityFraction(facility), BAR_H);
     if (grewTo !== null) this.flash(grewTo - 1);
   }
 
@@ -76,13 +77,9 @@ export class BellTower {
     const top = this.baseY - 100;
     return {
       label: this.label.text,
-      bar: this.barFraction(facility),
+      bar: facilityFraction(facility),
       box: { left: this.x - 30, top, right: this.x + 30, bottom: this.label.y + this.label.height + 1 + BAR_H },
     };
-  }
-
-  private barFraction({ stage, progress }: Facility): number {
-    return stage === FACILITY.stages ? 1 : progress / FACILITY.cost;
   }
 
   private flash(i: number): void {
@@ -165,11 +162,11 @@ export class NewsMonitor {
     // 前に描いたときより新しい速報の行の数。上に足されるので、下を読んでいた人の見ているところをその分ずらす。
     let addedLines = 0;
     for (const item of [...news].reverse()) {
-      const wrapped = wrapText(`${timeOf(item.at)} ${item.text}`, width, measureNews);
+      const wrapped = wrapText(newsText(item), width, measureNews);
       lines.push(...wrapped);
       if (newestBefore !== undefined && item.id > newestBefore) addedLines += wrapped.length;
     }
-    this.body.setText(news.length === 0 ? "速報はまだありません" : lines.join("\n"));
+    this.body.setText(news.length === 0 ? NO_NEWS : lines.join("\n"));
     this.content = this.body.height;
     this.offset = scrollAfterAddedAbove(this.offset, addedLines * this.lineHeight, this.content, this.viewHeight);
     this.place();
@@ -216,11 +213,4 @@ export class NewsMonitor {
       }
     }
   }
-}
-
-// 今日なら「12:34」、ほかの日なら「12/16 12:34」。
-function timeOf(at: number): string {
-  const date = new Date(at);
-  const time = date.toLocaleTimeString("ja-JP", { hour: "2-digit", minute: "2-digit" });
-  return date.toDateString() === new Date().toDateString() ? time : `${date.getMonth() + 1}/${date.getDate()} ${time}`;
 }

@@ -3,6 +3,7 @@ import Phaser from "phaser";
 import type { Said, Stamped } from "./connection";
 import { canvasPxPerTownPx } from "./scale";
 import { stampTextureKey } from "./stamps";
+import { fade, stampScale } from "./talk-time";
 import { measurer, wrapText } from "./wrap";
 
 // 大きさは町の px。カメラが 44/32 倍に寄せるので（client/src/scale.ts）、CSS px ではこの約 1.4 倍になる。
@@ -14,19 +15,11 @@ const MAX_TEXT_WIDTH = 132;
 const CORNER = 6;
 const TAIL = 5;
 const EDGE = 4;
-// スタンプは 1 マスの大きさ（CSS px で 44）。出るときに、STAMP_GROW_MS かけて大きくなる。
+// スタンプは 1 マスの大きさ（CSS px で 44）。
 export const STAMP_PX = 32;
-const STAMP_GROW_MS = 150;
-// 消える前に、FADE_MS かけて薄くなる。
-const FADE_MS = 400;
 
 // 折り返しの幅を測る。吹き出しの字と同じ書体で測る。
 const measure = measurer(FONT_PX);
-
-// 出てから age たったときの濃さ。life の FADE_MS 手前から薄くなり、life で 0（消える）。
-function fade(age: number, life: number): number {
-  return age >= life ? 0 : Math.min(1, (life - age) / FADE_MS);
-}
 
 // 町の上の点。吹き出しは下の端の真ん中（しっぽの先）と、枠の上・左・右の端。スタンプは下の端の真ん中。
 export type BubbleDrawn = {
@@ -156,7 +149,7 @@ export class StampMark {
       this.hide();
       return null;
     }
-    const grow = Phaser.Math.Clamp(0.6 + (0.4 * age) / STAMP_GROW_MS, 0.6, 1);
+    const grow = stampScale(age);
     const key = stampTextureKey(stamped.stampId);
     this.shown = stamped.stampId;
     if (this.scene.textures.exists(key)) {
