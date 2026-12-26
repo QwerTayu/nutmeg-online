@@ -1,0 +1,51 @@
+import { colorHex, roleHex } from "@nutmeg/shared";
+import { CanvasTexture, Mesh, MeshLambertMaterial, PlaneGeometry, SRGBColorSpace } from "three";
+import { color, hash } from "./grid";
+
+// 文字の面。canvas に描いて、three.js の絵にする。見本（docs/design/voxel/src/news.js）を写したもの。
+// 絵は呼ぶたびに新しく作る。描き直すときは、前の絵と材質を dispose する。
+export function text(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void): CanvasTexture {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d")!);
+  const t = new CanvasTexture(c);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+export const font = (weight: number, size: number): string => `${weight} ${size}px "Hiragino Sans","Noto Sans JP",sans-serif`;
+
+// 板 5 枚と、木目・継ぎ目の色。1 枚目のほかは、見本の色が design-tokens にないので、いちばん近い素材の段を使う。
+const stage = (name: string) => `#${color(name).getHexString()}`;
+const PLANKS = [roleHex("board-bg"), stage("ochre:1.25"), stage("ochre:1.75"), stage("cream:1"), roleHex("board-bg")];
+const GRAIN = stage("ochre:0.75"), SEAM = stage("timber:1.25");
+
+// 速報の掲示板（pieces.ts の board）の文字の面。木の板に墨で書く。board を solidify した形に、そのまま add する
+export function news(lines: readonly string[] = ["港に荷が 3 つ届いた", "工房に新しい品が並んだ", "鐘楼が最後の段まで建った"]): Mesh<PlaneGeometry, MeshLambertMaterial> {
+  const map = text(620, 340, g => {
+    PLANKS.forEach((plank, r) => {
+      g.fillStyle = plank;
+      g.fillRect(0, r * 68, 620, 68);
+      g.fillStyle = GRAIN;
+      for (let i = 0; i < 9; i++) g.fillRect(Math.floor(hash(i, r, 1) * 50) * 10, r * 68 + 10 + Math.floor(hash(i, r, 2) * 4) * 10, 60 + Math.floor(hash(i, r, 3) * 14) * 10, 10);
+      g.fillStyle = SEAM;
+      g.fillRect(0, r * 68 + 62, 620, 6);
+    });
+    g.fillStyle = colorHex("roof-base");
+    g.fillRect(22, 14, 132, 50);
+    g.fillStyle = colorHex("cream-light");
+    g.font = font(700, 38);
+    g.fillText("速報", 50, 53);
+    lines.forEach((s, i) => {
+      g.fillStyle = roleHex("board-text");
+      g.fillText(s, 62, 122 + i * 68);
+      g.fillStyle = roleHex("board-mark");
+      g.fillRect(26, 98 + i * 68, 18, 18);
+    });
+  });
+  const m = new Mesh(new PlaneGeometry(62, 34), new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }));
+  m.position.set(0, 39, 2.1);
+  m.receiveShadow = true;
+  return m;
+}
