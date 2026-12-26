@@ -44,7 +44,7 @@ export class Display3D {
     this.board = world.board;
     this.board.add(this.news.face);
     this.listen();
-    if (import.meta.env.DEV) this.report();
+    this.report();
   }
 
   // 自分が船の上にいる間は、その足元を返す。降りたあとは null。
@@ -100,6 +100,8 @@ export class Display3D {
 
   // 確かめるスクリプト（scripts/check-town3d.ts）が読む、出ているもの。開発中だけ置く。
   private report(): void {
+    // 中身ごと、本番の組み立てから抜く。
+    if (!import.meta.env.DEV) return;
     // 3D の町の点が、ページのどこ（CSS px）に描かれているか。
     const onScreen = (point: Vector3) => {
       const { x, y } = point.project(this.camera), { left, top, width, height } = this.canvas.getBoundingClientRect();

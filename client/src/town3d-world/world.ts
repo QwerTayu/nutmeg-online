@@ -448,6 +448,8 @@ export class TownWorld {
 
   // 確かめるときに読むもの（scripts/check-town3d.ts）。開発中だけ window.townWorld に置く。
   private report() {
+    // 中身ごと、本番の組み立てから抜く。
+    if (!import.meta.env.DEV) return {};
     const near = (x: number, z: number, thing: Veiled) => Math.hypot(thing.center.x - x, thing.center.z - z);
     return {
       // 頼んだ形が全部置けたか。置けたら、組み立てにかかったミリ秒（まだなら null）。
