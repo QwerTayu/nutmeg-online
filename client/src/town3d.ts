@@ -1,13 +1,10 @@
 import {
   DAYLIGHT,
-  type MemberId,
   OUTDOOR,
   type Placed,
-  type Presence,
   type Tile,
   type Town,
   type TownMap,
-  WORLD_SCALE,
   mapOf,
   positionAt,
   regionAt,
@@ -19,7 +16,6 @@ import {
 } from "@nutmeg/shared";
 import {
   Color,
-  CylinderGeometry,
   DataTexture,
   DirectionalLight,
   Fog,
@@ -27,11 +23,9 @@ import {
   LinearMipmapLinearFilter,
   Mesh,
   MeshBasicMaterial,
-  MeshLambertMaterial,
   NearestFilter,
   PerspectiveCamera,
   PlaneGeometry,
-  RingGeometry,
   SRGBColorSpace,
   Scene,
   Vector3,
@@ -44,13 +38,13 @@ import { groundColors, groundPixels } from "./ground3d";
 import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
-import { avatarHue } from "./online";
+import { People } from "./people3d/people";
 import { deviceRatio } from "./scale";
 import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面（段階 24 の 1 つ目の PR の土台）。URL に ?town3d=1 を付けたときだけ、Phaser の町の画面の代わりに使う（client/src/main.ts）。
-// 描くのは、マップの地面（マスごとの色の平らな面）と、人の仮の印（色の付いた円柱）だけ。ボクセルの住人・建物は、あとの PR で入れる。
+// 描くのは、マップの地面（マスごとの色の平らな面）と、人（client/src/people3d/people.ts）だけ。建物は、あとの PR で入れる。
 // 歩けるマス・道の探し方・サーバーとの同期・扉の出入りは、Phaser の画面（client/src/town-scene.ts）と同じ関数を使う。
 
 // 空と光は、昼の光（docs/design/tokens.json の daylight.day。見本と同じ値）。
@@ -59,10 +53,6 @@ const DAY = DAYLIGHT.day;
 const MAX_PIXEL_RATIO = 2;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
 const TURN_SPEED = 8;
-// 人の仮の印の太さ（マス）。体の四角（半幅 0.3 マス）より少しだけ太くする。
-const MARKER_RADIUS = 0.35;
-
-type Marker = { readonly body: Mesh<CylinderGeometry, MeshLambertMaterial> };
 
 // 3D の町を描く renderer。WebGL2 を作れない端末（GPU を使わない設定のブラウザ、古い端末）では null。
 // 描けるかは、町につなぐ前に、これを呼んで確かめる（client/src/main.ts）。
@@ -85,14 +75,7 @@ export class Town3D {
   // 屋外の霧。建物の中では外す（drawGround）。始まりと終わりは、カメラの距離に合わせる（aim）。
   private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
-  private readonly markerShape = new CylinderGeometry(
-    MARKER_RADIUS * VOXELS, MARKER_RADIUS * VOXELS, WORLD_SCALE.personTiles * VOXELS, 20,
-  ).translate(0, (WORLD_SCALE.personTiles * VOXELS) / 2, 0);
-  private readonly ring = new Mesh(
-    new RingGeometry(0.44 * VOXELS, 0.56 * VOXELS, 32).rotateX(-Math.PI / 2),
-    new MeshBasicMaterial({ color: roleHex("nameplate-text") }),
-  );
-  private readonly markers = new Map<MemberId, Marker>();
+  private readonly people: People;
   // 自分がいるマップと、地面を描いたときの町（工房が建つと、町の地図が替わる）。
   private here: TownMap = OUTDOOR;
   private drawnLayout: Town | undefined;
@@ -129,8 +112,8 @@ export class Town3D {
     // 屋外の町のまわりは海にする。地面より少し下に置き、地面の縁と重ならないようにする。
     this.sea = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: DAY.sea[0] }));
     this.sea.position.set((OUTDOOR.width * VOXELS) / 2, -1, (OUTDOOR.height * VOXELS) / 2);
-    this.ring.position.y = 0.5;
-    this.scene.add(this.sea, this.ring);
+    this.scene.add(this.sea);
+    this.people = new People(parent, this.scene, town);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     listenForWalk(step => {
@@ -184,6 +167,7 @@ export class Town3D {
         // 今かかっている霧（なければ null）と、カメラから注視点（自分の足元の少し上）までの距離。
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
+        people: () => this.people.drawn(),
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
@@ -223,13 +207,14 @@ export class Town3D {
       this.drawGround();
     }
     this.minimap.show(this.town.members, this.town.you, now);
-    this.placeMarkers(now);
+    this.people.show(this.here, now);
     if (me !== undefined) this.focus.copy(worldOf(positionAt(me.motion, now), FOCUS_HEIGHT));
 
     const goal = this.turns * TURN;
     this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
     this.aim(size);
+    this.people.label(this.camera, size);
     this.renderer.render(this.scene, this.camera);
     if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.onFrame();
@@ -284,39 +269,6 @@ export class Town3D {
     this.sea.visible = outdoor;
     this.scene.fog = outdoor ? this.fog : null;
     (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
-  }
-
-  // 人の仮の印を、今いるマスに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人の印は消す。
-  private placeMarkers(now: number): void {
-    for (const [memberId, marker] of this.markers) {
-      if (this.town.members.has(memberId)) continue;
-      this.scene.remove(marker.body);
-      marker.body.material.dispose();
-      this.markers.delete(memberId);
-    }
-    this.ring.visible = false;
-    for (const presence of this.town.members.values()) {
-      const marker = this.markers.get(presence.memberId) ?? this.addMarker(presence);
-      const placed = settle(this.town.layout, presence, now);
-      marker.body.visible = placed.map === this.here.id;
-      if (!marker.body.visible) continue;
-      const at = worldOf(positionAt(placed.motion, now));
-      marker.body.position.set(at.x, 0, at.z);
-      if (presence.memberId === this.town.you) {
-        this.ring.position.set(at.x, 0.5, at.z);
-        this.ring.visible = true;
-      }
-    }
-  }
-
-  private addMarker(presence: Presence): Marker {
-    // 上の段の町にいる人の一覧（client/src/online-bar.ts）の点と、同じ色にする。
-    const color = new Color().setHSL(avatarHue(presence.memberId) / 360, 0.65, 0.6, SRGBColorSpace);
-    const body = new Mesh(this.markerShape, new MeshLambertMaterial({ color }));
-    this.scene.add(body);
-    const marker = { body };
-    this.markers.set(presence.memberId, marker);
-    return marker;
   }
 
   // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。

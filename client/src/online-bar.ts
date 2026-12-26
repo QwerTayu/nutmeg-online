@@ -151,7 +151,8 @@ export class OnlineBar {
 
 type Person = Pick<OnlineRow, "memberId" | "bot" | "name" | "hue" | "you">;
 
-function face({ memberId, hue }: Person): HTMLElement {
+// 名前の前に出す丸。人ごとの色で塗り、GitHub のアイコンを読めたら重ねる。
+export function face({ memberId, hue }: Pick<Person, "memberId" | "hue">): HTMLElement {
   const dot = document.createElement("i");
   dot.style.background = `hsl(${hue} 65% 60%)`;
   void avatarIcon(memberId).then(icon => {
