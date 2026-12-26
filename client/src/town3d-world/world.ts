@@ -1,0 +1,450 @@
+import { DAYLIGHT, OUTDOOR, type Lot, type Town, type Workshop, isWestWorkshop, mapOf } from "@nutmeg/shared";
+import {
+  BoxGeometry,
+  BufferAttribute,
+  BufferGeometry,
+  DataTexture,
+  DirectionalLight,
+  FrontSide,
+  Frustum,
+  Group,
+  InstancedMesh,
+  LinearMipmapLinearFilter,
+  type Material,
+  Matrix4,
+  Mesh,
+  MeshLambertMaterial,
+  NearestFilter,
+  RepeatWrapping,
+  type Object3D,
+  type PerspectiveCamera,
+  SRGBColorSpace,
+  type Scene,
+  Vector3,
+  type WebGLRenderer,
+} from "three";
+import { type Placement, type VoxelMaterials, color, createMaterials } from "../voxel/grid";
+import { news } from "../voxel/news";
+import { siteBoardAt } from "./buildings";
+import { type Builder, makeBuilder } from "./builder";
+import { dropLabel, siteLabel, workshopLabel } from "./labels";
+import { SIZE, TILES, TURF, strips } from "./land";
+import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
+import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
+import { type Sea, sea } from "./sea";
+import { type PackedShape, blockedAt, unpackShape } from "./shape";
+import type { Recipe } from "./shapes";
+import { Veil, type Veiled, faintOf, fader } from "./veil";
+
+// 屋外の町の、地面・海・建物・小物・光。client/src/town3d.ts が 1 つ作り、町が変わったら sync、毎フレーム frame を呼ぶ。
+// 形は Worker が作り（builder.ts）、できた順に置く。何がどこにあるかは places.ts、形の作り方は shapes.ts。
+//
+// 重さを抑えるための決まり:
+// - 見えない面は作らない（shape.ts）。画面に映らない物は描かない（建物は three.js、たくさん置く物は scatter.ts）。
+// - 影は、町全体を 1 枚の絵にして、町が変わったときだけ描き直す。毎フレームは描かない。動く物（住人・鴎）の影は出ない。
+
+const DAY = DAYLIGHT.day;
+// 影の絵の細かさ（px）。町の全体が入るので、1 px がおよそ 0.8 ボクセルになる。
+const SHADOW_PX = 2048;
+// 影の絵に入れる高さ。いちばん高い港の案内所の旗まで。
+const TALLEST = 180;
+
+// 1 つだけ置いた物。
+type Standing = { readonly group: Group; readonly veiled: Veiled };
+// 建物の区画に、今あるもの（作っている途中なら standing は前のもの）。
+type Slot = { shape: string; label: string; standing?: Standing; sign?: ReturnType<typeof workshopLabel | typeof siteLabel> | undefined };
+
+export class TownWorld {
+  // 船。町の真ん中と同じ向き（舳先が南）で、船の泊まるところにもやってある。場所を動かすときは、この Group を動かす。
+  readonly ship = new Group();
+  // 掲示板。中の文字は showNews で替える。
+  readonly board = new Group();
+  // 鐘楼。中の形は showBelfry で替える。
+  readonly tower = new Group();
+  private readonly root = new Group();
+  private readonly materials: VoxelMaterials = createMaterials();
+  private readonly builder: Builder = makeBuilder();
+  private readonly veil = new Veil();
+  private readonly scatters: Scatter[] = [];
+  private readonly slots = new Map<string, Slot>();
+  private readonly water: Sea = sea();
+  private readonly rim = new DirectionalLight(DAY.rimC, DAY.rim);
+  private readonly movers: ((t: number) => void)[] = [];
+  private readonly view = new Matrix4();
+  private readonly frustum = new Frustum();
+  private layout: Town | undefined;
+  private furnished = false;
+  private belfryStage: number | undefined;
+  private belfry: Standing | undefined;
+  private notice: ReturnType<typeof news> | undefined;
+  // 波・鴎・煙の時刻（秒）。端末が動きを減らす設定なら、止めたままにする。
+  private time = 0;
+  private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
+  // 頼んだ形のうち、まだ届いていない数。0 になったら、影の絵を描き直す。
+  private pending = 0;
+  private started = performance.now();
+  private readyAfter: number | undefined;
+
+  // 半透明の材質を付けた物（warm）。
+  private readonly spare = new Group();
+
+  // 地面の絵が貼れたか。貼れるまでは、呼び出す側の色だけの地面を見せておく。
+  paved = false;
+
+  constructor(private readonly scene: Scene, private readonly renderer: WebGLRenderer, private readonly key: DirectionalLight) {
+    // 影の面は、町の形が下向きの面を持たないので、光の当たる側で作る。
+    this.materials.solid.shadowSide = FrontSide;
+    this.light(scene);
+    this.root.add(this.water.mesh, this.ship, this.board, this.tower);
+    this.ship.position.set(BERTH[0], 0, BERTH[1]);
+    this.board.position.set(BOARD[0], 0, BOARD[1]);
+    this.tower.position.set(TOWER[0], 0, TOWER[1]);
+    scene.add(this.root);
+    this.make(this.builder("carpet"), data => this.pave(data));
+    this.make(this.builder("shoreline"), this.water.shore);
+    if (import.meta.env.DEV) Object.assign(window, { townWorld: this.report() });
+  }
+
+  // 工房の一覧と区画が変わったら、変わった区画だけを建て直す。同じ layout なら何もしない。
+  sync(layout: Town, shops: readonly Workshop[]): void {
+    if (this.layout === layout) return;
+    this.layout = layout;
+    for (const lot of mapOf(layout, OUTDOOR.id).lots) {
+      const plot = plotOf(lot), shop = shops.find(s => s.plot === plot);
+      if (shop !== undefined) this.raiseWorkshop(lot, shop);
+      else if (lot.built) this.raise(lot);
+      else this.reserve(lot);
+    }
+    if (!this.furnished) this.furnish();
+  }
+
+  // 鐘楼を、その段の形にする（0〜5）。今と同じ段なら何もしない。形が届いたら差し替わる。
+  showBelfry(stage: number): void {
+    if (this.belfryStage === stage) return;
+    this.belfryStage = stage;
+    this.make(this.builder("shape", ["belfry", stage]), packed => {
+      if (this.belfryStage !== stage) return;
+      if (this.belfry !== undefined) this.drop(this.belfry);
+      this.belfry = this.stand(packed, 0, 0, this.tower);
+    });
+  }
+
+  // 掲示板の文字を替える（3 行まで）。
+  showNews(lines: readonly string[]): void {
+    if (this.notice !== undefined) {
+      this.board.remove(this.notice);
+      dropLabel(this.notice);
+    }
+    this.board.add(this.notice = news(lines));
+  }
+
+  // 屋外なら町を見せ、建物の中なら隠す。町の影の絵が、建物の中の物に落ちないようにする。
+  show(outdoor: boolean): void {
+    this.root.visible = outdoor;
+    this.key.shadow.intensity = outdoor ? 1 : 0;
+    this.rim.intensity = outdoor ? DAY.rim : 0;
+  }
+
+  // 影の絵を、次のフレームで描き直す。船のように影のある物を動かしたときに呼ぶ。毎フレームは呼ばない。
+  refreshShadows(): void {
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいなければ undefined）。
+  frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
+    if (!this.root.visible) return;
+    if (!this.calm.matches) this.time += seconds;
+    this.water.tick(this.time);
+    for (const move of this.movers) move(this.time);
+    this.veil.update(camera, feet, seconds);
+    this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    this.frustum.setFromProjectionMatrix(this.view);
+    for (const scatter of this.scatters) scatter.cull(this.frustum);
+    if (this.pending === 0 && this.slots.size > 0 && this.spare.children.length === 0) this.warm(camera);
+  }
+
+  // 半透明の材質は、元とは別のシェーダーになる。初めて建物の後ろに立ったときに画面が止まらないように、町を置き終えたところで作り、持っておく。
+  // 描かないので、scene には入れない。
+  private warm(camera: PerspectiveCamera): void {
+    // 建物の材質ごとに 1 つと、文字の面を 1 つ
+    const kinds = new Map<Material | "sign", Mesh<BufferGeometry, Material>>(), own: readonly Material[] = Object.values(this.materials);
+    for (const { standing } of this.slots.values()) standing?.group.traverse(part => {
+      if (!(part instanceof Mesh)) return;
+      const mesh = part as Mesh<BufferGeometry, Material>;
+      kinds.set(own.includes(mesh.material) ? mesh.material : "sign", mesh);
+    });
+    for (const { geometry, material } of kinds.values()) this.spare.add(new Mesh(geometry, faintOf(material, 1)));
+    this.renderer.compile(this.spare, camera, this.scene);
+  }
+
+  // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
+  private light(scene: Scene): void {
+    const { key, rim, renderer } = this, { shadow } = key, center = new Vector3(SIZE / 2, 0, SIZE / 2);
+    key.target.position.copy(center);
+    key.position.set(...DAY.sun).normalize().multiplyScalar(1600).add(center);
+    rim.position.set(0.5, 0.5, -1);
+    scene.add(key.target, rim);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
+    key.castShadow = true;
+    shadow.mapSize.set(SHADOW_PX, SHADOW_PX);
+    shadow.radius = 1.5;
+    shadow.bias = -0.0004;
+    shadow.normalBias = 0.8;
+    shadow.camera.layers.set(CASTER_LAYER);
+    // 光の側から見て、町がちょうど入る範囲
+    const eye = shadow.camera;
+    eye.position.copy(key.position);
+    eye.lookAt(center);
+    eye.updateMatrixWorld();
+    const seen = [0, SIZE].flatMap(x => [-10, TALLEST].flatMap(y => [0, SIZE].map(z => new Vector3(x, y, z).applyMatrix4(eye.matrixWorldInverse))));
+    const range = (axis: "x" | "y" | "z") => [Math.min(...seen.map(p => p[axis])), Math.max(...seen.map(p => p[axis]))] as const;
+    const [left, right] = range("x"), [bottom, top] = range("y"), [far, near] = range("z");
+    Object.assign(eye, { left, right, bottom, top, near: -near - 10, far: -far + 10 });
+    eye.updateProjectionMatrix();
+  }
+
+  // 形を 1 つ頼み、届いたら use で置く。
+  private make<T>(job: Promise<T>, use: (result: T) => void): void {
+    if (this.pending++ === 0) this.started = performance.now();
+    job.then(use, (error: unknown) => console.error(error)).finally(() => {
+      if (--this.pending > 0) return;
+      this.readyAfter = performance.now() - this.started;
+      this.refreshShadows();
+    });
+  }
+
+  // 町が変わっても替わらない物を置く。建物より小さく、あとから出ても目立たないので、建物を頼んだあとに頼む。
+  private furnish(): void {
+    const { builder, materials } = this;
+    this.furnished = true;
+    this.make(builder("shape", ["board"]), packed => {
+      this.stand(packed, 0, 0, this.board);
+      if (this.notice === undefined) this.showNews([]);
+    });
+    this.make(builder("shape", ["caravel"]), packed => {
+      // 船体の底は、海の面より 9 ボクセル下
+      const { group } = this.stand(packed, 0, 0, this.ship);
+      this.movers.push(bob(group, -18, 0.5, 1.2, 0.018, 0));
+    });
+    for (const { recipe, at, shadow, veil } of scattered()) this.scatter(recipe, at, { shadow: shadow ?? true, veil: veil ?? false });
+    BOATS.forEach(([kind, at], i) => this.make(builder("shape", ["boat", kind]), packed => {
+      const { group } = this.stand(packed, at[0], at[2]);
+      group.rotation.y = at[3] ?? 0;
+      this.movers.push(bob(group, at[1], 0.8 + (i % 3) * 0.15, 1, 0.05, i + 1));
+    }));
+    this.make(builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
+      const shape = unpackShape(packed, materials);
+      for (const { at: [x, y, z, turn = 0], stretch } of BUNTINGS) for (const part of shape.children) {
+        const line = part.clone();
+        line.position.set(x, y, z);
+        line.rotation.y = turn;
+        line.scale.x = stretch;
+        line.layers.enable(CASTER_LAYER);
+        this.root.add(line);
+      }
+    });
+    this.make(Promise.all([builder("outskirts"), builder("turf")]), ([{ blocks, homes, trees }, turfPixels]) => {
+      const map = new DataTexture(turfPixels, TURF, TURF);
+      map.wrapS = map.wrapT = RepeatWrapping;
+      crisp(map);
+      const grass = new MeshLambertMaterial({ map, vertexColors: true });
+      for (const { position, normal, uv, color: tone, index } of blocks) {
+        const g = new BufferGeometry();
+        g.setAttribute("position", new BufferAttribute(position, 3));
+        g.setAttribute("normal", new BufferAttribute(normal, 4, true));
+        g.setAttribute("uv", new BufferAttribute(uv, 2));
+        g.setAttribute("color", new BufferAttribute(tone, 3));
+        g.setIndex(new BufferAttribute(index, 1));
+        this.root.add(new Mesh(g, grass));
+      }
+      (["rose", "ochre", "mist", "lime"] as const).forEach((mat, i) => this.scatter(["farHouse", mat, i], homes.filter((_, k) => k % 4 === i), { shadow: false, veil: true }));
+      ([0, 1] as const).forEach(kind => this.scatter(["farTree", kind], trees.filter((_, k) => k % 2 === kind), { shadow: false, veil: true }));
+    });
+    this.fly();
+    this.smoke();
+  }
+
+  // 地面。海でないマスに、1 画素 = 1 ボクセルの絵を貼る。
+  private pave(data: Uint8Array<ArrayBuffer>): void {
+    const map = new DataTexture(data, SIZE, SIZE);
+    map.colorSpace = SRGBColorSpace;
+    crisp(map);
+    const list = strips(), position = new Float32Array(list.length * 12), uv = new Float32Array(list.length * 8), normal = new Int8Array(list.length * 16), index: number[] = [];
+    list.forEach(([x, y, w], i) => {
+      [[x, y], [x, y + 1], [x + w, y + 1], [x + w, y]].forEach(([a = 0, b = 0], k) => {
+        position.set([(a / TILES) * SIZE, 0, (b / TILES) * SIZE], (i * 4 + k) * 3);
+        uv.set([a / TILES, b / TILES], (i * 4 + k) * 2);
+        normal.set([0, 127, 0, 0], (i * 4 + k) * 4);
+      });
+      index.push(i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3);
+    });
+    const g = new BufferGeometry();
+    g.setAttribute("position", new BufferAttribute(position, 3));
+    g.setAttribute("uv", new BufferAttribute(uv, 2));
+    g.setAttribute("normal", new BufferAttribute(normal, 4, true));
+    g.setIndex(index);
+    const ground = new Mesh(g, new MeshLambertMaterial({ map }));
+    ground.receiveShadow = true;
+    this.root.add(ground);
+    this.paved = true;
+  }
+
+  private scatter(recipe: Recipe, at: readonly Placement[], { shadow, veil }: { shadow: boolean; veil: boolean }): void {
+    if (at.length === 0) return;
+    this.make(this.builder("shape", recipe), packed => {
+      const scatter = new Scatter(unpackShape(packed, this.materials), packed.bulk, at, { shadow });
+      this.root.add(scatter.group);
+      this.scatters.push(scatter);
+      if (veil) for (const thing of scatter.veiled) this.veil.add(thing);
+    });
+  }
+
+  // 物を 1 つ、parent の中の (x, z) に置く。
+  private stand(packed: PackedShape, x: number, z: number, parent: Object3D = this.root): Standing {
+    const group = new Group(), shape = unpackShape(packed, this.materials), bounds = boundsOf(shape), a = new Vector3(), b = new Vector3();
+    for (const part of [...shape.children]) {
+      part.layers.enable(CASTER_LAYER);
+      group.add(part);
+    }
+    group.position.set(x, 0, z);
+    parent.add(group);
+    const veiled: Veiled = {
+      // 物も親も動く（船）ので、当たるかを調べるときの場所で決める。
+      get center() { return group.localToWorld(bounds.center.clone()); },
+      radius: bounds.radius,
+      blockedAt: (from, to) => blockedAt(packed.bulk, group.worldToLocal(a.copy(from)), group.worldToLocal(b.copy(to))),
+      fade: fader(group),
+    };
+    this.veil.add(veiled);
+    return { group, veiled };
+  }
+  private drop({ group, veiled }: Standing): void {
+    veiled.fade(1);
+    this.veil.remove(veiled);
+    group.removeFromParent();
+    for (const part of group.children) if (part instanceof Mesh) part.geometry.dispose();
+  }
+
+  // 建っている建物
+  private raise(lot: Lot): void {
+    const recipe = BUILDINGS[lot.name];
+    if (recipe === undefined) throw new Error(`建っている ${lot.name} の形がない（places.ts の BUILDINGS）`);
+    this.fill(lot, lot.name, "", () => this.builder("shape", recipe), () => undefined);
+  }
+  // 建設予定地
+  private reserve(lot: Lot): void {
+    this.fill(lot, "site", lot.name, () => this.builder("site", lot.width, lot.height), () => {
+      const sign = siteLabel(plotOf(lot) === null ? lot.name : "工房"), [x, z] = siteBoardAt(lot.width, lot.height);
+      sign.position.set(x, 0, z);
+      return sign;
+    });
+  }
+  private raiseWorkshop(lot: Lot, shop: Workshop): void {
+    const { plot, kind, stage, color: guild, name, progress } = shop, west = isWestWorkshop(lot);
+    // 壁の色は、見本と同じ並びで区画ごとに決める
+    const style = { kind: kind === "PJ" ? "shop" : "shed", level: stage, mat: (["ochre", "mist", "rose", "sage"] as const)[((plot - 1) >> 1) % 4]!, seed: plot + 1 } as const;
+    this.fill(lot, JSON.stringify([style, guild]), JSON.stringify([name, kind, stage, progress]), () => this.builder("workshop", style, guild, west), () => workshopLabel(shop));
+  }
+  // 区画に、shape の形を建てて、label の文字を貼る。shape と label は中身の印で、前と同じならそのままにする。
+  private fill(lot: Lot, shape: string, label: string, build: () => Promise<PackedShape>, write: () => Slot["sign"]): void {
+    const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "" };
+    this.slots.set(lot.name, slot);
+    const relabel = () => {
+      if (slot.sign !== undefined) {
+        slot.sign.removeFromParent();
+        dropLabel(slot.sign);
+      }
+      slot.sign = write();
+      if (slot.sign !== undefined) slot.standing?.group.add(slot.sign);
+    };
+    const fresh = slot.shape !== shape, renamed = slot.label !== label;
+    slot.label = label;
+    if (!fresh) {
+      if (renamed && slot.standing !== undefined) relabel();
+      return;
+    }
+    slot.shape = shape;
+    const [x, z] = centerOf(lot);
+    this.make(build(), packed => {
+      // 作っている間に、別の形に変わった
+      if (slot.shape !== shape) return;
+      if (slot.standing !== undefined) this.drop(slot.standing);
+      slot.standing = this.stand(packed, x, z);
+      relabel();
+    });
+  }
+
+  // 港の上を回る鴎
+  private fly(): void {
+    ([true, false] as const).forEach(up => this.make(this.builder("shape", ["gull", up]), packed => {
+      const [part] = unpackShape(packed, this.materials).children;
+      if (!(part instanceof Mesh)) return;
+      const birds = new InstancedMesh(part.geometry, part.material, GULLS.length), m = new Matrix4();
+      birds.frustumCulled = false;
+      this.root.add(birds);
+      this.movers.push(t => {
+        let n = 0;
+        GULLS.forEach(([x, z, r, y, speed], i) => {
+          // 少し羽ばたいては、羽を広げて滑る
+          const flap = (t * 3 + i) % 4 < 1.6 && (Math.floor(t * 7 + i) & 1) === 0, turn = t * speed + i * 2.1;
+          if (flap !== up) return;
+          birds.setMatrixAt(n++, m.makeRotationY(-turn).setPosition(x + Math.cos(turn) * r, y + Math.sin(turn * 2.3) * 14, z + Math.sin(turn) * r * 0.8));
+        });
+        birds.count = n;
+        birds.instanceMatrix.needsUpdate = true;
+      });
+    }));
+  }
+  // 煙突の煙。見本の色 #e8e4e0 は design-tokens にないので、いちばん近い霧色の漆喰の段で代える。
+  private smoke(): void {
+    const puffs = 9, material = new MeshLambertMaterial({ color: color("mist:3"), transparent: true, opacity: 0.55 });
+    const cloud = new InstancedMesh(new BoxGeometry(), material, SMOKE.length * puffs), m = new Matrix4();
+    cloud.frustumCulled = false;
+    this.root.add(cloud);
+    this.movers.push(t => {
+      SMOKE.forEach(([x, y, z], i) => {
+        for (let k = 0; k < puffs; k++) {
+          const a = (t * 0.11 + k / puffs + i * 0.37) % 1, s = (3 + a * 9) * (a > 0.8 ? (1 - a) * 5 : 1);
+          cloud.setMatrixAt(i * puffs + k, m.makeScale(s, s, s).setPosition(x + Math.round(a * a * 34 + Math.sin(k * 3 + a * 5) * 3), y + a * 64, z + Math.round(Math.sin(k * 5) * 3)));
+        }
+      });
+      cloud.instanceMatrix.needsUpdate = true;
+    });
+  }
+
+  // 確かめるときに読むもの（scripts/check-town3d.ts）。開発中だけ window.townWorld に置く。
+  private report() {
+    const near = (x: number, z: number, thing: Veiled) => Math.hypot(thing.center.x - x, thing.center.z - z);
+    return {
+      // 頼んだ形が全部置けたか。置けたら、組み立てにかかったミリ秒（まだなら null）。
+      ready: () => (this.pending === 0 ? (this.readyAfter ?? null) : null),
+      // 区画ごとの、建っている物。shape は建て方の印、at は真ん中（ボクセル）、opacity は濃さ。
+      lots: () => [...this.slots].map(([name, { shape, standing }]) => ({
+        name, shape, at: standing === undefined ? null : [standing.group.position.x, standing.group.position.z], opacity: standing === undefined ? null : this.veil.opacity(standing.veiled),
+      })),
+      belfry: () => ({ stage: this.belfryStage, standing: this.belfry !== undefined, opacity: this.belfry === undefined ? null : this.veil.opacity(this.belfry.veiled) }),
+      // 作ったシェーダーの数。半透明にしたときに増えると、画面が一瞬止まる。
+      programs: () => this.renderer.info.programs?.length ?? 0,
+      // 半透明になっている物の数と、いちばん近いものまでの距離。
+      faint: (x: number, z: number) => this.veil.faintThings().map(thing => Math.round(near(x, z, thing))).sort((a, b) => a - b),
+    };
+  }
+}
+
+// 1 画素 = 1 ボクセルの絵。近くでは画素の角を立て、遠くではちらつかないようにならす。
+function crisp(map: DataTexture): void {
+  map.magFilter = NearestFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.generateMipmaps = true;
+  map.anisotropy = 8;
+  map.needsUpdate = true;
+}
+// 水に浮かぶ物の揺れ。y は揺れの真ん中の高さ
+function bob(group: Group, y: number, speed: number, rise: number, roll: number, i: number): (t: number) => void {
+  return t => {
+    group.position.y = y + Math.sin(t * speed + i) * rise;
+    group.rotation.z = Math.sin(t * speed * 0.8 + i * 2) * roll;
+  };
+}

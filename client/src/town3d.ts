@@ -41,6 +41,7 @@ import { Minimap } from "./minimap-view";
 import { People } from "./people3d/people";
 import { Rooms } from "./rooms3d/room";
 import { deviceRatio } from "./scale";
+import { TownWorld } from "./town3d-world/world";
 import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
 
@@ -72,7 +73,8 @@ export class Town3D {
   private readonly renderer: WebGLRenderer;
   private readonly scene = new Scene();
   private readonly camera = new PerspectiveCamera(FOV, 1, 4, 9000);
-  private readonly sea: Mesh<PlaneGeometry, MeshBasicMaterial>;
+  // 屋外の海・建物・小物・光（client/src/town3d-world/）。
+  private readonly world: TownWorld;
   // 屋外の霧。建物の中では外す（drawGround）。始まりと終わりは、カメラの距離に合わせる（aim）。
   private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
@@ -112,10 +114,7 @@ export class Town3D {
     const key = new DirectionalLight(DAY.keyC, DAY.key);
     key.position.set(...DAY.sun);
     this.scene.add(hemi, key);
-    // 屋外の町のまわりは海にする。地面より少し下に置き、地面の縁と重ならないようにする。
-    this.sea = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: DAY.sea[0] }));
-    this.sea.position.set((OUTDOOR.width * VOXELS) / 2, -1, (OUTDOOR.height * VOXELS) / 2);
-    this.scene.add(this.sea);
+    this.world = new TownWorld(this.scene, renderer, key);
     this.people = new People(parent, this.scene, town);
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
@@ -222,6 +221,14 @@ export class Town3D {
     this.aim(size);
     this.people.label(this.camera, size);
     this.rooms.look(this.camera.position, this.focus);
+    // 町に入る（snapshot が届く）までは、工房と鐘楼の段が分からない。
+    if (me !== undefined) {
+      this.world.showBelfry(this.town.facility.stage);
+      this.world.sync(this.town.layout, this.town.workshops);
+    }
+    this.world.frame(this.camera, me === undefined ? undefined : worldOf(positionAt(me.motion, now)), seconds);
+    // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋の中では drawGround が決める。
+    if (this.here.id === OUTDOOR.id && this.ground !== undefined) this.ground.visible = !this.world.paved;
     this.renderer.render(this.scene, this.camera);
     if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.onFrame();
@@ -273,7 +280,7 @@ export class Town3D {
     this.scene.add(this.ground);
     // 建物の中は、屋外の海と空の色の霧を外し、暗い背景にする。
     const outdoor = this.here.id === OUTDOOR.id;
-    this.sea.visible = outdoor;
+    this.world.show(outdoor);
     this.scene.fog = outdoor ? this.fog : null;
     (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
     // 部屋には自分の床があるので、マスの色の平らな面は隠す。

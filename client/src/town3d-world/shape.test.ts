@@ -1,0 +1,115 @@
+import { Vector3 } from "three";
+import { describe, expect, test } from "vitest";
+import { Grid, color, createMaterials, hash, solidify } from "../voxel/grid";
+import { ELEVATION, FOV } from "../view3d";
+import { workshop } from "./buildings";
+import { BULK, type PackedShape, blockedAt, bulkOf, joinShapes, packShape } from "./shape";
+import { guildRamp } from "./shapes";
+
+type Three = readonly [number, number, number];
+const face = (voxel: Three, normal: Three) => `${voxel.join()} ${normal.join()}`;
+// 残した四角を、ボクセル 1 つ分の面に分けた一覧。
+function facesOf({ parts }: PackedShape): Set<string> {
+  const out = new Set<string>();
+  for (const { position, normal, index } of parts) for (let k = 0; k < index.length; k += 6) {
+    const corners = [0, 1, 2, 5].map(i => index[k + i]! * 4), n = [0, 1, 2].map(axis => Math.sign(normal[corners[0]! + axis]!)) as unknown as Three;
+    const range = [0, 1, 2].map(axis => corners.map(at => position[at + axis]!)).map(all => [Math.min(...all), Math.max(...all)] as const);
+    // 面のすぐ裏のボクセル
+    const [xs, ys, zs] = range.map(([low, high], axis) => (n[axis] ? [n[axis]! > 0 ? low - 1 : low] : Array.from({ length: high - low }, (_, i) => low + i))) as [number[], number[], number[]];
+    for (const x of xs) for (const y of ys) for (const z of zs) out.add(face([x, y, z], n));
+  }
+  return out;
+}
+// from から向き way へ進んで、初めて当たるボクセルの面。
+function firstFace(g: Grid, from: Three, way: Three): string | null {
+  const cell = from.map(Math.floor) as [number, number, number], step = way.map(Math.sign);
+  const next = way.map((w, k) => (w === 0 ? Infinity : ((w > 0 ? cell[k]! + 1 : cell[k]!) - from[k]!) / w)), delta = way.map(w => Math.abs(1 / w));
+  for (let i = 0; i < 1500; i++) {
+    const axis = next.indexOf(Math.min(...next));
+    cell[axis]! += step[axis]!;
+    next[axis]! += delta[axis]!;
+    if (g.get(...cell)) return face(cell, [0, 1, 2].map(k => (k === axis ? -step[k]! : 0)) as unknown as Three);
+    if (cell[1] < g.min[1]) return null;
+  }
+  return null;
+}
+
+describe("見えない面を捨てる", () => {
+  test("浮いた箱は、底の面だけを捨てる", () => {
+    const g = new Grid(0, 0, 0, 5, 9, 5).box(0, 4, 0, 5, 9, 5, "lime:2");
+    expect(solidify(g, createMaterials()).faces).toBe(6);
+    expect(packShape(g).faces).toBe(5);
+  });
+  test("閉じた部屋の内側は捨て、窓を開けると窓から見える分が残る", () => {
+    const room = () => new Grid(0, 0, 0, 9, 9, 9).box(0, 0, 0, 9, 9, 9, "lime:2").cut(1, 1, 1, 8, 8, 8);
+    expect(packShape(room()).faces).toBe(5);
+    const open = facesOf(packShape(room().cut(4, 4, 9, 5, 5, 9)));
+    // 窓の向かいの壁の、内側の面
+    expect(open.has(face([4, 2, 0], [0, 0, 1]))).toBe(true);
+    // 窓より上の内側は、見下ろすカメラからは見えない
+    expect(open.has(face([4, 8, 0], [0, 0, 1]))).toBe(false);
+  });
+  test("町のカメラのどの視線が当たる面も、残っている", () => {
+    // 画面の上の端と下の端の視線が、水平から何ラジアン下を向くか。上の端でも下を向くので、空は映らない。
+    const half = (FOV * Math.PI) / 360;
+    expect(ELEVATION - half).toBeGreaterThan(0);
+    const g = workshop({ kind: "shop", level: 3, mat: "ochre", seed: 2 }), kept = facesOf(packShape(g));
+    let hits = 0;
+    for (let i = 0; i < 4000; i++) {
+      const pitch = ELEVATION + (hash(i, 1) * 2 - 1) * half, yaw = hash(i, 2) * Math.PI * 2;
+      const way = [Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)] as const;
+      const aim = [hash(i, 3) * 100 - 50, hash(i, 4) * 100, hash(i, 5) * 90 - 45] as const;
+      const hit = firstFace(g, aim.map((v, k) => v - way[k]! * 500) as unknown as Three, way);
+      if (hit === null) continue;
+      hits++;
+      expect(kept.has(hit), hit).toBe(true);
+    }
+    expect(hits).toBeGreaterThan(2000);
+  });
+});
+
+describe("色", () => {
+  const paint = (name: string, tint = {}) => {
+    const part = packShape(new Grid(0, 0, 0, 0, 0, 0).set(0, 0, 0, name), tint).parts[0]!;
+    // 上の面の 1 つ目の角
+    const at = Array.from({ length: part.normal.length / 4 }, (_, i) => i * 4).find(i => part.normal[i + 1]! > 0)!;
+    return [0, 1, 2].map(k => part.color[at + k]! / 65535);
+  };
+  test("塗り替える素材は、渡した 4 段の色になる", () => {
+    const ramp = guildRamp("#2f8f83");
+    expect(ramp[2]).toBe("#2f8f83");
+    // 1 つだけのボクセルの上の面は、角の陰が付かないので、素材の色そのもの
+    color("lime:2").toArray().forEach((v, k) => expect(paint("lime:2")[k]).toBeCloseTo(v, 3));
+    const want = packShape(new Grid(0, 0, 0, 0, 0, 0).set(0, 0, 0, "plum:2"), { plum: ["#000000", "#000000", "#2f8f83", "#ffffff"] });
+    expect(want.parts[0]!.color).toEqual(packShape(new Grid(0, 0, 0, 0, 0, 0).set(0, 0, 0, "plum:2"), { plum: ramp }).parts[0]!.color);
+    expect(paint("plum:2", { plum: ramp })).not.toEqual(paint("plum:2"));
+    // ほかの素材は変わらない
+    expect(paint("lime:2", { plum: ramp })).toEqual(paint("lime:2"));
+  });
+});
+
+test("2 つの形をつなぐと、両方の面が残る", () => {
+  const a = packShape(new Grid(0, 0, 0, 1, 1, 1).box(0, 0, 0, 1, 1, 1, "lime:2")), b = packShape(new Grid(5, 0, 0, 6, 1, 1).box(5, 0, 0, 5, 1, 1, "timber:1").box(6, 0, 0, 6, 1, 1, "glow:2"));
+  const both = joinShapes(a, b);
+  expect(both.faces).toBe(a.faces + b.faces);
+  expect(both.parts.map(part => part.kind)).toEqual(["solid", "glow"]);
+  expect(facesOf(both)).toEqual(new Set([...facesOf(a), ...facesOf(b)]));
+});
+
+describe("視線が物に当たるか", () => {
+  // 幅 40・高さ 30・奥行き 4 の壁。足元に、高さ 12 の口がある
+  const wall = bulkOf(new Grid(-20, 0, 0, 19, 29, 3).box(-20, 0, 0, 19, 29, 3, "lime:2").cut(-4, 0, 0, 3, 11, 3));
+  const at = (x: number, y: number, z: number) => new Vector3(x, y, z);
+  test("壁に当たれば、そこまでの長さ", () => {
+    // 壁の手前の面は z = 4。粗い格子で調べるので、少し奥で当たる
+    const length = blockedAt(wall, at(10, 15, 100), at(10, 15, -100))!;
+    expect(length).toBeGreaterThanOrEqual(96);
+    expect(length).toBeLessThan(96 + BULK);
+  });
+  test("壁の上・横・口を通れば、当たらない", () => {
+    expect(blockedAt(wall, at(0, 80, 60), at(0, 20, -60))).toBeNull();
+    expect(blockedAt(wall, at(40, 15, 60), at(40, 15, -60))).toBeNull();
+    expect(blockedAt(wall, at(0, 6, 60), at(0, 6, -60))).toBeNull();
+  });
+  test("壁の手前で終われば、当たらない", () => expect(blockedAt(wall, at(10, 15, 100), at(10, 15, 20))).toBeNull());
+});
