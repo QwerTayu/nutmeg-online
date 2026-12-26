@@ -5,7 +5,6 @@ import type { Aboard, Riders } from "../people3d/people";
 import { sailingAt } from "../ship";
 import type { TownWorld } from "../town3d-world/world";
 import { worldOf } from "../view3d";
-import { stillAboard } from "../voyage";
 
 // 初めて町に来た人を、港の船が迎えに出て、乗せて帰ってくるところ。船と人がいつどこにいるかは client/src/ship.ts の sailingAt が、
 // どの航海を見せるかは client/src/voyage.ts の Harbor が決める。ここでは、町の船（client/src/town3d-world/）を動かし、人を甲板に立たせて、船着場に降ろす。
@@ -62,7 +61,7 @@ export class ShipArrival {
     };
     voyage?.riders.forEach((id, seat) => {
       const presence = town.members.get(id);
-      if (presence === undefined || !stillAboard(voyage, presence)) return;
+      if (presence === undefined || !town.harbor.aboard(presence)) return;
       if (sailing.outbound && trip === undefined) riders.set(id, null);
       else board(id, seat, tileAhead(presence.motion, now));
     });

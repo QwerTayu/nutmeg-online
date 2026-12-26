@@ -1,6 +1,6 @@
 import { type MemberId, MOORED_MS, OUTBOUND_MS, OUTDOOR, type Path, type Presence } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
-import { Harbor, arrivalNews, stillAboard } from "./voyage";
+import { Harbor, arrivalNews } from "./voyage";
 
 const [me, ann, ben] = ["1", "2", "3"] as [MemberId, MemberId, MemberId];
 const person = (memberId: MemberId, name: string, path: Path = [{ x: 12, y: 36 }], startedAt = 1000): Presence => ({ memberId, name, map: OUTDOOR.id, motion: { path, startedAt, speed: 4 } });
@@ -49,10 +49,11 @@ describe("着いた知らせ", () => {
 });
 
 test("船の上にいるのは、乗ったときのまま立っている人だけ", () => {
-  const voyage = { sailedAt: 1000, riders: [ann] };
-  expect(stillAboard(voyage, person(ann, "octocat"))).toBe(true);
+  const harbor = new Harbor(), aboard = (presence: Presence) => harbor.aboard(presence);
+  harbor.join({ sailedAt: 1000, riders: [ann] });
+  expect(aboard(person(ann, "octocat"))).toBe(true);
   // 歩いている。
-  expect(stillAboard(voyage, person(ann, "octocat", [{ x: 12, y: 36 }, { x: 14, y: 36 }], 1500))).toBe(false);
+  expect(aboard(person(ann, "octocat", [{ x: 12, y: 36 }, { x: 14, y: 36 }], 1500))).toBe(false);
   // 歩いて、止まった。つなぎ直した。
-  expect(stillAboard(voyage, person(ann, "octocat", [{ x: 14, y: 36 }], 1000 + OUTBOUND_MS + 10))).toBe(false);
+  expect(aboard(person(ann, "octocat", [{ x: 14, y: 36 }], 1000 + OUTBOUND_MS + 10))).toBe(false);
 });

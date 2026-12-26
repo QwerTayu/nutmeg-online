@@ -242,6 +242,7 @@ export class TownConnection {
       case "joined":
         this.members.set(message.presence.memberId, message.presence);
         if (message.voyage !== undefined) this.harbor.join(message.voyage);
+        else this.harbor.rejoin(message.presence.memberId);
         return;
       case "left":
         this.members.delete(message.memberId);

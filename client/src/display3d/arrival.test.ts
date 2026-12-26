@@ -182,3 +182,16 @@ test("描き始めるのが遅れて船が遅く着く画面では、一緒に�
   expect(arrived(3500 + SAIL_MS - 1)).toEqual([]);
   expect(arrived(3500 + SAIL_MS)).toEqual([ann]);
 });
+
+test("船が沖へ出ている間につなぎ直した人は、もう船着場にいるので、船に乗せない", () => {
+  const { frame, joins, harbor, members } = screen(me);
+  joins(ann, { sailedAt: 1000, riders: [ann] });
+  joins(ben, { sailedAt: 1000, riders: [ann, ben] });
+  members.set(ann, standing(ann, 1500));
+  harbor.rejoin(ann);
+  expect([...frame(1600).riders.keys()]).toEqual([ben]);
+  expect([...frame(1000 + OUTBOUND_MS + 500).riders.keys()]).toEqual([ben]);
+  // 次の航海には、持ち越さない。
+  joins(ann, { sailedAt: 20_000, riders: [ann] });
+  expect([...frame(20_500).riders.keys()]).toEqual([ann]);
+});
