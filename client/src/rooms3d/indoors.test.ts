@@ -90,6 +90,19 @@ describe("先に組み立てる", () => {
     expect([rooms.waiting, standing().length, queue.length]).toEqual([false, 1, 0]);
   });
 
+  test("行き先が渡されるまで（町を建て終えるまで）は頼まず、渡されたら、歩き出さなくても頼む。入った部屋は、すぐに頼む", () => {
+    const { outside, asked } = visit();
+    outside();
+    outside();
+    expect(asked()).toEqual([]);
+    outside(DOOR[OFFICE]);
+    expect(asked()).toEqual(["office", "tavern"]);
+    const other = visit();
+    other.outside();
+    other.inside(TAVERN);
+    expect([other.asked(), other.rooms.waiting]).toEqual([["tavern"], true]);
+  });
+
   test("覚えておくのは 4 部屋まで。いちばん長く使っていないものから忘れる", async () => {
     const { rooms, build, outside, finishAll } = visit(), shops = [1, 2, 4, 6].map(plot => shop(plot));
     build(...shops);

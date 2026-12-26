@@ -237,7 +237,8 @@ export class Town3D {
       this.drawGround();
       this.entering = true;
     }
-    const roomed = this.rooms.show(this.here, me?.motion.path.at(-1), this.town.workshops);
+    // 部屋を先に組み立てるのは、町を建て終えてから。重ねると、町が出るのが遅れる。
+    const roomed = this.rooms.show(this.here, this.world.built ? me?.motion.path.at(-1) : undefined, this.town.workshops);
     if (this.entering && !this.rooms.waiting) {
       this.entering = false;
       this.display.enter();

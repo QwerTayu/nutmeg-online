@@ -57,7 +57,8 @@ export class Rooms {
     return this.wanted !== undefined && this.shown === undefined;
   }
 
-  // 毎フレーム、カメラを置く前に呼ぶ。map は自分のいるマップ（町の地図が替わったら新しいもの）、goal は自分の道の終わりのマス。
+  // 毎フレーム、カメラを置く前に呼ぶ。map は自分のいるマップ（町の地図が替わったら新しいもの）、goal は自分の道の終わりのマス
+  // （undefined の間は、行き先の部屋を先に組み立てない）。
   // 部屋のないマップ（屋外）なら false を返す。
   show(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): boolean {
     const moved = goal?.x !== this.goal?.x || goal?.y !== this.goal?.y;
