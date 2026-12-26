@@ -35,6 +35,7 @@ test("上限を上げると、次の更新からすぐに描く", () => {
 
 test("町で使う上限なら、よくある画面で 60 回に近く、止まっている間は 30 回に近い", () => {
   const rate = (perSecond: number, hz: number) => Math.round(drawn(perSecond, hz).length / 10);
-  expect([60, 75, 120, 144].map(hz => rate(MOVING, hz))).toEqual([60, 75, 60, 72]);
+  expect([60, 75, 90, 120, 144].map(hz => rate(MOVING, hz))).toEqual([60, 75, 90, 60, 72]);
+  for (const hz of [60, 75, 90, 120, 144]) expect(gaps(drawn(MOVING, hz)).size, `${hz} Hz`).toBe(1);
   expect([60, 75, 120, 144].map(hz => rate(STILL, hz))).toEqual([30, 25, 30, 31]);
 });
