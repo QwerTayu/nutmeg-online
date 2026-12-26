@@ -313,6 +313,8 @@ async function loadingScreen(port: number): Promise<void> {
   await go(new URL("/?town3d=0", url).href);
   check((await page.waitFor("window.avatarsOnScreen?.().length > 0", 30000)) && (await events()).length === 0, "?town3d=0 で開いた人には、船の画面を出さない", await log());
 
+  // 2D の町で開くと、3D の町に入った印は消える。もう一度付けて、先に出す端末にする。
+  await page.evaluate(`localStorage.setItem(${JSON.stringify(CAME_KEY)}, "1")`);
   await page.send("Fetch.enable", { patterns: [{ urlPattern: "*/auth/me" }] });
   await go();
   check((await page.waitFor(errorShown, 15000)) && isDeepStrictEqual(await events(), ["show", "end"]) && (await cleared()), "サーバーに届かないときは、すぐに開けて、わけを見せる", await log());
