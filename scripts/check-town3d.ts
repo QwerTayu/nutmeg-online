@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
 import type { Tile } from "@nutmeg/shared";
-import { walkEndsAt } from "../shared/src/motion.ts";
+import { findPath } from "../client/src/path.ts";
+import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
 import { mapOf } from "../shared/src/town-map.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
-import { check, sleep } from "./peer.ts";
+import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
 
 // 段階 24 の途中の 3D の町（URL に ?town3d=1）を、ヘッドレスの Chrome で確かめる。サーバーと画面（Vite）を動かしてから打つ。
@@ -14,7 +15,9 @@ import { OUTDOOR, TOWN } from "./town.ts";
 // 2D の画面を確かめるスクリプト（check:stick など）には付けない。付けると、2 つ目のタブが返らないことがあった。
 const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"];
 const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
-// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中）。
+// ほかの人が町につなぐ先（wrangler dev）。
+const ws = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
+// 画面を PNG にして書くフォルダ。入れたときだけ書く（広場・広場を右に 90 度回したところ・酒場の中・広場に人がいるところ）。
 const shots = process.env.TOWN3D_SHOTS;
 
 // 390×844 の画面を、端末の px のまま（3 倍の 1170×2532）の PNG にして書く。フォルダがまだなければ作る。
@@ -354,9 +357,123 @@ async function tavern(page: Page, me: string): Promise<void> {
   check(await page.waitFor("window.town3d.fog() !== null"), "外に出ると霧が戻る");
 }
 
+// 自分と同じマップにいる人の、3D の住人と名前の札（client/src/people3d/people.ts の drawn）。
+type PersonDrawn = {
+  memberId: string;
+  gait: "walk" | "idle";
+  facing: number;
+  leg: number | null;
+  head: { x: number; y: number; top: number; onScreen: boolean } | null;
+  // mic は、マイクの印が入（true）か切（false）か。印がなければ null。
+  plate: { left: number; right: number; top: number; bottom: number; name: string; hasIcon: boolean; mic: boolean | null } | null;
+};
+const peopleDrawn = (page: Page) => page.evaluate<PersonDrawn[]>("window.town3d.people()");
+const personDrawn = async (page: Page, id: string) => (await peopleDrawn(page)).find((p) => p.memberId === id);
+// memberId の人（p）について、condition（ページの中の式）が成り立つまで待つ。
+const personUntil = (page: Page, id: string, condition: string, timeoutMs?: number) =>
+  page.waitFor(`(() => { const p = window.town3d.people().find((p) => p.memberId === ${JSON.stringify(id)}); return ${condition}; })()`, timeoutMs);
+
+// 仮のメンバーを屋外の tile まで歩かせ、サーバーが受けた moved の motion を返す。
+async function sendTo(peer: Peer, id: string, tile: Tile) {
+  const here = peer.placeOf(id);
+  const path = here && findPath(OUTDOOR, tileAhead(here.motion, peer.serverNow()), tile);
+  if (!path) throw new Error(`(${tile.x}, ${tile.y}) への道がない`);
+  peer.send({ t: "move", map: OUTDOOR.id, path });
+  return (await peer.next("moved", (m) => m.memberId === id)).motion;
+}
+
+// tile に立っている人の名前の札が、頭の上にあるか。足元（マスの真ん中）の真上で、背の高さだけ離れたところに、札の下の端がある。
+async function plateAboveHead(page: Page, id: string, tile: Tile) {
+  await nextFrame(page);
+  const person = await personDrawn(page, id);
+  const feet = await page.evaluate<Point>(`window.tileOnScreen(${JSON.stringify(tile)})`);
+  const plate = person?.plate;
+  if (!person?.head || !plate) return { ok: false, feet, person };
+  const above = feet.y - plate.bottom;
+  const centered = Math.abs((plate.left + plate.right) / 2 - person.head.x) < 1 && Math.abs(plate.bottom - person.head.y) < 1 && Math.abs(plate.top - person.head.top) < 1;
+  return { ok: centered && Math.abs(person.head.x - feet.x) < 16 && above > 40 && above < 100, feet, person };
+}
+
+// ほかの人は、ボクセルの住人と名前の札で出る。歩いている間は歩く動き、止まると待機の動きになり、札は頭の上についていく。
+async function people(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  // 町との WebSocket を覚えておき、あとでボイスの知らせが届いたことにする（手元のサーバーは、ボイスの鍵がないと送らない）。
+  await page.send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.WebSocket = class extends WebSocket { constructor(...args) { super(...args); if (new URL(this.url).pathname === "/ws") window.townSocket = this; } }`,
+  });
+  const me = await open(page, "広場の人");
+  check(await page.waitFor("typeof window.town3d === 'object' && typeof window.drawnAt === 'number' && window.whereAmI() !== null", 15000), "広場の人: 3D の町を描き始める");
+  const { cookies } = (await page.send("Network.getCookies", { urls: [url] })) as { cookies: { name: string; value: string }[] };
+  const town = cookies.find((cookie) => cookie.name === DEV_TOWN_COOKIE)?.value;
+  check(town !== undefined, "画面と同じ町を選ぶ");
+  const mine = await walkOnMap(page, me, { x: 20, y: 21 });
+  check((await plateAboveHead(page, me, mine)).ok, "自分の頭の上に、名前の札が出る", await plateAboveHead(page, me, mine));
+
+  // アイコンが読めるよう、GitHub のドキュメントの見本の人（octocat）の ID で入る（check:avatars と同じ）。
+  const octocat = "583231";
+  const friend = await Peer.connect(ws, "octocat", octocat, { town });
+  await friend.next("snapshot");
+  check(await personUntil(page, octocat, "p?.leg != null"), "町に入った人の、3D の住人が出る");
+  check((await personDrawn(page, octocat))?.plate === null, "画面の外にいる人の札は出さない", await personDrawn(page, octocat));
+
+  const tile = { x: 18, y: 22 };
+  const motion = await sendTo(friend, octocat, tile);
+  check(await personUntil(page, octocat, 'p.gait === "walk" && Math.abs(p.leg) > 0.5'), "歩いている間は、足を振る");
+  check(await personUntil(page, octocat, "p.plate !== null", 30000), "画面に入ると、名前の札が出る");
+  check(await personUntil(page, octocat, 'p.gait === "idle" && Math.abs(p.leg) < 0.1', 30000), "着くと、待機の動きになる");
+  const [from, to] = motion.path.slice(-2) as [Tile, Tile];
+  const heading = Math.atan2(to.x - from.x, to.y - from.y);
+  check(await personUntil(page, octocat, `Math.cos(p.facing - ${heading}) > 0.99`), "進んだ向きを向いて止まる", { heading, person: await personDrawn(page, octocat) });
+  const before = await plateAboveHead(page, octocat, tile);
+  check(before.ok && before.person?.plate?.name === "octocat", "止まった人の頭の上に、名前の札がある", before);
+  check(await personUntil(page, octocat, "p.plate?.hasIcon", 15000), "札に GitHub のアイコンが出る");
+  for (let i = 0; i < 2; i++) await page.click("#turn-right");
+  check(await settled(page), "90 度回す");
+  const after = await plateAboveHead(page, octocat, tile);
+  check(after.ok && Math.hypot(after.feet.x - before.feet.x, after.feet.y - before.feet.y) > 48, "回したあとも、札は頭の上についている", { before, after });
+  for (let i = 0; i < 2; i++) await page.click("#turn-left");
+  check(await settled(page), "向きを戻す");
+
+  // 大勢いても、住人は 1 回でまとめて描く。
+  const drawing = async () => {
+    await nextFrame(page);
+    return page.evaluate<{ calls: number; triangles: number }>("(({ calls, triangles }) => ({ calls, triangles }))(window.town3d.info())");
+  };
+  const two = await drawing();
+  // 自分のまわりの、1 つおきのマスに立たせる。
+  const spots: Tile[] = [];
+  for (let y = 18; y <= 25; y++) for (let x = 16 + (y % 2); x <= 24; x += 2) if (OUTDOOR.walkable({ x, y }) && !(x === mine.x && y === mine.y)) spots.push({ x, y });
+  const crowd = await Promise.all(Array.from({ length: 28 }, async (_, i) => {
+    const id = freshMemberId();
+    const peer = await Peer.connect(ws, `旅人 ${i + 1}`, id, { town });
+    await peer.next("snapshot");
+    return { peer, end: walkEndsAt(await sendTo(peer, id, spots[i % spots.length]!)) };
+  }));
+  await page.waitFor(`window.drawnAt > ${Math.max(...crowd.map(({ end }) => end)) + 300}`, 60000);
+  check(await page.waitFor("window.town3d.people().length === 30 && window.town3d.people().every((p) => p.leg !== null)", 30000), "30 人の住人が出る", (await peopleDrawn(page)).length);
+  const thirty = await drawing();
+  check(thirty.calls === two.calls, `30 人いても、描く回数は 2 人のときと同じ（2 人 ${two.calls} 回・三角形 ${two.triangles}、30 人 ${thirty.calls} 回・三角形 ${thirty.triangles}）`, { two, thirty });
+  await shot(page, "people-plaza");
+  for (let i = 0; i < 3; i++) await page.click("#turn-right");
+  await settled(page);
+  await shot(page, "people-plaza-right-135");
+
+  const mics = async () => ((await nextFrame(page)), [(await personDrawn(page, me))?.plate?.mic, (await personDrawn(page, octocat))?.plate?.mic]);
+  check(JSON.stringify(await mics()) === "[null,null]", "ボイスを使えないときは、札にマイクの印を出さない", await mics());
+  const voice = JSON.stringify({ t: "voice", speakers: [{ memberId: octocat, sessionId: "check" }] });
+  await page.evaluate(`void window.townSocket.dispatchEvent(new MessageEvent("message", { data: ${JSON.stringify(voice)} }))`);
+  check(JSON.stringify(await mics()) === "[false,true]", "ボイスを使えるときは、マイクの入と切の印を札に出す", await mics());
+
+  for (const { peer } of crowd) await peer.close();
+  await friend.close();
+  check(await page.waitFor(`window.town3d.people().length === 1 && document.querySelectorAll(".nameplate").length === 1`), "町を出た人の、住人と札が消える", await peopleDrawn(page));
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
+  await people(port);
   const { page, me } = await enter(port, "旅人");
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
