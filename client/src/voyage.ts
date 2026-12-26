@@ -1,0 +1,44 @@
+import { type MemberId, MOORED_MS, OUTBOUND_MS, type Presence, type Voyage } from "@nutmeg/shared";
+
+// 港の船の航海（@nutmeg/shared の Voyage）のうち、この画面で見せるものを決める。船と人の場所は client/src/ship.ts、3D の絵は client/src/display3d/arrival.ts。
+
+// 船が着いてから、これより遅れて気づいたら（タブが裏に回っていたときなど）、もう知らせない（ms）。
+const LATE_MS = 2000;
+
+export class Harbor {
+  // この画面で見せる、いちばん新しい航海。終わったものも、次の船が出るまで残る。
+  voyage: Voyage | null = null;
+  private enteredAt = 0;
+  // 着いたのを知らせ終えた航海の、出た時刻。
+  private told: number | undefined;
+
+  // 町に入った（つなぎ直したときも）。自分が乗っている船だけを見せ、ほかの人を迎えに出ている船は、泊まっていることにする。
+  enter(voyage: Voyage | undefined, serverNow: number): void {
+    this.voyage = voyage ?? null;
+    this.enteredAt = serverNow;
+  }
+
+  // ほかの人が船に乗った。自分が町に入る前に出た船は、泊まっているところを見せているので、途中からは動かさない。
+  join(voyage: Voyage): void {
+    if (voyage.sailedAt >= this.enteredAt || voyage.sailedAt === this.voyage?.sailedAt) this.voyage = voyage;
+  }
+
+  // 船が港に着いたときに 1 回だけ、乗ってきた人（自分のほかで、まだ町にいる人）の名前を返す。それまでとそのあとは、空。
+  takeArrived(now: number, members: ReadonlyMap<MemberId, Presence>, you: MemberId | null): readonly string[] {
+    if (this.voyage === null || this.voyage.sailedAt === this.told) return [];
+    const { sailedAt, riders } = this.voyage, late = now - sailedAt - MOORED_MS;
+    if (late < 0) return [];
+    this.told = sailedAt;
+    return late > LATE_MS ? [] : riders.flatMap(id => (id === you ? [] : members.get(id)?.name ?? []));
+  }
+}
+
+// 画面の上に出す知らせ。
+export function arrivalNews(names: readonly string[]): string {
+  const who = names.length > 2 ? `${names[0]}さんたち ${names.length} 人` : names.map(name => `${name}さん`).join("と");
+  return `${who}が船で着きました`;
+}
+
+// その人が、まだ船の上にいるか。船に乗った人は、乗ったときから、降りるマスに立っている。歩き出すと、あとの時刻の道に替わる
+// （2D の町では、3D の船が着く前に歩き出せる）。そのときと、つなぎ直したときは、本当の場所に出す。
+export const stillAboard = ({ sailedAt }: Voyage, { motion }: Presence): boolean => motion.path.length === 1 && motion.startedAt < sailedAt + OUTBOUND_MS;

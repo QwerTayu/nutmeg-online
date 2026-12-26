@@ -16,6 +16,7 @@ import {
 } from "@nutmeg/shared";
 import { bestClockSample } from "./clock";
 import { Heartbeat } from "./heartbeat";
+import { Harbor } from "./voyage";
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced" | "loggedOut";
 
@@ -40,6 +41,8 @@ export class TownConnection {
   facility: Facility = facilityAt(0);
   news: readonly NewsItem[] = [];
   you: MemberId | null = null;
+  // 港の船。
+  readonly harbor = new Harbor();
   private clockOffset = 0;
   private clockSample: ReturnType<typeof bestClockSample> | undefined;
   private clockTimer: ReturnType<typeof setTimeout> | undefined;
@@ -213,6 +216,7 @@ export class TownConnection {
         this.clockOffset = message.serverNow - Date.now();
         this.you = message.you;
         if (message.byShip) this.byShip = true;
+        this.harbor.enter(message.voyage, message.serverNow);
         this.pendingMoves = 0;
         this.members.clear();
         this.said.clear();
@@ -237,6 +241,7 @@ export class TownConnection {
         return;
       case "joined":
         this.members.set(message.presence.memberId, message.presence);
+        if (message.voyage !== undefined) this.harbor.join(message.voyage);
         return;
       case "left":
         this.members.delete(message.memberId);
