@@ -1,0 +1,103 @@
+import { TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
+import { Vector3 } from "three";
+import { describe, expect, test } from "vitest";
+import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { chair, stool } from "./furniture";
+import { lookOf } from "./room";
+import { type RoomPlan, office, tavern, workshop } from "./rooms";
+
+// 部屋の組み立て図を、ボクセルの大きさの升に写し、マップの歩けるマスと、カメラから見えるかを確かめる。
+const MARGIN = 24, FLOOR = 6, TALL = 84;
+// 椅子と腰掛けは、歩けるマスに置く（ADR.md の 2026-12-22 の行）。
+const SEATS = new Set([chair(), stool()].map(g => g.size.join()));
+
+// 部屋のボクセルの場所を引く。返す数は、そこにある物のひとまとまり（parts の番号）ごとの bit。何もなければ 0。
+function occupancy({ parts }: RoomPlan, { width, height }: TownMap, { seats }: { seats: boolean }): (x: number, y: number, z: number) => number {
+  const w = width * VOXELS + 2 * MARGIN, d = height * VOXELS + 2 * MARGIN, filled = new Uint16Array(w * d * (TALL + FLOOR));
+  parts.forEach((part, bit) => {
+    const pc = Math.cos(part.at.turn), ps = Math.sin(part.at.turn);
+    for (const { grid: { min, size, data }, at } of part.pieces) {
+      if (!seats && SEATS.has(size.join())) continue;
+      for (const [px, py, pz, turn = 0] of at) {
+        const c = Math.cos(turn), s = Math.sin(turn);
+        for (let y = 0, i = 0; y < size[1]; y++) for (let z = 0; z < size[2]; z++) for (let x = 0; x < size[0]; x++, i++) {
+          const up = y + min[1] + py + FLOOR;
+          if (!data[i] || up < 0 || up >= TALL + FLOOR) continue;
+          // 斜めに置いた物に隙間ができないよう、1 ボクセルを 4 点で写す。
+          for (const ox of [0.25, 0.75]) for (const oz of [0.25, 0.75]) {
+            const lx = x + min[0] + ox, lz = z + min[2] + oz, ax = px + lx * c + lz * s, az = pz - lx * s + lz * c;
+            const wx = Math.floor(part.at.x + ax * pc + az * ps) + MARGIN, wz = Math.floor(part.at.z - ax * ps + az * pc) + MARGIN;
+            if (wx >= 0 && wz >= 0 && wx < w && wz < d) filled[(up * d + wz) * w + wx]! |= 1 << bit;
+          }
+        }
+      }
+    }
+  });
+  return (x, y, z) => {
+    const wx = Math.floor(x) + MARGIN, wy = Math.floor(y) + FLOOR, wz = Math.floor(z) + MARGIN;
+    return wx < 0 || wy < 0 || wz < 0 || wx >= w || wy >= TALL + FLOOR || wz >= d ? 0 : filled[(wy * d + wz) * w + wx]!;
+  };
+}
+
+const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({ plot: 4, name: "見本", kind, stage, members, color: "#2f8f83", built: 0, progress: 0 });
+const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
+const cases: [string, () => RoomPlan, TownMap][] = [
+  ["案内所", office, indoor("harbor-office")],
+  ["酒場", tavern, indoor("tavern")],
+  // 机 4・8・12 台は縦の島 1 つ、16 台からは横の島 2 つ（shared の workshopLayout）。
+  ...[shop("PJ", 1, 2), shop("PJ", 2, 7), shop("TM", 1, 7), shop("PJ", 3, 11), shop("PJ", 1, 12), shop("PJ", 3, 15), shop("TM", 1, 27)].map(
+    (s): [string, () => RoomPlan, TownMap] => [`工房 ${s.kind} ${s.stage} 段 ${s.members} 人`, () => workshop(s), mapOf(withWorkshops(TOWN, [s]), workshopId(4))],
+  ),
+];
+
+describe.each(cases)("%s", (_, plan, map) => {
+  const built = plan();
+  const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
+  const center = (n: number) => (n + 0.5) * VOXELS;
+
+  test("歩けるマスには床があり、家具がふさがない。床のある歩けないマスには、家具か壁がある", () => {
+    const at = occupancy(built, map, { seats: false }), withSeats = occupancy(built, map, { seats: true });
+    // マスの真ん中に立った人の体（半径 6、背は 32）に当たる物があるか。低い敷物と暖炉の縁石（高さ 3 まで）は踏める。
+    const blocked = (x: number, y: number) => {
+      for (let h = 3; h < 32; h++) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 36 && at(center(x) + a, h, center(y) + b)) return true;
+      return false;
+    };
+    const furnished = (x: number, y: number) => {
+      for (let h = 8; h < 40; h++) for (let a = 0; a < VOXELS; a++) for (let b = 0; b < VOXELS; b++) if (withSeats(x * VOXELS + a, h, y * VOXELS + b)) return true;
+      return false;
+    };
+    const wrong = tiles.flatMap(({ x, y }) => {
+      const floor = at(center(x), -1, center(y)) !== 0;
+      if (map.walkable({ x, y })) return !floor ? [`${x},${y} に床がない`] : blocked(x, y) ? [`${x},${y} がふさがっている`] : [];
+      return floor && !furnished(x, y) ? [`${x},${y} は歩けないのに何もない`] : [];
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  test("歩ける所のどこ（1/4 マス刻み）に立っても、8 方向のどこからでも、体の 1/4 以上が見える", () => {
+    const at = occupancy(built, map, { seats: true }), up = new Vector3(0, 1, 0), hidden: string[] = [];
+    const spots = Array.from({ length: map.width * map.height * 16 }, (_, i) => ({ x: (i % (map.width * 4)) / 4, y: Math.floor(i / (map.width * 4)) / 4 }));
+    for (const { x, y } of spots.filter(spot => clear(map, spot))) for (let k = 0; k < 8; k++) {
+      const me = new Vector3(center(x), 6, center(y)), eye = cameraOffset((k * Math.PI) / 4, cameraDistance(844)).add(me);
+      // 消した壁と、透かした物は、体を隠さない。
+      const mask = built.parts.reduce((bits, { screens }, i) => (screens.every(s => lookOf(s, eye, me) === "shown") ? bits | (1 << i) : bits), 0);
+      const right = new Vector3().crossVectors(up, eye.clone().sub(me)).normalize();
+      let seen = 0;
+      for (const h of [3, 8, 13, 18, 23, 28]) for (const side of [-5, 0, 5]) {
+        const from = new Vector3(center(x), h, center(y)).addScaledVector(right, side), to = eye.clone().sub(from).normalize();
+        let clear = true;
+        for (let t = 9; clear && from.y + to.y * t < TALL; t++) clear = (at(from.x + to.x * t, from.y + to.y * t, from.z + to.z * t) & mask) === 0;
+        if (clear) seen++;
+      }
+      if (seen < 18 / 4) hidden.push(`${x},${y} を ${k * 45} 度から見ると ${seen}/18`);
+    }
+    expect(hidden).toEqual([]);
+  });
+});
+
+test("壁を透かしたり消したりしなければ、体が見えないマスがある（上の確かめが、隠れるのを見つけられる）", () => {
+  const map = indoor("tavern"), at = occupancy(tavern(), map, { seats: true });
+  // 酒場の奥の壁の前に立って、北から見る。
+  const me = new Vector3(5.5 * VOXELS, 20, 2.5 * VOXELS), to = cameraOffset(Math.PI, cameraDistance(844)).normalize();
+  expect(Array.from({ length: 60 }, (_, t) => at(me.x + to.x * t, me.y + to.y * t, me.z + to.z * t)).some(bits => bits !== 0)).toBe(true);
+});

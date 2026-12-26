@@ -39,6 +39,7 @@ import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { Minimap } from "./minimap-view";
 import { People } from "./people3d/people";
+import { Rooms } from "./rooms3d/room";
 import { deviceRatio } from "./scale";
 import { FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep, worldOf } from "./view3d";
 import "./town3d.css";
@@ -76,6 +77,8 @@ export class Town3D {
   private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
   private readonly people: People;
+  // 建物の中（案内所・工房・酒場）の床・壁・家具。
+  private readonly rooms = new Rooms(this.scene);
   // 自分がいるマップと、地面を描いたときの町（工房が建つと、町の地図が替わる）。
   private here: TownMap = OUTDOOR;
   private drawnLayout: Town | undefined;
@@ -168,6 +171,9 @@ export class Town3D {
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
+        // 今出している部屋（屋外では null）と、GPU に載せている形と絵の数。
+        room: () => this.rooms.drawn(this.camera.position, this.focus),
+        memory: () => this.renderer.info.memory,
       };
       Object.assign(window, { tileOnScreen, whereAmI, town3d });
     }
@@ -215,6 +221,7 @@ export class Town3D {
     if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
     this.aim(size);
     this.people.label(this.camera, size);
+    this.rooms.look(this.camera.position, this.focus);
     this.renderer.render(this.scene, this.camera);
     if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
     this.onFrame();
@@ -269,6 +276,8 @@ export class Town3D {
     this.sea.visible = outdoor;
     this.scene.fog = outdoor ? this.fog : null;
     (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
+    // 部屋には自分の床があるので、マスの色の平らな面は隠す。
+    this.ground.visible = !this.rooms.show(this.here, this.town.workshops);
   }
 
   // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
