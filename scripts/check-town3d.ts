@@ -1,10 +1,13 @@
+import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import type { Tile } from "@nutmeg/shared";
 import { walkEndsAt } from "../shared/src/motion.ts";
-import { mapOf } from "../shared/src/town-map.ts";
+import { mapOf, workshopId } from "../shared/src/town-map.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
-import { check, sleep } from "./peer.ts";
+import { localD1 } from "./local-d1.ts";
+import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
 
 // 段階 24 の途中の 3D の町（URL に ?town3d=1）を、ヘッドレスの Chrome で確かめる。サーバーと画面（Vite）を動かしてから打つ。
@@ -354,10 +357,71 @@ async function tavern(page: Page, me: string): Promise<void> {
   check(await page.waitFor("window.town3d.fog() !== null"), "外に出ると霧が戻る");
 }
 
+// 屋外の町の建物と小物（client/src/town3d-world/）。何がどこに立っているか・半透明の濃さは、画面が開発中だけ置く window.townWorld から読む。
+// 置いた場所・自分が後ろに立った建物の半透明・町を開いたまま建つ工房・扉・描く量を確かめる。工房を建ててから消すので、手元の D1 にギルドがあると、始めずに止まる。
+type Standing = { name: string; shape: string; at: [number, number] | null; opacity: number | null };
+// 町の建物と小物を、全部置き終えたか（ページの中で評価する式）。
+const RAISED = "window.townWorld.lots().length > 0 && window.townWorld.ready() !== null";
+async function buildings(port: number): Promise<void> {
+  check(!localD1("SELECT plot FROM guilds LIMIT 1")[0]?.length, "手元の D1 のギルドが空");
+  const { page, me } = await enter(port, "見物");
+  check(await page.waitFor(RAISED, 60000), "町の建物と小物を置き終える", await page.evaluate("window.townWorld.lots()"));
+  await shot(page, "dock");
+
+  const TILE_VOXELS = 23, lots = await page.evaluate<Standing[]>("window.townWorld.lots()");
+  const wrong = OUTDOOR.lots.filter((lot) => {
+    const found = lots.find(({ name }) => name === lot.name);
+    return found?.at?.[0] !== (lot.x + lot.width / 2) * TILE_VOXELS || found.at[1] !== (lot.y + lot.height / 2) * TILE_VOXELS || found.shape !== (lot.built ? lot.name : "site");
+  });
+  check(wrong.length === 0, `${OUTDOOR.lots.length} 個の区画の真ん中に、建物か建設予定地が出ている`, { wrong, lots });
+  check(await page.waitFor("window.townWorld.belfry().standing"), "鐘楼が出ている", await page.evaluate("window.townWorld.belfry()"));
+
+  // 見本は 1 画面でおよそ 230 万〜350 万の三角形を描く。スマホで開いたままにするので、その 4 分の 1 より少なく保つ。
+  await walkOnMap(page, me, { x: 10, y: 27 });
+  await shot(page, "tavern-front");
+  const drawn = await page.evaluate<{ calls: number; triangles: number }>("({ calls: window.town3d.info().calls, triangles: window.town3d.info().triangles })");
+  check(drawn.calls < 100 && drawn.triangles < 550_000, `酒場の前で描く量: ${drawn.calls} 回、三角形 ${drawn.triangles} 個`, drawn);
+
+  // 酒場の後ろに立つと酒場だけが半透明になり、離れると戻る。
+  const opacity = (name: string) => `window.townWorld.lots().find((lot) => lot.name === ${JSON.stringify(name)}).opacity`;
+  const programs = () => page.evaluate<number>("window.townWorld.programs()"), before = await programs();
+  check((await page.evaluate<number>(opacity("酒場"))) === 1, "酒場の前に立っても、酒場は半透明にならない");
+  await walkOnMap(page, me, { x: 10, y: 19 });
+  check(await page.waitFor(`${opacity("酒場")} < 0.2`), "酒場の後ろに立つと、酒場が半透明になる", await page.evaluate(opacity("酒場")));
+  check((await page.evaluate<number>(opacity("港の案内所"))) === 1, "自分を隠していない建物は、そのまま");
+  check((await programs()) === before, "半透明にしても、シェーダーを作り足さない（画面が止まらない）", { before, after: await programs() });
+  await shot(page, "tavern-behind");
+
+  // 町を開いたまま工房が建つと、建設予定地が工房に替わり、扉のマスを押すと中に入れる。
+  const plot = 4, name = `工房 ${plot}`, lot = OUTDOOR.lots.find((l) => l.name === name)!, door = { x: lot.x + 1, y: lot.y + lot.height - 1 };
+  await walkOnMap(page, me, { x: door.x, y: door.y + 1 });
+  check(await page.waitFor(`${opacity("酒場")} === 1`), "酒場から離れると、元に戻る", await page.evaluate(opacity("酒場")));
+  const { cookies } = await page.send("Network.getCookies", { urls: [url] }) as { cookies: { name: string; value: string }[] };
+  const file = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+  try {
+    execFileSync(process.execPath, [file("./guilds.ts"), file("../guilds.example.json")]);
+    // 町は、だれかがつなぐとギルドを読み直し、町にいる全員に知らせる。
+    const visitor = await Peer.connect(url.replace(/^http/, "ws"), "確認", freshMemberId(), { town: cookies.find((c) => c.name === DEV_TOWN_COOKIE)!.value });
+    await visitor.next("snapshot");
+    check(await page.waitFor(`window.townWorld.lots().find((lot) => lot.name === "${name}").shape.includes("shop") && ${RAISED}`, 30000), "町を開いたまま工房が建つと、画面にも建つ", await page.evaluate("window.townWorld.lots()"));
+    await nextFrame(page);
+    await shot(page, "workshop");
+    await clickTile(page, me, door);
+    check(await page.waitFor(`window.whereAmI()?.map === "${workshopId(plot)}"`, 30000), "工房の扉のマスを押すと、中に入る", await where(page));
+    await visitor.close();
+  } finally {
+    localD1("DELETE FROM guild_repositories; DELETE FROM guilds");
+  }
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+}
+
 await withChrome("check-town3d-nogl", withoutWebGL);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
+  await buildings(port);
   const { page, me } = await enter(port, "旅人");
+  // 町を組み立てている間は、込んだ機械と同じくフレームが遅い。置き終えてから確かめる。
+  await page.waitFor(RAISED, 60000);
   await barsMeasuredOnChange(page);
   await paletteHidesTurn(page);
   await audioPanelHidesTurn(page);
