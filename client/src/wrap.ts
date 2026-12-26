@@ -1,8 +1,11 @@
 // 大きさ fontPx の sans-serif で描いたときの、文の幅を測る関数。wrapText の measure に渡す。
-export function measurer(fontPx: number): (s: string) => number {
+export const measurer = (fontPx: number) => measurerOf(`${fontPx}px sans-serif`);
+
+// font（CSS の font の書き方）で描いたときの、文の幅を測る関数。
+export function measurerOf(font: string): (s: string) => number {
   const context = document.createElement("canvas").getContext("2d");
   if (context === null) throw new Error("文の幅を測る canvas が作れない");
-  context.font = `${fontPx}px sans-serif`;
+  context.font = font;
   return (s) => context.measureText(s).width;
 }
 
