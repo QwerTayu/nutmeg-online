@@ -349,12 +349,16 @@ export class TownWorld {
     const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "" };
     this.slots.set(lot.name, slot);
     const relabel = () => {
+      // 半透明のままだと、外す文字の元の材質が残り、新しい文字だけが濃く出る。いったん元の濃さに戻し、貼り替えてから薄くし直す。
+      const { standing } = slot, opacity = standing === undefined ? 1 : this.veil.opacity(standing.veiled);
+      if (opacity < 1) standing?.veiled.fade(1);
       if (slot.sign !== undefined) {
         slot.sign.removeFromParent();
         dropLabel(slot.sign);
       }
       slot.sign = write();
-      if (slot.sign !== undefined) slot.standing?.group.add(slot.sign);
+      if (slot.sign !== undefined) standing?.group.add(slot.sign);
+      if (opacity < 1) standing?.veiled.fade(opacity);
     };
     const fresh = slot.shape !== shape, renamed = slot.label !== label;
     slot.label = label;

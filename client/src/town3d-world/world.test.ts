@@ -78,3 +78,20 @@ test("部屋の中にいる間に町ができあがっても、外に出たと�
   world.show(true);
   expect(shadowMap.needsUpdate).toBe(false);
 });
+
+test("半透明の工房の看板を貼り替えると、新しい看板も半透明で、前の看板の材質は片付く", async () => {
+  const { scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "工房 4")!);
+  build(shop);
+  await finishAll();
+  const sign = () => {
+    const [group] = scene.children.flatMap(root => root.children).filter(({ position }) => position.x === at[0] && position.z === at[1]);
+    return meshes(group!).find(({ material }) => material.map !== null)!;
+  };
+  const before = sign(), dispose = vi.spyOn(before.material, "dispose");
+  standBehind(at, 70);
+  expect(before.material.opacity).toBeCloseTo(0.16);
+  build({ ...shop, progress: 1, built: 1 });
+  expect(sign()).not.toBe(before);
+  expect(sign().material.opacity).toBeCloseTo(0.16);
+  expect(dispose).toHaveBeenCalled();
+});
