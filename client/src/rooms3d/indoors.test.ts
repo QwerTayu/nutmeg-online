@@ -181,14 +181,18 @@ describe("組み立てが間に合わないとき", () => {
 
   test("Worker でできなかったら、画面の側で組み立てる", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const { rooms, inside, queue, standing } = visit();
+    const { rooms, outside, inside, queue, asked, standing } = visit();
     inside(OFFICE);
-    queue[0]!.fail();
+    queue.shift()!.fail();
     await settled();
     // 組み立てたフレームでシェーダーを頼み、次のフレームで出す。
     inside(OFFICE);
     inside(OFFICE);
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
+    // 組み立てた形は覚えておき、外に出ても頼み直さない。
+    outside(DOOR[OFFICE]);
+    expect(asked()).toEqual(["tavern"]);
+    expect(rooms.prepared(OFFICE, [])).toBe(true);
   });
 
   test("Worker の返事が 4 秒来なければ、画面の側で組み立てる。待っている間に町の地図が替わっても、入ったときから数える", () => {
