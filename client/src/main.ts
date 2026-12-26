@@ -25,9 +25,9 @@ if (login === null || status === null || logout === null) throw new Error("index
 
 const enter = async (): Promise<void> => {
   // 町は three.js の 3D で描く。WebGL を作れない端末と、URL に ?town3d=0 を付けたときは、Phaser の 2D の町を出す（段階 24。PLAN.md）。
-  // three.js と Phaser は、使う方だけを、町につなぐ前に読み込む。
+  // three.js と Phaser は、使う方だけを、町につなぐ前に読み込む。3D の方を読み込めなかったら、入れなくするのではなく、2D の町を出す。
   const wants3d = new URLSearchParams(location.search).get("town3d") !== "0";
-  const view3d = wants3d ? await import("./town3d") : undefined;
+  const view3d = wants3d ? await import("./town3d").catch((error: unknown) => void console.error(error)) : undefined;
   const renderer = view3d?.makeRenderer() ?? null;
   const flat = renderer === null ? await import("./flat-game") : undefined;
   new Menu().show();
@@ -60,7 +60,8 @@ const enter = async (): Promise<void> => {
     return;
   }
   flat?.startFlatGame(parent, town, showOnline);
-  if (wants3d) toast.show("この端末では WebGL を使えないため、3D の町を描けません。2D の町の画面で開きました");
+  if (wants3d && view3d === undefined) toast.show("3D の町を読み込めなかったので、2D の町の画面で開きました。読み直すと、もう一度試します");
+  else if (wants3d) toast.show("この端末では WebGL を使えないため、3D の町を描けません。2D の町の画面で開きました");
 };
 
 logout.addEventListener("click", async () => {

@@ -72,6 +72,18 @@ async function withoutWebGL(port: number): Promise<void> {
   check(await page.evaluate<boolean>('getComputedStyle(document.querySelector("#game canvas")).touchAction !== "none"'), "Phaser の canvas には touch-action: none を当てない");
 }
 
+// 3D のファイルを読み込めなくても（通信が切れた、配り直しで古いファイルが消えた、など）、2D の町の画面で開き、わけを出す。
+async function notLoaded(port: number): Promise<void> {
+  const page = await Page.open(port, "about:blank");
+  await page.send("Network.setBlockedURLs", { urls: ["*/src/town3d.ts*"] });
+  await open(page, "3D を読み込めない端末");
+  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "3D を読み込めなくても、2D の町の画面で開く");
+  const { toast, error } = await page.evaluate<{ toast: string; error: string }>(
+    '({ toast: document.getElementById("toast").textContent, error: document.getElementById("startup-error").textContent })',
+  );
+  check(toast.includes("読み込めなかった") && error === "", "読み込めなかったわけを出し、立ち上げのエラーは出さない", { toast, error });
+}
+
 // 指でなぞると、Phaser の画面と同じく、指を置いたところにジョイスティックが出て、離すまで歩き続ける。
 // 3D の canvas に touch-action がないと、ブラウザがなぞる操作を受け取り、1 回目の pointermove の直後に pointercancel が来て止まる。
 async function touchStick(page: Page, me: string): Promise<void> {
@@ -1294,6 +1306,7 @@ async function throughDoorWhileReading(page: Page, me: string): Promise<void> {
 }
 
 await withChrome("check-town3d-nogl", withoutWebGL);
+await withChrome("check-town3d-notloaded", notLoaded);
 await withChrome("check-town3d", async (port) => {
   await fingers(port);
   await people(port);
