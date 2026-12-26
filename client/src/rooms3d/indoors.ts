@@ -66,6 +66,7 @@ export class Rooms {
     if (map !== this.map || moved) this.prepare(map, goal, workshops);
     this.map = map;
     this.goal = goal;
+    this.shaders.warm();
     this.settle();
     this.shade.hidden = !this.waiting;
     return this.wanted !== undefined;

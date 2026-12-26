@@ -35,7 +35,8 @@ function visit() {
   scene.fog = fog;
   scene.add(people);
   // シェーダーを作るたびに、作った物と、そのときの点の光の数と霧を覚える。linked を false にすると、できあがらない。
-  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true }, programs: unknown[] = [];
+  // used は、初めて使うときの処理をした数。1 つに cost ミリ秒かかる。
+  const compiled: { target: Object3D; lights: number; fogged: boolean }[] = [], gpu = { linked: true, used: 0, cost: 0 }, programs: unknown[] = [];
   const canvas = new EventTarget();
   const renderer = {
     domElement: canvas, info: { programs },
@@ -43,7 +44,13 @@ function visit() {
       let lights = 0;
       for (const root of new Set([target, into])) root.traverseVisible(o => { if (o instanceof PointLight) lights++; });
       compiled.push({ target, lights, fogged: into.fog !== null });
-      programs.push({ isReady: () => gpu.linked });
+      programs.push({
+        isReady: () => gpu.linked,
+        getUniforms: () => {
+          gpu.used++;
+          vi.advanceTimersByTime(gpu.cost);
+        },
+      });
     },
   } as unknown as WebGLRenderer;
   const rooms = new Rooms({ append: () => {} } as unknown as HTMLElement, renderer, new PerspectiveCamera(), scene, people);
@@ -79,7 +86,8 @@ describe("先に組み立てる", () => {
     expect(outside(DOOR[TAVERN])).toBe(false);
     expect(asked()).toEqual(["tavern", "office"]);
     await finishAll();
-    // 頼んだだけで、GPU に載る物は置かない。
+    outside(DOOR[TAVERN]);
+    // 組み立てただけで、GPU に載る物は置かない。
     expect(standing()).toEqual([]);
     expect(rooms.prepared(TAVERN, [])).toBe(true);
     expect(inside(TAVERN)).toBe(true);
@@ -109,8 +117,10 @@ describe("先に組み立てる", () => {
     const { doors } = mapOf(withWorkshops(TOWN, shops), OUTDOOR.id), ready = () => doors.map(({ to }) => to.map).filter(id => rooms.prepared(id, shops));
     // 行くたびに、その部屋と、いちばん近い隣の部屋を頼む。
     const go = async (id: string) => {
-      outside(doors.find(({ to }) => to.map === id)!.tile);
+      const { tile } = doors.find(({ to }) => to.map === id)!;
+      outside(tile);
       await finishAll();
+      outside(tile);
     };
     for (const id of [TAVERN, workshopId(1), TAVERN]) await go(id);
     expect(ready()).toEqual([OFFICE, TAVERN, workshopId(1), workshopId(2)]);
@@ -174,6 +184,8 @@ describe("組み立てが間に合わないとき", () => {
     inside(OFFICE);
     queue[0]!.fail();
     await settled();
+    // 組み立てたフレームでシェーダーを頼み、次のフレームで出す。
+    inside(OFFICE);
     inside(OFFICE);
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
   });
@@ -250,6 +262,27 @@ describe("シェーダー", () => {
     for (const faded of [false, true]) expect(kindsOf(compiled[0]!.target, faded)).toEqual(used);
   });
 
+  test("初めて使うときの処理も、入る前に済ませる。重ければ 1 フレームに 1 つずつ、軽ければまとめて", async () => {
+    const { rooms, gpu, outside, finishAll } = visit(), frame = () => {
+      outside(DOOR[TAVERN]);
+      return [gpu.used, rooms.prepared(TAVERN, []), rooms.prepared(OFFICE, [])];
+    };
+    frame();
+    await finishAll();
+    gpu.linked = false;
+    expect(frame()).toEqual([0, false, false]);
+    gpu.linked = true;
+    gpu.cost = 20;
+    // 部屋の材質と住人の 2 つずつ。
+    expect([frame(), frame(), frame()]).toEqual([[1, false, false], [2, true, false], [3, true, false]]);
+    expect([frame(), frame()]).toEqual([[4, true, true], [4, true, true]]);
+    const light = visit();
+    light.outside(DOOR[TAVERN]);
+    await light.finishAll();
+    light.outside(DOOR[TAVERN]);
+    expect(light.gpu.used).toBe(4);
+  });
+
   test("できあがるまでは暗いまま待ち、4 秒たったら、できていなくても出す", async () => {
     const { rooms, gpu, inside, finishAll } = visit();
     gpu.linked = false;
@@ -263,12 +296,17 @@ describe("シェーダー", () => {
   });
 
   test("描画がいったん止まって戻ったら、次に入る部屋の分を作り直す", async () => {
-    const { compiled, canvas, outside, inside, finishAll } = visit();
+    const { rooms, compiled, gpu, canvas, outside, inside, finishAll } = visit();
+    gpu.linked = false;
     outside(DOOR[OFFICE]);
     await finishAll();
     const before = compiled.length;
     canvas.dispatchEvent(new Event("webglcontextrestored"));
+    gpu.linked = true;
     inside(OFFICE);
     expect(compiled.length).toBe(before + 2);
+    // 消えた分には触らず、作り直した分だけを使えるようにして、部屋を出す。
+    inside(OFFICE);
+    expect([gpu.used, rooms.waiting]).toEqual([2, false]);
   });
 });

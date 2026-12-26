@@ -18,14 +18,20 @@ const sample = () => pack({
   glows: [],
 });
 
-// できあがったかを、画面を止めずに聞ける（@types/three には、まだない）。
-type Program = { readonly isReady: () => boolean };
+// three.js のシェーダー。isReady は、できあがったかを、画面を止めずに聞く（@types/three には、まだない）。
+// getUniforms は、初めて使うときに GPU の側から中の変数の一覧をもらい、覚えておく。できあがっていても、1 つに 10〜20 ms 止まることがある。
+type Program = { readonly isReady: () => boolean; readonly getUniforms: () => unknown };
+
+// 1 フレームのうち、初めて使うときの処理にあてる時間（ms）。1 つでこれを超えても、1 フレームに 1 つは進める。
+const WARM_MS = 4;
 
 export class RoomShaders {
   // 部屋に出てくる材質と、それを透かしたもの。
   private readonly spare = new Group();
   // 点の光の数ごとの、作ったシェーダー。
   private readonly made = new Map<number, readonly Program[]>();
+  // 作ったもののうち、まだ初めて使うときの処理をしていないもの。
+  private fresh: Program[] = [];
 
   // others は、部屋の中でも描く、部屋のほかの物（住人）。
   constructor(private readonly renderer: WebGLRenderer, private readonly camera: PerspectiveCamera, private readonly scene: Scene, private readonly others: Object3D) {
@@ -33,14 +39,30 @@ export class RoomShaders {
     new Room(sample()).group.traverse(part => { if (part instanceof Mesh) plain.push(part); });
     this.spare.add(...plain, ...plain.map(({ geometry, material }) => new Mesh(geometry, fadedOf(material as Material))));
     // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、シェーダーは全部消えている。
-    renderer.domElement.addEventListener("webglcontextrestored", () => this.made.clear());
+    renderer.domElement.addEventListener("webglcontextrestored", () => {
+      this.made.clear();
+      this.fresh = [];
+    });
   }
 
-  // 点の光が lights 個の部屋を、画面を止めずに描けるか。初めて聞かれたときに作り始める。できあがりは待たない（WebGL の KHR_parallel_shader_compile）。
+  // 点の光が lights 個の部屋を、画面を止めずに描けるか。初めて聞かれたときに作り始める。
   ready(lights: number): boolean {
     let programs = this.made.get(lights);
-    if (programs === undefined) this.made.set(lights, programs = this.make(lights));
-    return programs.every(program => program.isReady());
+    if (programs === undefined) {
+      this.made.set(lights, programs = this.make(lights));
+      this.fresh.push(...programs);
+    }
+    return !programs.some(program => this.fresh.includes(program));
+  }
+
+  // 毎フレーム呼ぶ。できあがったものから、初めて使うときの処理を少しずつ済ませる。できあがりは待たない（WebGL の KHR_parallel_shader_compile）。
+  warm(): void {
+    for (const start = performance.now(); performance.now() - start < WARM_MS;) {
+      const program = this.fresh.find(each => each.isReady());
+      if (program === undefined) return;
+      this.fresh = this.fresh.filter(each => each !== program);
+      program.getUniforms();
+    }
   }
 
   // 部屋の中と同じ光（点の光が lights 個、霧なし）を、作る間だけ scene に置く。
