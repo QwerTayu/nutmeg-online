@@ -433,7 +433,7 @@ export class Town extends DurableObject<Env> {
   private saveRest(ws: WebSocket): void {
     const { unsaved, ...me } = ws.deserializeAttachment() as Attachment;
     if (unsaved === undefined) return;
-    ws.serializeAttachment(me satisfies Attachment);
+    ws.serializeAttachment({ ...me, savedAt: Date.now() } satisfies Attachment);
     this.storeSpot(me.presence.memberId, unsaved);
   }
 
