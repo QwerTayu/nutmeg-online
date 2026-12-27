@@ -1,6 +1,6 @@
 import { type Point, type Tile, WORLD_SCALE } from "@nutmeg/shared";
 import { angleOf, headingToward } from "./heading";
-import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
+import { type PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 
 // 3D の町の大きさと、カメラの決め方。どれも DOM を使わない計算だけを置く（client/src/town3d.ts が使う）。
 // 3D の町の長さの単位はボクセル。地図の 1 マスは VOXELS ボクセル（ADR.md の 2026-12-20 の行）。
@@ -70,10 +70,12 @@ const caster = new Raycaster();
 // 画面の点（-1〜1 の正規化した座標。x は右、y は上が正）から地面へ光線を出し、当たったマスを返す。空を指したときは null。
 export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number, relief = FLAT): Tile | null {
   caster.setFromCamera(new Vector2(ndcX, ndcY), camera);
-  // カメラは、いつもいちばん高い地面より上にある。その高さから高さ 0 まで、光線をたどる。
-  const at = caster.ray.intersectPlane(new Plane(new Vector3(0, 1, 0), -relief.top), new Vector3());
-  if (at === null) return null;
-  const stride = caster.ray.direction.clone().multiplyScalar(STRIDE);
+  const { origin, direction } = caster.ray;
+  // 水平か上を向いた光線は、地面に届かない。
+  if (direction.y > -1e-3) return null;
+  // いちばん高い地面の高さから、光線をたどる。画面がとても低いと、カメラはそれより下に来るので、カメラからたどる。
+  const at = origin.clone(), stride = direction.clone().multiplyScalar(STRIDE);
+  if (origin.y > relief.top) at.addScaledVector(direction, (relief.top - origin.y) / direction.y);
   while (at.y > relief.at(at.x, at.z)) at.add(stride);
   return tileAtWorld(at.x, at.z);
 }

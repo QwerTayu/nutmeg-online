@@ -64,6 +64,18 @@ describe("tileAtScreen", () => {
     }
   });
 
+  // 丘のある町で、画面がとても低いと、カメラは丘の高さより下に来る。
+  test("カメラが丘より低くても、地面を押せばそのマスになり、空を指したら null になる", () => {
+    const hills = { top: 46, at: () => 0 }, camera = cameraAt({ x: 24, y: 20 }, 0);
+    camera.position.sub(worldOf({ x: 24, y: 20 })).multiplyScalar(30 / camera.position.y).add(worldOf({ x: 24, y: 20 }));
+    camera.lookAt(worldOf({ x: 24, y: 20 }));
+    camera.updateMatrixWorld();
+    expect(tileAtScreen(camera, 0, 0, hills)).toEqual({ x: 24, y: 20 });
+    camera.lookAt(camera.position.clone().add(new Vector3(0, 0.2, -1)));
+    camera.updateMatrixWorld();
+    expect(tileAtScreen(camera, 0, 0, hills)).toBeNull();
+  });
+
   test("回していなければ、北にある遠くのマスほど画面の上に描かれる", () => {
     const camera = cameraAt({ x: 24, y: 30 }, 0);
     const near = onScreen(camera, { x: 24, y: 30 });
