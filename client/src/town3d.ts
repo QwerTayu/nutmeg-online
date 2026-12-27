@@ -187,7 +187,11 @@ export class Town3D {
       };
       const town3d = {
         focus: () => this.focus.clone().project(this.camera).y,
-        settled: () => !this.rooms.waiting && !this.display.moving,
+        // 今の町の、自分のいるマップを描き終えて、カメラも止まっているか。扉をくぐった直後の、まだ前のマップを出している 1 コマは false。
+        settled: () => {
+          const me = this.me(this.town.serverNow());
+          return me !== undefined && mapOf(this.town.layout, me.map) === this.here && this.rooms.current && !this.display.moving;
+        },
         turns: () => this.turns,
         yaw: () => this.yaw,
         // 動きがあって、多く描いているか。

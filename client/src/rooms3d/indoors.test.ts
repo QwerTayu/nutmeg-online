@@ -226,11 +226,13 @@ describe("中にいる間に工房が変わったとき", () => {
     build(shop(4, { stage: 2 }));
     inside(id);
     expect([rooms.waiting, shade.hidden, standing(), asked()]).toEqual([false, true, [first], ["工房 4"]]);
+    expect(rooms.current).toBe(false);
     expect(gone).not.toHaveBeenCalled();
     await finishAll();
     inside(id);
     expect(standing().length).toBe(1);
     expect(standing()[0]).not.toBe(first);
+    expect(rooms.current).toBe(true);
     expect(gone).toHaveBeenCalled();
   });
 });

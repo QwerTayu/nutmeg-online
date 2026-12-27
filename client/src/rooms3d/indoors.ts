@@ -57,6 +57,11 @@ export class Rooms {
     return this.wanted !== undefined && this.shown === undefined;
   }
 
+  // 確かめるときに読む。出している部屋が、今の町の形と同じか（中にいる間に段が上がり、前の形を出している間は false）。屋外では true。
+  get current(): boolean {
+    return this.wanted?.key === this.shown?.key;
+  }
+
   // 毎フレーム、カメラを置く前に呼ぶ。map は自分のいるマップ（町の地図が替わったら新しいもの）、goal は自分の道の終わりのマス
   // （undefined の間は、行き先の部屋を先に組み立てない）。
   // 部屋のないマップ（屋外）なら false を返す。
