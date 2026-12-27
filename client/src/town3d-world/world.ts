@@ -518,6 +518,8 @@ export class TownWorld {
   // 建っている建物
   private raise(lot: Lot): void {
     const recipe = BUILDINGS[lot.name];
+    // 円形闘技場の外の姿は段階 25 の 5 で足す。
+    if (recipe === undefined && lot.name === "円形闘技場") return;
     if (recipe === undefined) throw new Error(`建っている ${lot.name} の形がない（places.ts の BUILDINGS）`);
     this.fill(lot, lot.name, "", () => this.builder("shape", recipe), () => undefined);
   }

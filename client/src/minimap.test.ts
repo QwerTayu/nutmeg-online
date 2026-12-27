@@ -15,6 +15,12 @@ const person: Presence = {
   motion: { startedAt: 0, speed: 1, path: [{ x: 25, y: 36 }, { x: 26, y: 36 }, { x: 26, y: 35 }] },
 };
 
+test("闘技場の中では門に点を置き、地図で闘技場を押すと門の前へ行く", () => {
+  const motion: Presence["motion"] = { ...person.motion, path: [{ x: 18, y: 10 }, { x: 18, y: 9 }] };
+  expect(mapPoint({ ...person, motion }, 2000)).toEqual({ map: "arena", x: 18, y: 9, area: "円形闘技場の中", inside: true });
+  expect(mapTarget({ x: 18, y: 5 })).toEqual({ x: 18, y: 10 });
+});
+
 test("地図の点は角の前後で今いるマスに置く", () => {
   expect(mapPoint(person, 500)).toMatchObject({ x: 26, y: 36, area: "市場通り", inside: false });
   expect(mapPoint(person, 1500)).toMatchObject({ x: 26, y: 36 });

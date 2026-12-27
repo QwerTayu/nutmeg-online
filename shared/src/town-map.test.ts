@@ -1,3 +1,4 @@
+import { arenaLevel } from "./arena";
 import { tables } from "./tavern";
 import { describe, expect, test } from "vitest";
 import { MAX_PATH_TILES, type Tile, rerouteMove, standingAt } from "./motion";
@@ -103,9 +104,9 @@ describe("the town (assets/maps)", () => {
   });
 
   test("has the harbour office built, and reserves workshop sites", () => {
-    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(expect.arrayContaining(["港の案内所", "酒場"]));
+    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(expect.arrayContaining(["港の案内所", "酒場", "円形闘技場"]));
     expect(OUTDOOR.lots.filter((lot) => !lot.built).map((lot) => lot.name)).toEqual(
-      expect.arrayContaining(["市場・商館", "灯台", "学舎", "図書館", "住宅街", "円形闘技場（廃墟）", "評議会の館・石碑", "総督府", "星見の塔"]),
+      expect.arrayContaining(["市場・商館", "灯台", "学舎", "図書館", "住宅街", "評議会の館・石碑", "総督府", "星見の塔"]),
     );
     expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(9);
     for (const lot of OUTDOOR.lots.filter(l => !l.built)) {
@@ -126,10 +127,36 @@ describe("the town (assets/maps)", () => {
     expect(steps.has("15,5")).toBe(true);
   });
 
+  test("円形闘技場の門の前から石段へ行け、門をくぐると中のどの床にも行ける", () => {
+    const door = OUTDOOR.doors.find(d => d.to.map === "arena")!;
+    const front = { x: 18, y: 10 };
+    expect(door.tile).toEqual({ x: 18, y: 9 });
+    expect(door.to.tile).toEqual({ x: 10, y: 19 });
+    expect(OUTDOOR.walkable(front)).toBe(true);
+    const steps = stepsFrom(OUTDOOR, front);
+    expect(steps.has("18,9")).toBe(true);
+    expect(steps.has("26,8")).toBe(true);
+    const arena = mapOf(TOWN, door.to.map);
+    expect([arena.width, arena.height]).toEqual([21, 21]);
+    expect(regionAt(arena, door.to.tile)).toMatchObject({ name: "円形闘技場", bgm: "hill" });
+    expect(arena.doors).toEqual([{ tile: { x: 10, y: 20 }, to: { map: OUTDOOR.id, tile: front } }]);
+    expect(stepsFrom(arena, door.to.tile).size).toBe(walkableTiles(arena).length);
+  });
+
+  test("円形闘技場で一歩で上れる高さは 10 ボクセルまで。輪の角を斜めに越えるときだけ 2 段（16 ボクセル）まで", () => {
+    const arena = mapOf(TOWN, "arena" as MapId);
+    for (const { x, y } of walkableTiles(arena)) {
+      for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+        if (arena.walkable({ x: x + dx, y: y + dy }))
+          expect(Math.abs(arenaLevel(x, y) - arenaLevel(x + dx, y + dy)), `(${x}, ${y}) と (${x + dx}, ${y + dy})`).toBeLessThanOrEqual(dx !== 0 && dy !== 0 ? 16 : 10);
+      }
+    }
+  });
+
   test("leads through the harbour office door inside, and back out to the tile in front of the door", () => {
     const office = OUTDOOR.lots.find((lot) => lot.name === "港の案内所");
     const [door] = OUTDOOR.doors;
-    expect(OUTDOOR.doors).toHaveLength(2);
+    expect(OUTDOOR.doors).toHaveLength(3);
     expect(office !== undefined && door !== undefined && holds(office, door.tile)).toBe(true);
     expect(door?.to.map).toBe(OFFICE.id);
     const [exit] = OFFICE.doors;
