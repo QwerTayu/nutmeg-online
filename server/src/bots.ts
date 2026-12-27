@@ -1,6 +1,6 @@
 import {
-  type Presence, type ServerMessage, type Tile, STAMP_IDS, TOWN, botMemberId,
-  type Town, tilesIn, positionAt, mapOf, standingAt, tileAhead, walk, walkEndsAt,
+  type Presence, type ServerMessage, type Tile, type TownMap, STAMP_IDS, TOWN, botMemberId,
+  type Town, tilesIn, positionAt, mapOf, standingAt, tileAhead, tileOf, walk, walkEndsAt,
 } from "@nutmeg/shared";
 
 import { outsideWorkshop } from "./arrival";
@@ -32,12 +32,15 @@ export function botTiles(bots: Bot[], now: number): Tile[] {
   });
 }
 
+// 立ってよいマスか。扉のマスには立たない。
+const standable = (map: TownMap) => (p: Tile): boolean => map.walkable(p) && !map.doors.some(d => same(d.tile, p));
+const openTiles = (map: TownMap): Tile[] => tilesIn({ x: 0, y: 0, width: map.width, height: map.height }).filter(standable(map));
+
 export function arrive(count: number, now: number, random: Random, saved: Tile[] = [], town: Town = TOWN): Bot[] {
   const map = mapOf(town, town.spawn.map);
   saved = saved.map(p => outsideWorkshop(town, p));
-  const valid = (p: Tile) => map.walkable(p) && !map.doors.some(d => same(d.tile, p));
-  const choices = tilesIn({ x: 0, y: 0, width: map.width, height: map.height })
-    .filter(p => valid(p) && !saved.some(t => same(t, p)));
+  const valid = standable(map);
+  const choices = openTiles(map).filter(p => !saved.some(t => same(t, p)));
   return NAMES.slice(0, count).map((name, i) => {
     const old = saved[i];
     const tile = old && valid(old) ? old : choices.splice(Math.floor(random() * choices.length), 1)[0]!;
@@ -75,7 +78,13 @@ export function advance(bot: Bot, now: number, random: Random, town: Town = TOWN
   let { presence, moveAt, talkAt } = bot;
   const { memberId, map } = presence;
   const messages: ServerMessage[] = [];
-  if (now >= moveAt) {
+  const here = mapOf(town, map);
+  // 地図が変わって、いるマスが歩けなくなっていたら、歩けるマスに移す。そこからは道を作れない。
+  if (!here.walkable(tileOf(positionAt(presence.motion, now)))) {
+    const free = openTiles(here), motion = standingAt(free[Math.floor(random() * free.length)]!, now);
+    presence = { ...presence, motion };
+    messages.push({ t: "moved", memberId, map, motion });
+  } else if (now >= moveAt) {
     const path = trail(tileAhead(presence.motion, now), random, town);
     const result = walk(town, presence, map, path, now);
     let end = now;

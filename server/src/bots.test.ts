@@ -1,4 +1,4 @@
-import { TOWN, workshopAt, withWorkshops, mapOf, walkEndsAt } from "@nutmeg/shared";
+import { TOWN, workshopAt, withWorkshops, mapOf, standingAt, walkEndsAt } from "@nutmeg/shared";
 import { expect, test } from "vitest";
 import { advance, arrive, botTiles, botCount } from "./bots";
 
@@ -10,6 +10,20 @@ test("保存したマスに工房が建ったら、扉を避けて近くから�
 
 test("設定がなければ出さず、出すのは名前の数（4 人）まで", () => {
   expect([undefined, "0", "-1", "1.2", "1", "3", "4", "5"].map(botCount)).toEqual([0, 0, 0, 0, 1, 3, 4, 4]);
+});
+
+test("地図が変わって、いるマスが歩けなくなったら、歩けるマスに移ってまた歩く", () => {
+  const cliff = { x: 10, y: 11 }, map = mapOf(TOWN, TOWN.spawn.map);
+  expect(map.walkable(cliff)).toBe(false);
+  const [stuck] = arrive(1, 0, () => 0);
+  let bot = { ...stuck!, presence: { ...stuck!.presence, motion: standingAt(cliff, 0) } }, moves = 0;
+  for (let now = 15_000; now <= 600_000; now += 15_000) {
+    const next = advance(bot, now, () => 0.5);
+    moves += next.messages.filter(m => m.t === "moved").length;
+    bot = next.bot;
+  }
+  expect(moves).toBeGreaterThan(1);
+  expect(map.walkable(botTiles([bot], 600_000)[0]!)).toBe(true);
 });
 
 test("最初の散歩は 15 秒ごとに 1 人ずつ始める", () => {
