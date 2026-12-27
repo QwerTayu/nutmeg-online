@@ -7,7 +7,7 @@ import * as F from "./furniture";
 
 // 部屋（案内所・酒場・工房）の組み立て図。どのボクセルの格子を、部屋のどこに置くかだけを決める。three.js の形にするのは room.ts。
 // マスの並びは、案内所と酒場は assets/maps/ の地図、工房は shared/src/town-map.ts の workshopLayout と同じ。長さはボクセルで、部屋のマップの左上の角が原点。
-// 手前の壁は作らない。家具は、地図で歩けないマスか、壁の厚みの中にだけ置く（椅子・腰掛け・敷物・壁の灯りは例外。rooms.test.ts で確かめる）。
+// 手前（入り口側）の壁は、南から見ているあいだは room.ts が消し、回して見たときだけ出る。家具は、地図で歩けないマスか、壁の厚みの中にだけ置く（椅子・腰掛け・敷物・壁の灯りは例外。rooms.test.ts で確かめる）。
 // 見本（docs/design/voxel/src/rooms.js）を写したもの。形を変えるときは、先に見本を直す。
 
 const T = WORLD_SCALE.voxelsPerTile, WALL = 62;
@@ -74,25 +74,32 @@ const SKINS = {
   shed: (): Skin => (u, y) => (y > 57 ? "timber:1.5" : planks(u, y)),
 } as const;
 
-// 壁の向き。奥（N）・右（E）・左（W）。turn は、壁を中から見て右へ行く向きが +x になる回し方。
+// 壁の向き。奥（N）・右（E）・左（W）・手前（S）。turn は、壁を中から見て右へ行く向きが +x になる回し方。
 const SIDES = {
   N: { turn: 0, along: [1, 0], inward: [0, 1] },
   E: { turn: -Math.PI / 2, along: [0, 1], inward: [-1, 0] },
   W: { turn: Math.PI / 2, along: [0, -1], inward: [1, 0] },
+  S: { turn: Math.PI, along: [-1, 0], inward: [0, -1] },
 } as const;
 type WallOptions = {
   // 窓。[u, y, 幅, 高さ]（u は真ん中、y は下の端）
   readonly windows?: readonly (readonly [u: number, y: number, w: number, h: number])[];
   // 棚を収めるくぼみ。[左, 右, 下, 上]
   readonly niches?: readonly (readonly [a: number, b: number, y0: number, y1: number])[];
+  // 戸口の真ん中。下の段は、doorway の石の柱が収まる幅に切る。
+  readonly door?: number;
 };
 // 壁 1 枚。原点は、その壁を中から見て左の床の角。u は、そこから右へ測る
-function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, skin: Skin, { windows = [], niches = [] }: WallOptions = {}): Part {
+function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, skin: Skin, { windows = [], niches = [], door }: WallOptions = {}): Part {
   const { turn, along, inward } = SIDES[dir], thick = 9;
   const g = new Grid(-1, 0, -thick, length, WALL + 1, 5), f = side(g, { x0: 0, x1: length - 1, z0: -thick + 1, z1: 0 }, "S");
   g.box(0, 0, -thick + 1, length - 1, WALL, 0, (u, y, d) => (y === WALL ? "lime:2.5" : d === 0 ? skin(u, y) : d === -thick + 1 ? "lime:1.5" : "lime:1"));
   g.box(0, 0, 1, length - 1, 3, 1, "timber:0.75");
   for (const [a, b, y0, y1] of niches) g.cut(a, y0, -thick + 1, b, y1, 1);
+  if (door !== undefined) {
+    opening(f, door, 0, { w: 24, h: 42, kind: "round", depth: thick, rim: 4, inside: () => null });
+    g.cut(door - 16, 0, -thick + 1, door + 15, 14, 1);
+  }
   const from: Spot = [x, z], to: Spot = [x + along[0] * length, z + along[1] * length];
   const part: Part = {
     at: { x, z, turn }, pieces: [], glass: [],
@@ -107,6 +114,10 @@ function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, ski
   return part;
 }
 
+// 手前の壁。right は右（東）の端、z は床の縁、exit は戸口の真ん中。戸口はマスの真ん中にあるので、ボクセルが柱とそろうように半分ずらす。
+const front = (right: number, z: number, length: number, exit: number, skin: Skin, windows: NonNullable<WallOptions["windows"]>): Part =>
+  wall("S", right + 0.5, z, length, skin, { windows, door: right + 0.5 - exit });
+
 // 低く切った仕切り。奥の部屋まで見通せるようにする
 function divider(x: number, z0: number, z1: number, skin: Skin): Part {
   const g = new Grid(0, 0, z0, 9, 30, z1);
@@ -117,7 +128,7 @@ function divider(x: number, z0: number, z1: number, skin: Skin): Part {
   return part;
 }
 
-// 手前の出口。敷居と短い石の柱、赤い敷物。x は出口のマスの真ん中、z は柱を立てる床の縁（どちらもマス）。
+// 手前の出口。手前の壁を消しているあいだも残る、敷居と短い石の柱、赤い敷物。x は出口のマスの真ん中、z は柱を立てる床の縁（どちらもマス）。
 // step は、縁の外に石段を付けるか（案内所は、出口のマスが石段の代わりに張り出している）。
 function doorway(room: Part, x: number, z: number, step = true): void {
   const g = new Grid(-16, -4, -2, 16, 34, 12);
@@ -146,7 +157,8 @@ export function office(): RoomPlan {
   put(room, F.counter(34, "sea").box(-2, 21, 3, 3, 21, 7, "gold:1.5").box(-1, 22, 4, 2, 24, 6, "gold:2.5"), 3.5 * T, 0, 3.5 * T);
   put(room, F.rug(24, 56, "sea"), 3.5 * T, 0, 6.8 * T);
   doorway(room, 3.5, 10, false);
-  return { parts: [room, n, e, w], glows: [{ at: [3.5 * T, 50, 3 * T], power: 1 }, { at: [3.5 * T, 50, 7.5 * T], power: 0.7 }] };
+  const s = front(6 * T, 10 * T, 5 * T, 3.5 * T, skin, [[18, 28, 14, 22], [98, 28, 14, 22]]);
+  return { parts: [room, n, e, w, s], glows: [{ at: [3.5 * T, 50, 3 * T], power: 1 }, { at: [3.5 * T, 50, 7.5 * T], power: 0.7 }] };
 }
 
 // 酒場（assets/maps/tavern.json）。上の 2 マスが壁
@@ -188,8 +200,10 @@ export function tavern(): RoomPlan {
   put(room, F.plant(0), 0.55 * T, 0, 13.6 * T);
   put(room, F.plant(2), 21.45 * T, 0, 6.5 * T);
   doorway(room, 11.5, D);
+  const s = front(W * T, D * T, W * T, 11.5 * T, skin, [60, 150, 334, 424].map(u => [u, 28, 18, 26] as const));
+  for (const u of [105, 206, 278, 379]) lampOn(s, u, 32);
   return {
-    parts: [room, n, e, w, piano],
+    parts: [room, n, e, w, s, piano],
     glows: [
       { at: [2 * T, 22, 2.5 * T], power: 1.3, always: true },
       { at: [16.5 * T, 46, 5 * T], power: 1 }, { at: [6 * T, 46, 9.5 * T], power: 0.9 }, { at: [16 * T, 46, 10.5 * T], power: 0.9 },
@@ -273,5 +287,12 @@ export function workshop(shop: Workshop): RoomPlan {
     glows.push({ at: [gx + 2.6 * T, 46, z + 2 * T], power: 0.9 });
   }
   parts.push(wall("E", W * T, z, 4 * T, gallery ? sg : ss, { windows: [sight(46)] }));
+  // 手前の壁は 1 枚で、塗りを部屋ごとに変える。u は右から測るので、仕切りの場所も右からにする。
+  const shopEnd = (W - bench - 0.5) * T, shopStart = gallery ? (W - store - 5.5) * T : 0, exit = (W - store - 2.5) * T;
+  const s = front(W * T, D * T, W * T, (store + 2.5) * T, (u, y) => (u > shopEnd ? sb : u < shopStart ? sg : ss)(u, y),
+    [Math.round(shopEnd + (bench * T) / 4), Math.round(shopEnd + (bench * T * 3) / 4), ...(gallery ? [Math.round(shopStart / 2)] : [])].map(sight));
+  put(s, F.banner(color, 34), Math.round(shopEnd + (bench * T) / 2), 22, 1);
+  for (const side of [-34, 34]) lampOn(s, Math.round(exit + side), 32);
+  parts.push(s);
   return { parts, glows };
 }

@@ -1,5 +1,5 @@
 // 建物の中。マスの並びは、案内所と酒場は assets/maps/、工房は shared/src/town-map.ts の workshopLayout と同じ。
-// 手前の壁は作らず、見る向きに背を向けた壁は隠す（inside.js）。家具は、地図で歩けないマスか、壁の中にだけ置く。
+// 見る向きに背を向けた壁は隠す（inside.js）。手前（入り口側）の壁は、回して見たときだけ出る。家具は、地図で歩けないマスか、壁の中にだけ置く。
 import * as THREE from "three";
 import { Grid, solidify, hash, many } from "./grid.js";
 import { q, mod, side, opening, planks, plaster, lime } from "./kit.js";
@@ -26,25 +26,29 @@ const skins = {
 };
 const glassMat = new THREE.MeshBasicMaterial({ color: "#8cc8e0" });
 // 壁 1 枚。dir は部屋の中を向く向き。原点は、その壁を中から見て左の床の角
-function wall(room, dir, x, z, len, skin, { windows = [], niches = [], h = WALL, cap = "lime:2.5", t = 9 } = {}) {
+function wall(room, dir, x, z, len, skin, { windows = [], niches = [], door, h = WALL, cap = "lime:2.5", t = 9 } = {}) {
   const g = new Grid(-1, 0, -t, len, h + 1, 5), f = side(g, { x0: 0, x1: len - 1, z0: -t + 1, z1: 0 }, "S");
   g.box(0, 0, -t + 1, len - 1, h, 0, (u, y, d) => (y === h ? cap : d === 0 ? skin(u, y) : d === -t + 1 ? "lime:1.5" : "lime:1")).box(0, 0, 1, len - 1, 3, 1, "timber:0.75");
   for (const [a, b, c, e] of niches) g.cut(a, c, -t + 1, b, e, 1);
+  // 戸口。下の段は、doorway の石の柱が収まる幅に切る
+  if (door !== undefined) { opening(f, door, 0, { w: 24, h: 42, kind: "round", depth: t, rim: 4, inside: () => null }); g.cut(door - 16, 0, -t + 1, door + 15, 14, 1); }
   const o = new THREE.Group();
   for (const [u, y, w, hh] of windows) {
     opening(f, u, y, { w, h: hh, kind: "round", depth: t, rim: 2, inside: (a, b) => (a === 0 || mod(b, 9) === 8 ? "timber:1" : null) });
     f.box(u - w / 2 - 3, y - 2, 1, u + w / 2 + 2, y - 1, 4, (_, b) => `timber:${b === y - 1 ? 2.25 : 1}`);
     const p = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, hh + 2), glassMat); p.position.set(u, y + hh / 2, -t + 0.05); o.add(p);
   }
-  o.add(solidify(g)); add(room.g, o, x, 0, z, { S: 0, E: -Math.PI / 2, W: Math.PI / 2, N: Math.PI }[{ N: "S", E: "E", W: "W" }[dir]]);
-  room.walls.push({ o, n: { N: [0, 1], E: [-1, 0], W: [1, 0] }[dir] }); return o;
+  o.add(solidify(g)); add(room.g, o, x, 0, z, { S: 0, E: -Math.PI / 2, W: Math.PI / 2, N: Math.PI }[{ N: "S", E: "E", W: "W", S: "N" }[dir]]);
+  room.walls.push({ o, n: { N: [0, 1], E: [-1, 0], W: [1, 0], S: [0, -1] }[dir] }); return o;
 }
+// 手前の壁。right は右の端、z は床の縁、exit は戸口の真ん中。戸口はマスの真ん中にあるので、ボクセルが柱とそろうように半分ずらす
+const front = (room, right, z, len, exit, skin, windows) => wall(room, "S", right + 0.5, z, len, skin, { windows, door: right + 0.5 - exit });
 // 低く切った仕切り。奥の部屋まで見通せるようにする
 function divider(room, x, z0, z1, skin) {
   const g = new Grid(0, 0, z0, 9, 30, z1); g.box(0, 0, z0, 8, 28, z1, (a, y, b) => (y === 28 ? "timber:2.25" : y === 27 ? "timber:1.25" : a === 0 || a === 8 || b === z1 ? skin(b + 200, y) : "lime:1")); add(room.g, solidify(g), x - 4, 0, 0);
 }
 const base = (w, d, name) => ({ g: new THREE.Group(), walls: [], fire: [], lights: [], w: w * T, d: d * T, name });
-const doorway = (room, x, d, step = true) => { // 手前の出口。敷居と、短い石の柱だけを見せる
+const doorway = (room, x, d, step = true) => { // 手前の出口。手前の壁を消しているあいだも残る、敷居と短い石の柱
   const g = new Grid(-16, -4, -2, 16, 34, 12); if (step) g.box(-12, -4, 0, 11, -1, 11, (_, y) => `lime:${y === -1 ? 2.25 : 1.5}`); for (const s of [-16, 12]) g.box(s, -4, 0, s + 3, 14, 8, (_, y) => `lime:${y === 14 ? 2.75 : mod(y, 7) === 0 ? 1.25 : 2}`); add(room.g, solidify(g), x * T, 0, d * T);
   add(room.g, solidify(F.rug(13, 7, "red")), x * T, 0, d * T - 12);
 };
@@ -61,6 +65,7 @@ export function office() {
   // カウンター 3 マス。呼び鈴と宿帳
   const c = F.counter(34, "sea"); c.box(-2, 21, 3, 3, 21, 7, "gold:1.5").box(-1, 22, 4, 2, 24, 6, "gold:2.5"); add(r.g, solidify(c), 3.5 * T, 0, 3.5 * T);
   add(r.g, solidify(F.rug(24, 56, "sea")), 3.5 * T, 0, 6.8 * T); doorway(r, 3.5, 10, false);
+  front(r, 6 * T, 10 * T, 5 * T, 3.5 * T, s, [[18, 28, 14, 22], [98, 28, 14, 22]]);
   r.lights.push([3.5 * T, 50, 3 * T, 1], [3.5 * T, 50, 7.5 * T, 0.7]); r.people = [[2.6, 5.4, 2.8], [4.3, 6.3, 3.6], [3.4, 2.5, 0], [4.6, 8.4, 0.4]]; return r;
 }
 
@@ -80,6 +85,7 @@ export function tavern() {
   const seats = TABLES.flatMap(([x, y], k) => [0, 1, 2, 3].map(i => { const a = ((k * 30) % 90) * Math.PI / 180 + i * Math.PI / 2; return [(x + 0.5) * T + Math.sin(a) * 24, 0, (y + 0.5) * T - Math.cos(a) * 24, -a, 1]; }));
   r.g.add(many(solidify(F.chair("red")), seats)); TABLES.forEach(([x, y]) => r.fire.push([r.g, (x + 0.5) * T, 22, (y + 0.5) * T]));
   for (const [x, y, k] of [[0.55, 13.6, 0], [21.45, 6.5, 2]]) add(r.g, solidify(F.plant(k)), x * T, 0, y * T);
+  const so = front(r, W * T, D * T, W * T, 11.5 * T, s, [60, 150, 334, 424].map(u => [u, 28, 18, 26])); for (const u of [105, 206, 278, 379]) lampOn(r, so, u, 32);
   doorway(r, 11.5, 15); r.lights.push([16.5 * T, 46, 5 * T, 1], [6 * T, 46, 9.5 * T, 0.9], [16 * T, 46, 10.5 * T, 0.9]);
   r.people = [[12.3, 9.3, 0.5], [8.4, 9.6, 0.3], [16.6, 5.6, 3.1], [4.4, 5.1, -0.3]]; return r;
 }
@@ -111,6 +117,10 @@ export function workshop({ kind = "PJ", stage = 2, members = 5, color = "red" } 
     [0, 1].forEach(i => add(r.g, solidify(F.showcase(i, color)), gx + 23, 0, z + (i * 2 + 0.5) * T)); r.lights.push([gx + 2.6 * T, 46, z + 2 * T, 0.9]);
     wall(r, "E", W * T, z, 4 * T, sg, { windows: [[46, 28, 18, 24]] });
   } else wall(r, "E", W * T, z, 4 * T, ss, { windows: [[46, 28, 18, 24]] });
+  // 手前の壁は 1 枚で、塗りを部屋ごとに変える
+  const shopEnd = (W - bench - 0.5) * T, shopStart = gallery ? (W - store - 5.5) * T : 0, exit = (W - store - 2.5) * T;
+  const so = front(r, W * T, D * T, W * T, (store + 2.5) * T, (u, y) => (u > shopEnd ? sb : u < shopStart ? sg : ss)(u, y), [Math.round(shopEnd + (bench * T) / 4), Math.round(shopEnd + (bench * T * 3) / 4), ...(gallery ? [Math.round(shopStart / 2)] : [])].map(u => [u, 28, 18, 24]));
+  add(so, solidify(F.banner(color, 34)), Math.round(shopEnd + (bench * T) / 2), 22, 1); for (const side of [-34, 34]) lampOn(r, so, Math.round(exit + side), 32);
   // 名前の看板。見本の名前は架空
   const m = new THREE.Mesh(new THREE.PlaneGeometry(40, 10), new THREE.MeshLambertMaterial({ map: text(400, 100, c => { c.fillStyle = "#5c3e31"; c.fillRect(0, 0, 400, 100); c.fillStyle = "#f6f0e2"; c.font = font(700, 58); c.textAlign = "center"; c.fillText(kind === "PJ" ? "見本の工房" : "見本の小屋", 200, 70); }) })); m.position.set(off + 58, 57, 2.2); nw.add(m);
   r.lights.push([3 * T, 46, (D / 2 + 0.5) * T, 1], [sx + 2.5 * T, 46, z + 2.4 * T, 1]);
