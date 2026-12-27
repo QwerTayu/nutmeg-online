@@ -24,7 +24,8 @@ export function buried(eye: Vector3, feet: Vector3): boolean {
     const at = feet.clone().setY(feet.y + up), stride = eye.clone().sub(at).setLength(STRIDE);
     // 見下ろしていないときは、丘の高さを越えないので、調べない。
     if (stride.y <= 0) return false;
-    while (at.y < HILL) if (floorAt(at.add(stride).x, at.z) > at.y) return true;
+    // カメラより奥は見ない。
+    for (let left = eye.distanceTo(at); left > STRIDE && at.y < HILL; left -= STRIDE) if (floorAt(at.add(stride).x, at.z) > at.y) return true;
     return false;
   });
 }

@@ -67,6 +67,12 @@ describe("自分を隠す丘に開ける穴", () => {
       const { camera, feet } = seenFrom(tile, turns);
       expect(buried(camera.position, feet)).toBe(hidden);
     });
+  test("カメラより奥にある丘は、自分を隠さない", () => {
+    // 画面がとても低いと、カメラは自分のすぐそばまで来て、丘はその後ろになる。
+    const { camera, feet } = seenFrom({ x: 20, y: 20 }, 4, 60);
+    expect(camera.position.z).toBeGreaterThan(HILL_ROWS * TILE);
+    expect(buried(camera.position, feet)).toBe(false);
+  });
   test.each([[{ x: 26, y: 10 }, 6, { x: 27, y: 9 }], [{ x: 26, y: 11 }, 3, { x: 26, y: 8 }]])(
     "穴が開いていても、抜けずに残る石段を押すと、そのマスになる（%o、%i 回、%o）", (stand, turns, tile) => {
       const { camera, feet } = seenFrom(stand, turns), cut = new Cutaway(), at = feetAt(OUTDOOR.id, tile).project(camera);
