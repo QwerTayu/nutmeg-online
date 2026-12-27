@@ -24,7 +24,8 @@ async function screen(port: number): Promise<void> {
     check(await page.waitFor("window.avatarsOnScreen?.()?.length === 1 && !window.arrivalOnScreen()", 15_000), mode + "に町に入れる");
     await page.click("#online");
     check(await page.waitFor('!!document.querySelector("#visit-rows .who i")'), mode + "に履歴が出る");
-    check(await page.waitFor(`window.avatarsOnScreen()[0].hasIcon === ${!blocked} &&
+    // 3D の hasIcon は、札が出ていなくても false になる。名前も見て、札が出ていることを確かめる。
+    check(await page.waitFor(`window.avatarsOnScreen()[0].name === ${JSON.stringify(me.name)} && window.avatarsOnScreen()[0].hasIcon === ${!blocked} &&
       ["faces", "online-rows", "visit-rows"].every(id =>
         !!document.querySelector("#" + id + " i canvas") === ${!blocked})`),
       mode + "に町と一覧と履歴に" + (blocked ? "色の丸が残る" : "アイコンが出る"));
