@@ -26,6 +26,7 @@ export function workshopLabel(shop: Workshop): Mesh<PlaneGeometry, MeshLambertMa
     g.fillRect(60, 90, (280 * (shop.stage - 1 + shop.progress / 10)) / 2, 10);
   });
   const mesh = new Mesh(new PlaneGeometry(width, height), new MeshLambertMaterial({ map }));
+  if (import.meta.env.DEV) mesh.userData.workshop = { plot: shop.plot, name: shop.name, stage: shop.stage };
   mesh.position.set(...at);
   mesh.receiveShadow = true;
   return mesh;

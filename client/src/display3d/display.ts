@@ -1,4 +1,6 @@
-import { OUTDOOR, type Placed, STEP_MS, TOWN, type TownMap } from "@nutmeg/shared";
+import type { TownScreen } from "../town-screen";
+import { TAIL } from "./talk-layout";
+import { STAMPS, OUTDOOR, type Placed, STEP_MS, TOWN, type TownMap } from "@nutmeg/shared";
 import { type Group, type PerspectiveCamera, Raycaster, type Scene, Vector2, Vector3 } from "three";
 import type { TownConnection } from "../connection";
 import type { Covered, Size } from "../framing";
@@ -204,6 +206,40 @@ export class Display3D {
       // 船で着く自分の船が、港に泊まる時刻。
       mooredAt: () => this.town.harbor.landedAt - STEP_MS,
     };
-    Object.assign(window, { arrivalOnScreen, display3d });
+    const avatarsOnScreen: TownScreen["avatarsOnScreen"] = () => {
+      if (!this.people.root.visible) return [];
+      const talks = new Map(display3d.talks().map(t => [t.memberId, t]));
+      const rect = this.canvas.getBoundingClientRect();
+      return this.people.drawn().filter(person => person.leg !== null).map(({ memberId, feet, head, plate }) => {
+        const body = onScreen(new Vector3().fromArray(feet));
+        const { bubble, stamp } = talks.get(memberId) ?? {};
+        return {
+          memberId, body, name: plate?.name ?? "", hasIcon: plate?.hasIcon ?? false, mic: plate?.mic?.color ?? null,
+          headX: head ? rect.left + head.x : body.x,
+          radius: head ? body.y - (rect.top + head.y) : 0,
+          bubble: bubble ? {
+            text: bubble.text, top: bubble.top, left: bubble.left, right: bubble.right,
+            x: bubble.left + bubble.tail, y: bubble.bottom + TAIL,
+          } : null,
+          stamp: stamp ? {
+            stampId: stamp.stampId, emoji: STAMPS[stamp.stampId].emoji, hasImage: stamp.hasImage,
+            x: (stamp.left + stamp.right) / 2, y: stamp.bottom,
+          } : null,
+        };
+      });
+    };
+    const bounds = (points: { x: number; y: number }[]) => {
+      const xs = points.map(p => p.x), ys = points.map(p => p.y);
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    };
+    const plazaOnScreen: TownScreen["plazaOnScreen"] = () => {
+      const sign = display3d.facility(), news = display3d.news();
+      if (!sign || !news) return null;
+      return {
+        facility: { label: sign.label, bar: sign.bar, ...bounds(sign.corners(this.camera).map(onScreen)) },
+        monitor: { text: news.rows.join("\n"), scroll: news.scroll, ...bounds(display3d.board()) },
+      };
+    };
+    Object.assign(window, { arrivalOnScreen, display3d, avatarsOnScreen, plazaOnScreen });
   }
 }

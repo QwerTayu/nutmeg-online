@@ -81,18 +81,24 @@ export class Nameplate {
   // 確かめるスクリプトが読む、今出ている札（画面の上の CSS px）。隠していれば null。
   // 名前とマイクの印は、出ていなければ null。icon は、丸の場所。
   drawn() {
-    if (this.element.hidden) return null;
+    if (!import.meta.env.DEV || this.element.hidden) return null;
     const box = (part: Element) => {
       const { left, right, top, bottom } = part.getBoundingClientRect();
       return { left, right, top, bottom };
     };
     const shown = (part: Element) => part.getClientRects().length > 0;
+    // 丸だけの札でマイクが入っているときは、背景の色で「入」を示す。
+    const micColor = () => {
+      const style = getComputedStyle(this.mic);
+      const color = !shown(this.name) && this.mic.classList.contains("on") ? style.backgroundColor : style.color;
+      return (color.match(/\d+/g) ?? []).slice(0, 3).reduce((n, part) => n * 256 + Number(part), 0);
+    };
     return {
       ...box(this.element),
       name: shown(this.name) ? this.name.textContent : null,
       icon: box(this.element.querySelector("i")!),
       hasIcon: this.element.querySelector("canvas") !== null,
-      mic: shown(this.mic) ? { on: this.mic.classList.contains("on"), ...box(this.mic) } : null,
+      mic: shown(this.mic) ? { color: micColor(), on: this.mic.classList.contains("on"), ...box(this.mic) } : null,
       order: Number(this.element.style.zIndex),
     };
   }

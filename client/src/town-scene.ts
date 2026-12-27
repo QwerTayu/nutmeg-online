@@ -1,3 +1,4 @@
+import type { TownScreen } from "./town-screen";
 import { drawTavern } from "./tavern";
 import { avatarIcon } from "./avatar";
 import { listenForWalk, keyPath, tapPath } from "./keys";
@@ -203,6 +204,7 @@ export class TownScene extends Phaser.Scene {
               name: label.text,
               mic: mic.visible ? mic.fillColor : null,
               body: center,
+              headX: center.x,
               hasIcon: !!icon?.visible,
               radius: center.y - worldOnScreen({ x: body.x, y: body.y - body.radius }).y,
               bubble: bubbleDrawn && {
@@ -238,8 +240,8 @@ export class TownScene extends Phaser.Scene {
         const region = regionAt(mapOf(this.town.layout, me.map), tile);
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
-      const workshopSigns = () => this.shops.map(s => [s.label.text, s.stage]);
-      Object.assign(window, { workshopSigns, tileOnScreen, avatarsOnScreen, plazaOnScreen, whereAmI, arrivalOnScreen });
+      const workshopSigns: TownScreen["workshopSigns"] = () => this.shops.map(s => [s.label.text, s.stage]);
+      Object.assign(window, { workshopSigns, avatarsOnScreen, plazaOnScreen } satisfies TownScreen, { tileOnScreen, whereAmI, arrivalOnScreen });
     }
   }
 

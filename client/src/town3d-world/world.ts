@@ -1,3 +1,4 @@
+import type { TownScreen } from "../town-screen";
 import { DAYLIGHT, OUTDOOR, type Lot, type Point, type Town, type Workshop, isWestWorkshop, mapOf } from "@nutmeg/shared";
 import {
   BoxGeometry,
@@ -171,7 +172,17 @@ export class TownWorld {
     scene.add(this.root);
     this.place(() => this.builder("carpet"), data => this.pave(data), [], ground.carpet);
     this.place(() => this.builder("shoreline"), this.water.shore, [], ground.shoreline);
-    if (import.meta.env.DEV) Object.assign(window, { townWorld: this.report() });
+    if (import.meta.env.DEV) {
+      // 建て替えを待っている間も、今立っている建物に貼った札だけを読む。
+      const workshopSigns: TownScreen["workshopSigns"] = () => {
+        const signs: { plot: number; name: string; stage: number }[] = [];
+        for (const { standing, sign } of this.slots.values()) {
+          if (sign?.parent === standing?.group && sign?.userData.workshop) signs.push(sign.userData.workshop);
+        }
+        return signs.sort((a, b) => a.plot - b.plot).map(({ name, stage }): [string, number] => [name, stage]);
+      };
+      Object.assign(window, { townWorld: this.report(), workshopSigns });
+    }
   }
 
   // 工房の一覧と区画が変わったら、変わった区画だけを建て直す。同じ layout なら何もしない。

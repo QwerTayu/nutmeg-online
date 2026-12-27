@@ -1,3 +1,4 @@
+import type { TownScreen } from "../town-screen";
 import { OUTDOOR, TOWN, type Workshop, withWorkshops } from "@nutmeg/shared";
 import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -310,10 +311,13 @@ test("工房を作っている間に名前が変わったら、できあがっ�
   drawn.length = 0;
   build({ ...shop, name: "若葉" });
   // 前に建っている建設予定地には、工房の名前を貼らない。
+  const { workshopSigns } = window as typeof window & Pick<TownScreen, "workshopSigns">;
+  expect(workshopSigns()).toEqual([]);
   expect(drawn).toEqual([]);
   expect(queue).toHaveLength(1);
   await finishAll();
   expect(drawn).toEqual(["若葉"]);
+  expect(workshopSigns()).toEqual([["若葉", 1]]);
 });
 
 test("同じ形の工房を頼み直したら、前に頼んだ方があとから届いても使わない", async () => {

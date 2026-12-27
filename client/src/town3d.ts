@@ -186,6 +186,8 @@ export class Town3D {
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
       const town3d = {
+        focus: () => this.focus.clone().project(this.camera).y,
+        settled: () => !this.rooms.waiting && !this.display.moving,
         turns: () => this.turns,
         yaw: () => this.yaw,
         // 動きがあって、多く描いているか。

@@ -80,13 +80,14 @@ class Talking {
   }
 
   drawn() {
+    if (!import.meta.env.DEV) return { bubble: null, stem: null, stamp: null };
     const box = (part: HTMLElement) => {
       const { left, right, top, bottom } = part.getBoundingClientRect();
       return { left, right, top, bottom };
     };
     const image = this.stamp.querySelector("img");
     return {
-      bubble: this.bubble.hidden ? null : { text: this.bubble.textContent, elements: this.bubble.childElementCount, opacity: Number(this.bubble.style.opacity), ...box(this.bubble) },
+      bubble: this.bubble.hidden ? null : { text: this.bubble.textContent, tail: parseFloat(this.bubble.style.getPropertyValue("--tail")), elements: this.bubble.childElementCount, opacity: Number(this.bubble.style.opacity), ...box(this.bubble) },
       stem: this.stem.hidden ? null : box(this.stem),
       stamp: this.stamp.hidden || this.stamped === undefined ? null : { stampId: this.stamped.stampId, hasImage: image !== null && image.naturalWidth > 0, ...box(this.stamp) },
     };

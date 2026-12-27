@@ -64,8 +64,13 @@ export class BelfrySign {
 
   // 確かめるスクリプトが読む、札の文と進み具合（0〜1）と、光っているか。
   drawn() {
-    if (!this.sign.visible || this.drawnFor === undefined) return null;
-    return { label: facilityLabel(this.drawnFor), bar: facilityFraction(this.drawnFor), lit: this.flash !== undefined };
+    if (!import.meta.env.DEV || !this.sign.visible || this.drawnFor === undefined) return null;
+    // カメラに正対する札の対角の 2 点。
+    const corners = (camera: Camera) => {
+      const { position, scale } = this.sign;
+      return [-0.5, 0.5].map(k => scale.clone().setZ(0).multiplyScalar(k).applyQuaternion(camera.quaternion).add(position));
+    };
+    return { label: facilityLabel(this.drawnFor), bar: facilityFraction(this.drawnFor), lit: this.flash !== undefined, corners };
   }
 
   private draw(facility: Facility): void {
