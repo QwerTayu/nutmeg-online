@@ -284,7 +284,7 @@ export class TownWorld {
   }
   // eye から見た点 at が、丘に開けた穴の中にあって、描かれていないか。
   cutFrom(eye: Vector3, at: Vector3): boolean {
-    return this.cutaway.gone(eye, at);
+    return this.root.visible && this.cutaway.gone(eye, at);
   }
 
   // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいないときと、自分を見せなくてよいときは undefined）。

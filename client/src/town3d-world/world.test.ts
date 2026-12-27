@@ -1,8 +1,9 @@
 import { OUTDOOR, TOWN, type Workshop, withWorkshops } from "@nutmeg/shared";
 import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { worldOf } from "../view3d";
+import { cameraOffset, worldOf } from "../view3d";
 import { BOARD, centerOf } from "./places";
+import { feetAt } from "./relief";
 import { CASTER_LAYER } from "./scatter";
 import { type Job, work } from "./shapes";
 import { TownWorld, groundwork } from "./world";
@@ -75,6 +76,18 @@ const meshes = (root: Object3D) => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test("丘に穴が開いたまま建物の中に移ったら、壁の向こうの人を、穴の中にいることにしない", () => {
+  const { world } = town(), feet = feetAt(OUTDOOR.id, { x: 20, y: 12 }), camera = new PerspectiveCamera(40, 390 / 844, 4, 9000);
+  camera.position.copy(feet).add(cameraOffset(Math.PI, 600));
+  camera.lookAt(feet);
+  camera.updateMatrixWorld();
+  world.frame(camera, feet, 1);
+  const wall = new Vector3(feet.x, 20, feet.z - 20);
+  expect(world.cutFrom(camera.position, wall)).toBe(true);
+  world.show(false);
+  expect(world.cutFrom(camera.position, wall)).toBe(false);
 });
 
 test("描画がいったん止まって戻ったら、影を描き直す。部屋の中なら、外に出たときにする", async () => {
