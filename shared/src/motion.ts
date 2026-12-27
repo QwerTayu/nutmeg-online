@@ -107,17 +107,24 @@ export function positionAt(motion: Motion, now: number): Point {
   return locate(motion, now).point;
 }
 
-// タップの最初の区間は傾きが任意。両軸を別々に丸めると道を外れるので、
-// 区間を格子点で等分して停止時は後戻りしないよう進む側の点を選ぶ。
-export function routePoint(motion: Motion, now: number, rounding: "nearest" | "ahead" = "nearest"): Point {
+// 1/16 マスの点に丸めたときに、いちばん大きくずれる長さ（対角の半分）。道からこれより離れていない点では、道を付け替えられる。
+export const JOIN_SLACK = Math.SQRT2 / GRID / 2 + 1e-9;
+
+// 今の道を付け替える点。斜めの区間では、両軸を別々に丸めると道を外れるので、まず区間の上の格子点を選ぶ。
+// 区間の傾きによっては、格子点が 1 マス近く離れる。そのときは、道のすぐ脇の点を使う（壁に体がかかるときは、格子点に戻す）。
+// ahead は、止まるときに後戻りしないよう、進む側の点を選ぶ。
+export function routePoint(map: Pick<TownMap, "walkable">, motion: Motion, now: number, rounding: "nearest" | "ahead" = "nearest"): Point {
   const { point, next } = locate(motion, now);
   const a = motion.path[next - 1], b = motion.path[next];
   if (!a || !b) return point;
   let n = Math.abs(b.x - a.x) * GRID, m = Math.abs(b.y - a.y) * GRID;
   while (m) [n, m] = [m, n % m];
+  const length = distance(a, b), along = (f: number) => snap({ x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) });
   const round = rounding === "ahead" ? Math.ceil : Math.round;
-  const f = round(distance(a, point) * n / distance(a, b)) / n;
-  return snap({ x: a.x + f * (b.x - a.x), y: a.y + f * (b.y - a.y) });
+  const onLine = along(round(distance(a, point) * n / length) / n);
+  if (length / n <= 2 * JOIN_SLACK) return onLine;
+  const beside = along(Math.min(1, (distance(a, point) + (rounding === "ahead" ? JOIN_SLACK : 0)) / length));
+  return clear(map, a, beside) && clear(map, beside, b) ? beside : onLine;
 }
 
 export function tileAhead(motion: Motion, now: number): Tile {
@@ -143,15 +150,19 @@ export function validatePath(map: TownMap, path: Path): MoveRejection | undefine
 }
 
 // 各頂点までの距離と、付け替える点が道のどこにあるかを求める。交差点では今に近い方を選ぶ。
-function joinDistance(path: Path, target: Point, travelled: number) {
+// slack が 0 なら道の上の点だけ、0 より大きければ、道からその長さまで離れた点も受ける。
+function joinDistance(path: Path, target: Point, travelled: number, slack: number) {
   const offsets: number[] = [];
   let offset = 0, join = Infinity, a = path[0];
   for (const b of path) {
     const len = distance(a, b);
     const dx = target.x - a.x, dy = target.y - a.y;
-    if (dx * (b.y - a.y) === dy * (b.x - a.x) &&
-        dx * (target.x - b.x) <= 0 && dy * (target.y - b.y) <= 0) {
-      const at = offset + distance(a, target);
+    const along = len && Math.min(len, Math.max(0, (dx * (b.x - a.x) + dy * (b.y - a.y)) / len));
+    const on = slack
+      ? Math.hypot(dx - (len && along / len) * (b.x - a.x), dy - (len && along / len) * (b.y - a.y)) <= slack
+      : dx * (b.y - a.y) === dy * (b.x - a.x) && dx * (target.x - b.x) <= 0 && dy * (target.y - b.y) <= 0;
+    if (on) {
+      const at = offset + (slack ? along : distance(a, target));
       if (Math.abs(at - travelled) < Math.abs(join - travelled)) join = at;
     }
     offset += len;
@@ -167,8 +178,12 @@ export function rerouteMove({ current, path, now, map }: {
   const reason = validatePath(map, path);
   if (reason) return { ok: false, reason };
   const { travelled } = locate(current, now);
-  const { offsets, join } = joinDistance(current.path, path[0], travelled);
-  if (Math.abs(join - travelled) > 1 + 1e-9) return { ok: false, reason: "off-path" };
+  const near = (at: number) => Math.abs(at - travelled) <= 1 + 1e-9;
+  const exact = joinDistance(current.path, path[0], travelled, 0);
+  const { offsets, join } = near(exact.join) ? exact : joinDistance(current.path, path[0], travelled, JOIN_SLACK);
+  if (!near(join)) return { ok: false, reason: "off-path" };
+  // 道の脇の点が今いるところのすぐそばなら、そこから歩き出す。ずれは 1 ボクセルほどで、向きを変えて戻るより自然に見える。
+  if (join !== exact.join && Math.abs(join - travelled) <= JOIN_SLACK) return { ok: true, motion: { path, startedAt: now, speed: WALK_SPEED } };
 
   // 今いる区間の後ろの頂点から、曲がり角を残して付け替え点までたどる。
   const forward = join > travelled;

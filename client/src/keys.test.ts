@@ -1,4 +1,4 @@
-import { OUTDOOR, TOWN, clear, settle, validatePath, type Tile } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, clear, pathLength, settle, validatePath, type Tile } from "@nutmeg/shared";
 import { expect, test } from "vitest";
 import { changeKeys, direction, keyPath, tapPath } from "./keys";
 
@@ -28,6 +28,23 @@ test("壁で止まり、斜めなら滑る", () => {
   expect(path).toContainEqual({ x: 2.1875, y: 2.1875 });
   expect(path.at(-1)).toEqual({ x: 2.1875, y: 4.1875 });
   expect(more).toBe(false);
+});
+
+test("細かい向きでも、壁ぎわまで寄ってから滑り、壁にほぼ正面から向かうときは止まる", () => {
+  const { path } = keyPath(floor, start, { x: 8, y: 5 });
+  expect(path[1]!.y / path[1]!.x).toBeCloseTo(5 / 8);
+  expect(path.at(-1)!.x).toBeGreaterThan(2);
+  expect(path.at(-1)!.y).toBe(4.1875);
+  const head = keyPath(floor, start, { x: 8, y: 1 }).path.at(-1)!;
+  expect(head.x).toBeGreaterThan(2);
+  expect(head.y).toBeLessThan(0.5);
+});
+
+test("細かい向きの道は 12 マスで切り、続きがあると伝える", () => {
+  const { path, more } = keyPath({ walkable: () => true, doors: [] }, start, { x: 8, y: 3 });
+  expect(more).toBe(true);
+  expect(pathLength(path)).toBeGreaterThan(11);
+  expect(pathLength(path)).toBeLessThanOrEqual(12);
 });
 
 test("扉のマスで止まり、上限で切れたときだけ続ける", () => {

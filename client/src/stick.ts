@@ -1,26 +1,39 @@
 import type { Tile } from "@nutmeg/shared";
+import { angleOf, apart, headingToward } from "./heading";
 
-const sector = Math.PI / 4;
-const margin = Math.PI / 36;
+// 倒した向きが今の向きからこれだけ離れるまでは、向きを変えない（ラジアン。3 度）。指の震えで、道を送り続けないようにする。
+const margin = Math.PI / 60;
 const startRadius = 14;
 const stopRadius = 10;
+// 向きを変える道を、これより続けては送らない（ミリ秒）。
+export const TURN_EVERY_MS = 120;
 
 export function stickDirection(x: number, y: number, previous?: Tile): Tile | undefined {
   const radius = Math.hypot(x, y);
   if (radius < (previous ? stopRadius : startRadius)) return;
-  if (previous && (x * previous.x + y * previous.y) >=
-    radius * Math.hypot(previous.x, previous.y) * Math.cos(sector / 2 + margin)) return previous;
-  const angle = Math.round(Math.atan2(y, x) / sector) * sector;
-  return { x: Math.round(Math.cos(angle)) || 0, y: Math.round(Math.sin(angle)) || 0 };
+  const angle = Math.atan2(y, x);
+  if (previous && apart(angle, angleOf(previous)) < margin) return previous;
+  const next = headingToward(angle);
+  return next.x === previous?.x && next.y === previous.y ? previous : next;
 }
 
+// 歩き始めと止まるときは、すぐに送る。続けて曲がるときは、間を空けて、いちばん新しい向きだけを送る。
 export function stickInput(turn: (step?: Tile) => void) {
-  let step: Tile | undefined;
+  let step: Tile | undefined, sentAt = -Infinity;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  const send = () => {
+    clearTimeout(waiting);
+    waiting = undefined;
+    sentAt = performance.now();
+    turn(step);
+  };
   return (x: number, y: number) => {
     const next = stickDirection(x, y, step);
     if (next === step) return;
+    const wait = step && next ? sentAt + TURN_EVERY_MS - performance.now() : 0;
     step = next;
-    turn(step);
+    if (wait <= 0) send();
+    else waiting ??= setTimeout(send, wait);
   };
 }
 

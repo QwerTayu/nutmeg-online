@@ -1,5 +1,6 @@
 import { expect, test, vi } from "vitest";
-import { firstHint, listenForStick, stickDirection, stickInput } from "./stick";
+import { angleOf, apart } from "./heading";
+import { TURN_EVERY_MS, firstHint, listenForStick, stickDirection, stickInput } from "./stick";
 
 const right = { x: 1, y: 0 };
 const diagonal = { x: 1, y: 1 };
@@ -8,20 +9,20 @@ const at = (degrees: number, previous?: typeof right) => {
   return stickDirection(30 * Math.cos(angle), 30 * Math.sin(angle), previous);
 };
 
-test("上下左右と斜めの 8 方向にそろえる", () => {
+test("倒した角から 4 度以内の向きになり、上下左右と斜めはちょうどその向きになる", () => {
   for (const x of [-1, 0, 1]) for (const y of [-1, 0, 1]) {
     if (x || y) expect(stickDirection(x * 30, y * 30)).toEqual({ x, y });
   }
+  for (let degrees = 0; degrees < 360; degrees++) expect(apart(angleOf(at(degrees)!), degrees * Math.PI / 180)).toBeLessThan(4 * Math.PI / 180);
 });
 
-test("境目の両側 5 度は前の向きを保つ", () => {
-  expect(at(22.4)).toEqual(right);
-  expect(at(22.6)).toEqual(diagonal);
-  expect(at(27, right)).toEqual(right);
-  expect(at(28, right)).toEqual(diagonal);
-  expect(at(18, diagonal)).toEqual(diagonal);
-  expect(at(17, diagonal)).toEqual(right);
-  expect(at(-179, { x: -1, y: 0 })).toEqual({ x: -1, y: 0 });
+test("今の向きから 3 度離れるまでは、前の向きを保つ", () => {
+  expect(at(2.9, diagonal)).not.toEqual(diagonal);
+  expect(at(47.9, diagonal)).toBe(diagonal);
+  expect(at(42.1, diagonal)).toBe(diagonal);
+  expect(at(52, diagonal)).not.toEqual(diagonal);
+  const left = { x: -1, y: 0 };
+  expect(at(-179, left)).toBe(left);
 });
 
 test("14 px から歩き、10 px 未満で止まる", () => {
@@ -31,17 +32,25 @@ test("14 px から歩き、10 px 未満で止まる", () => {
   expect(stickDirection(9, 0, right)).toBeUndefined();
 });
 
-test("倒す、曲げる、離すときに 1 回ずつ送る", () => {
-  const turn = vi.fn();
-  const move = stickInput(turn);
-  move(0, 0);
-  move(20, 0);
-  move(30, 14);
-  move(30, 30);
-  move(30, 25);
-  move(0, 0);
-  move(0, 0);
-  expect(turn.mock.calls).toEqual([[right], [diagonal], [undefined]]);
+test("倒したときと離したときはすぐに送り、続けて曲げたときは、間を空けて最後の向きだけを送る", () => {
+  vi.useFakeTimers();
+  try {
+    const turn = vi.fn(), move = stickInput(turn);
+    move(0, 0);
+    move(20, 0);
+    expect(turn.mock.calls).toEqual([[right]]);
+    for (const y of [5, 10, 20, 30]) move(30, y);
+    expect(turn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(TURN_EVERY_MS);
+    expect(turn.mock.calls).toEqual([[right], [diagonal]]);
+    move(0, 30);
+    move(0, 0);
+    move(0, 0);
+    vi.advanceTimersByTime(1000);
+    expect(turn.mock.calls).toEqual([[right], [diagonal], [undefined]]);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("案内を端末ごとに一度だけ出す", () => {

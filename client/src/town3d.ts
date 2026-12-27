@@ -372,8 +372,8 @@ export class Town3D {
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || this.display.sailing) return;
-    const start = routePoint(me.motion, now, step ? "nearest" : "ahead");
-    const { path, more } = step ? keyPath(mapOf(this.town.layout, me.map), start, step) : { path: [start] as const, more: false };
+    const map = mapOf(this.town.layout, me.map), start = routePoint(map, me.motion, now, step ? "nearest" : "ahead");
+    const { path, more } = step ? keyPath(map, start, step) : { path: [start] as const, more: false };
     if (path.length === 1 && now >= walkEndsAt(me.motion)) return;
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;
@@ -387,7 +387,7 @@ export class Town3D {
     if (me === undefined || this.display.sailing) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = tapPath(map, routePoint(me.motion, now), tapTarget(map, tapped));
+    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped));
     if (path === null) return;
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;

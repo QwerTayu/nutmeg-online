@@ -350,6 +350,23 @@ async function touchStick(page: Page, me: string): Promise<void> {
   check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined, "歩き始める");
   await touch("touchEnd");
   check((await page.next("moved", 2000, (m) => m.memberId === me)) !== undefined && page.movesSent === before + 2, "離すと、その場で止まる道を送る");
+
+  // 8 方向の間の角にも歩き、なぞり続けても、送る道は 0.12 秒に 1 通まで。
+  const lean = (degrees: number) => page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + 45 * Math.cos((degrees * Math.PI) / 180), y: at.y + 45 * Math.sin((degrees * Math.PI) / 180) }] });
+  await touch("touchStart");
+  await lean(200);
+  const slanted = (await page.next("moved", 2000, (m) => m.memberId === me))?.motion.path.slice(-2) ?? [], toward = await firstLegDegrees(page, slanted);
+  check(Math.abs(((toward - 200 + 540) % 360) - 180) < 15, "8 方向の間の角に倒すと、その角の方へ歩く", { toward, slanted });
+  const sent = page.movesSent, from = Date.now();
+  for (let degrees = 200; degrees <= 340; degrees += 4) {
+    await lean(degrees);
+    await sleep(25);
+  }
+  await touch("touchEnd");
+  const curved = page.movesSent - sent, most = (Date.now() - from) / 120 + 2;
+  check(curved > 4 && curved <= most, `なぞって曲がり続けても、送る道は 0.12 秒に 1 通まで（${curved} 通）`, { curved, most });
+  await sleep(300);
+  check(await page.evaluate<boolean>("window.town3d.people().every((p) => p.gait === 'idle')"), "離すと止まる");
 }
 
 const turns = (page: Page) => page.evaluate<number>("window.town3d.turns()");
@@ -940,6 +957,9 @@ async function seenAllAround(page: Page, name: string): Promise<RoomDrawn[]> {
   }
   check(around.every((r) => r.seen >= 0.5), `${name}: 8 方向のどこから見ても、自分が壁や家具に隠れない`, around);
   check(around.some((r) => r.looks.includes("hidden")) && around.some((r) => !r.looks.includes("hidden")), `${name}: 手前に来た壁だけを消す`, around.map((r) => r.looks));
+  // 4 回回すと、奥（北）から入り口の側を見る。部屋には、奥の壁が消えた向こうに、入り口側の壁が立つ。
+  const north = around[3]!.looks;
+  check(north.includes("hidden") && north.includes("shown"), `${name}: 奥から見ると、奥の壁が消え、入り口側の壁が見える`, north);
   return around;
 }
 
@@ -1037,6 +1057,12 @@ async function rooms(port: number): Promise<void> {
       const { waited } = (await room(page))!;
       check(triangles > 5000 && waited < 10, `${name}: 入ったその場で出る（待った時間 ${Math.round(waited)} ms）。描く回数 ${calls}、三角形 ${triangles}`);
       await seenAllAround(page, name);
+      for (let i = 0; i < 4; i++) await page.click("#turn-right");
+      await settled(page);
+      await nextFrame(page);
+      await shot(page, `front-${id.replace(/[^a-z0-9-]/g, "-")}`);
+      for (let i = 0; i < 4; i++) await page.click("#turn-left");
+      await settled(page);
       if (id === workshopId(shop.plot)) {
         // 作業場の、店先との仕切りのすぐ左。右から見ると、仕切りが自分の手前に来る。
         const { bench, height } = workshopLayout(shop), beside = { x: bench - 1, y: height - 2 };

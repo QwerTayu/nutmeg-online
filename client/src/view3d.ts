@@ -1,4 +1,5 @@
 import { type Point, type Tile, WORLD_SCALE } from "@nutmeg/shared";
+import { angleOf, headingToward } from "./heading";
 import { type PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from "three";
 
 // 3D の町の大きさと、カメラの決め方。どれも DOM を使わない計算だけを置く（client/src/town3d.ts が使う）。
@@ -77,14 +78,8 @@ export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: numb
   return tileAtWorld(at.x, at.z);
 }
 
-// 画面の上で見た向き（キーとジョイスティックの 8 方向。x は右、y は下が正）を、カメラを turns 回（45 度ずつ）回した分だけ回し、
-// 地図の上の 8 方向にする。yaw が 0 なら、そのまま。
+// 画面の上で見た向き（キーとジョイスティックの向き。heading.ts。x は右、y は下が正）を、カメラを turns 回（45 度ずつ）回した分だけ回し、
+// 地図の上の向きにする。yaw が 0 なら、そのまま。
 export function turnStep(step: Tile, turns: number): Tile {
-  const angle = turns * TURN;
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
-  // 斜めを 45 度回すと長さ √2 の縦か横に、縦横を回すと成分が 0.71 の斜めになる。どちらも四捨五入で 8 方向に戻る。
-  const x = Math.round(step.x * cos - step.y * sin);
-  const y = Math.round(step.x * sin + step.y * cos);
-  return { x: x || 0, y: y || 0 };
+  return turns % 8 === 0 ? step : headingToward(angleOf(step) + turns * TURN);
 }

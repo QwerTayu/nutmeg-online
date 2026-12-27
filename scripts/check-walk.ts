@@ -61,7 +61,7 @@ async function move(walker: Walker): Promise<Move> {
   const current = peer.motionOf(id);
   if (current === undefined) throw new Error(`${walker.label} の画面に、自分の丸がいない`);
   const now = peer.serverNow();
-  const start = routePoint(current, now);
+  const start = routePoint(OUTDOOR, current, now);
   const route = randomWalk(random, tileOf(start));
   const sent: Path = distance(start, route[0]) ? [start, ...route] : route;
   await sleep(random() * MAX_LAG_MS);

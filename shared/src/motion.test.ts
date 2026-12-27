@@ -215,10 +215,12 @@ describe("rerouteMove", () => {
     const a = { x: 5.375, y: 5.25 }, b = { x: 5, y: 5 };
     const current: Motion = { path: [a, b], startedAt: T0, speed: WALK_SPEED };
     const now = T0 + 48;
-    const p = routePoint(current, now);
+    const p = routePoint(open, current, now);
     expect(p).toEqual({ x: 5.1875, y: 5.125 });
     expectAt(accepted(reroute(current, now, [p])), now, positionAt(current, now));
-    expect(reroute(current, now, [{ x: 5.125, y: 5.0625 }]).ok).toBe(false);
+    // 道のすぐ脇（1/16 マスに丸めた分）の点は受け、それより離れた点は断る。
+    expect(reroute(current, now, [{ x: 5.125, y: 5.0625 }]).ok).toBe(true);
+    expect(reroute(current, now, [{ x: 5.125, y: 5 }]).ok).toBe(false);
   });
 
   test("点の刻み、体の幅、区間の角、全長を確かめる", () => {
@@ -302,5 +304,5 @@ describe("rerouteMove", () => {
 
 test("stops at the next grid point even when the previous one is nearer", () => {
   const motion = { path: [{ x: 2, y: 1 }, { x: 0, y: 1 }], speed: 4, startedAt: 0 } as const;
-  expect(routePoint(motion, 5, "ahead")).toEqual({ x: 1.9375, y: 1 });
+  expect(routePoint({ walkable: () => true }, motion, 5, "ahead")).toEqual({ x: 1.9375, y: 1 });
 });

@@ -571,8 +571,8 @@ export class TownScene extends Phaser.Scene {
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || (this.arrival && !this.arrival.landed)) return;
-    const start = routePoint(me.motion, now, step ? "nearest" : "ahead");
-    const { path, more } = step ? keyPath(mapOf(this.town.layout, me.map), start, step)
+    const map = mapOf(this.town.layout, me.map), start = routePoint(map, me.motion, now, step ? "nearest" : "ahead");
+    const { path, more } = step ? keyPath(map, start, step)
       : { path: [start] as const, more: false };
     if (path.length === 1 && now >= walkEndsAt(me.motion)) return;
     const result = walk(this.town.layout, me, me.map, path, now);
@@ -587,7 +587,7 @@ export class TownScene extends Phaser.Scene {
     if (me === undefined || (this.arrival !== null && !this.arrival.landed)) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = tapPath(map, routePoint(me.motion, now), tapTarget(map, tapped));
+    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped));
     if (path !== null) {
       const result = walk(this.town.layout, me, me.map, path, now);
       if (!result.ok) return;

@@ -26,11 +26,29 @@ export function direction(keys: readonly string[]): Tile | undefined {
   return x || y ? { x, y } : undefined;
 }
 
+// ジョイスティックの細かい向きは、次々に変わる。先の長い道を毎回みんなに送らないよう、この長さ（マス）で切り、着く前に続きを送る。
+const STICK_REACH = 12;
+// 壁に当たったとき、壁に沿う向きとの差がこれより小さければ滑る（cos。67.5 度）。壁にほぼ正面から向かうときは、その場で止まる。
+const SLIDE = Math.cos((3 * Math.PI) / 8);
+
+// 向き step（heading.ts）に、歩ける限り進む道。壁に当たったら、壁に沿って縦か横に滑る。
+function choicesOf(step: Tile): Tile[] {
+  const choices = [step];
+  // 細かい向きは 1 歩が長い。壁の手前では、同じ向きに近い短い 1 歩で、壁ぎわまで寄る。
+  for (let n = 2; n < 16; n *= 2) {
+    const short = { x: Math.round(step.x / n) || 0, y: Math.round(step.y / n) || 0 };
+    if (short.x && short.y) choices.push(short);
+  }
+  const long = Math.hypot(step.x, step.y);
+  const slides = [{ x: Math.sign(step.x), y: 0, by: Math.abs(step.x) / long }, { x: 0, y: Math.sign(step.y), by: Math.abs(step.y) / long }];
+  for (const { x, y, by } of slides.sort((a, b) => b.by - a.by)) if (by > SLIDE && by < 1) choices.push({ x, y });
+  return choices;
+}
+
 export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Point, step: Tile) {
   const path: [Point, ...Point[]] = [start];
   if (!step.x && !step.y) return { path, more: false };
-  const choices = [step];
-  if (step.x && step.y) choices.push({ x: step.x, y: 0 }, { x: 0, y: step.y });
+  const choices = choicesOf(step), reach = Math.max(Math.abs(step.x), Math.abs(step.y)) > 1 ? STICK_REACH : MAX_LENGTH - 4;
   let here = start, length = 0, run = 0;
   let last: Tile | undefined;
   while (true) {
@@ -42,7 +60,7 @@ export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Point, 
     const stride = Math.hypot(d.x, d.y) / GRID;
     // 付け替えで前に足す区間を短く保つため、直線も 2 マス以内で区切る。
     const extend = last === d && run + stride <= 2;
-    if (length + stride > MAX_LENGTH - 4 || (!extend && path.length >= MAX_PATH_TILES - 4)) {
+    if (length + stride > reach || (!extend && path.length >= MAX_PATH_TILES - 4)) {
       return { path, more: true };
     }
     here = advance(d);
