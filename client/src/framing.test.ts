@@ -45,6 +45,13 @@ describe("framing", () => {
     expect(screenY(0, 16, framed)).toBeCloseTo(30);
   });
 
+  test("画面より広い部屋では、右の端の近くの出口が、右下の小さい地図に隠れない", () => {
+    const room = { width: 12 * 32, height: 12 * 32 }, exit = 9.5 * 32, aside = 130;
+    const seen = (width: number) => screenX(exit, exit, framing({ top: 30, bottom: 56 }, room, CSS_PER_TOWN_PX, SCREEN, width));
+    expect(seen(0)).toBeGreaterThan(SCREEN.width - aside);
+    expect(seen(aside) + 22).toBeLessThan(SCREEN.width - aside);
+  });
+
   test("does not widen a map wider than the screen sideways", () => {
     const { bounds } = framing({ top: 30, bottom: 56 }, HARBOUR, CSS_PER_TOWN_PX, SCREEN);
     expect([bounds.x, bounds.width]).toEqual([0, HARBOUR.width]);

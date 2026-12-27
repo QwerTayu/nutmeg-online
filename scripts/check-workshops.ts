@@ -38,8 +38,12 @@ async function screen(port: number, x: number, y: number, member = m) {
   return page;
 }
 
+// 画面に見えているマスを押して歩く。部屋は画面より広いので、遠いマスへは、途中のマスを挟んで呼ぶ。
 async function go(page: Page, x: number, y: number, map: string, tx = x, ty = y) {
+  // 部屋の中のマスは、右下の小さい地図の下に来ることがある。出口のほかは、小さい地図を押さずに通す。
+  if (tx === x && ty === y) await page.evaluate('document.querySelector("#minimap").style.pointerEvents = "none"');
   await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen({x:${x},y:${y}})`));
+  await page.evaluate('document.querySelector("#minimap").style.pointerEvents = ""');
   check(await page.waitFor(`window.whereAmI()?.map === "${map}" && window.whereAmI().tile.x === ${tx} && window.whereAmI().tile.y === ${ty}`, 6000),
     `${map} の ${tx},${ty} に着く`, await page.evaluate("window.whereAmI()"));
   await sleep(500);
@@ -107,6 +111,7 @@ async function run(port: number, second: number) {
   check(await page.waitFor(`!window.avatarsOnScreen().some(a => a.memberId === "${visitor.id}") &&
     [...document.querySelectorAll("#chart button")].some(d => d.ariaLabel === "見学" && d.style.left === "93%" && d.style.top === "65%") &&
     document.querySelector("#map-list").textContent.includes("青葉の工房の中")`), "外からは丸が消え、地図の点が扉に出る");
+  await go(inside, 8, 10, shop);
   await go(inside, 9, 11, OUTDOOR.id, 46, 33);
   await go(inside, 46, 32, shop, 9, 10);
   const probe = await Peer.connect(WS_URL, visitor.name, visitor.id, { town });
@@ -156,11 +161,13 @@ async function run(port: number, second: number) {
         await inside.loading(() => inside.send("Page.reload"));
         check(await inside.waitFor('window.whereAmI?.()?.map === "workshop-4" && window.whereAmI().tile.y === 9'), "開き直しても展示室にいる");
         await sleep(500);
+        await go(inside, 12, 11, shop);
         await go(inside, 9, 11, OUTDOOR.id, 46, 33);
         await go(inside, 44, 37, OUTDOOR.id);
         await go(inside, 46, 40, workshopId(8), 9, 5);
         check(await inside.waitFor('window.workshopSigns().some(([name, stage]) => name === "小麦" && stage === 1)'), "TM は増築しない");
         await shot(inside, "workshop-8");
+        await go(inside, 5, 6, workshopId(8));
         await go(inside, 3, 6, workshopId(8));
       }
     }

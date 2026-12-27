@@ -14,8 +14,9 @@ export type Framing = {
 
 // 自分の丸を、欄に隠れない範囲の真ん中に置く。マップの端まで歩いても、端のマスが欄の下に隠れないよう、カメラが欄の分だけ外まで動けるようにする。
 // 建物の中のように、マップが画面より小さいときは、カメラを動かさず、マップを欄に隠れない範囲の真ん中に置く。
+// aside は、右下の小さい地図に隠れる幅（CSS px）。画面より広い部屋では、右の端の出口が小さい地図に隠れないよう、カメラがその分だけ右の外まで動ける。
 // map はマップの大きさ（町の px）、cssPerTownPx は町の 1 px を何 CSS px に描くか、screen は町を描く canvas の大きさ（CSS px）。
-export function framing(covered: Covered, map: Size, cssPerTownPx: number, screen: Size): Framing {
+export function framing(covered: Covered, map: Size, cssPerTownPx: number, screen: Size, aside = 0): Framing {
   const top = covered.top / cssPerTownPx;
   const bottom = covered.bottom / cssPerTownPx;
   const width = screen.width / cssPerTownPx;
@@ -28,7 +29,7 @@ export function framing(covered: Covered, map: Size, cssPerTownPx: number, scree
     bounds: {
       x: narrow ? (map.width - width) / 2 : 0,
       y: short ? (map.height - free) / 2 - top : -top,
-      width: narrow ? width : map.width,
+      width: narrow ? width : map.width + aside / cssPerTownPx,
       height: short ? height : map.height + top + bottom,
     },
   };
@@ -41,4 +42,10 @@ export function coveredByBars(canvas: DOMRect): Covered {
   const talk = document.getElementById("talk");
   const talkTop = talk === null || talk.hidden ? canvas.bottom : talk.getBoundingClientRect().top;
   return { top: Math.max(0, topRow - canvas.top), bottom: Math.max(0, canvas.bottom - talkTop) };
+}
+
+// 右下の小さい地図が、町の canvas の右の端から覆っている幅（CSS px）。出ていなければ 0。
+export function coveredByMinimap(canvas: DOMRect): number {
+  const rect = document.getElementById("minimap")?.getBoundingClientRect();
+  return rect === undefined || rect.width === 0 ? 0 : Math.max(0, canvas.right - rect.left);
 }

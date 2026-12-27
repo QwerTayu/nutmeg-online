@@ -183,8 +183,13 @@ async function screen(port: number): Promise<void> {
   await sleep(600);
   await onMap(tavern.tile, outside.to.tile);
   await shot("tavern-outside");
+  // 1 マスの大きさ（CSS px）。
+  const tileSize = () => page.evaluate<number>("window.tileOnScreen({ x: 1, y: 0 }).x - window.tileOnScreen({ x: 0, y: 0 }).x");
+  const outdoors = await tileSize();
   await walk(tavern.tile);
   check((await location()).area === "酒場", "酒場に入る");
+  const indoors = await tileSize();
+  check(Math.abs(indoors - outdoors) < 0.01, "酒場の中でも、1 マスが外と同じ大きさに見える", { outdoors, indoors });
   await shot("tavern-inside");
   await walk(outside.tile);
   check(await page.waitFor('window.whereAmI()?.map === "town"'), "酒場を出る");

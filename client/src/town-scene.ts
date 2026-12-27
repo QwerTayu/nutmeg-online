@@ -29,7 +29,7 @@ import {
 import Phaser from "phaser";
 import tilesUrl from "../../assets/tiles/placeholder.png";
 import type { TownConnection } from "./connection";
-import { coveredByBars, framing } from "./framing";
+import { coveredByBars, coveredByMinimap, framing } from "./framing";
 import { mapOrigins, tapTarget } from "./maps";
 import { avatarHue } from "./online";
 import { drawRooms, drawWorkshop, workshopLot } from "./buildings";
@@ -511,23 +511,21 @@ export class TownScene extends Phaser.Scene {
   }
 
   // カメラの倍率と、自分の丸を置くところと、映す範囲（自分のいるマップ）を決める。画面の大きさが変わるたびと、ほかのマップに移ったときに決め直す。
-  // 1 マスを TILE_CSS_PX の大きさに見せる。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
+  // 1 マスを TILE_CSS_PX の大きさに見せる。建物の中も外と同じ大きさにし、画面に入りきらない部屋では、カメラが自分を追う。canvas は端末の解像度で描くので（client/src/main.ts）、その分も寄せる。
   // 自分の丸は、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く。
   private frame(): void {
     const canvas = this.game.canvas.getBoundingClientRect();
-    const shop = this.town.workshops.find(s => workshopId(s.plot) === this.here.id);
-    const width = this.here.width;
-    const fit = shop || this.here.id === "tavern" ? Math.min(1, canvas.width / ((width + 1) * TILE_CSS_PX)) : 1;
     const { followOffsetY, bounds } = framing(
       coveredByBars(canvas),
-      { width: width * TILE_PX, height: this.here.height * TILE_PX },
-      fit * TILE_CSS_PX / TILE_PX,
+      { width: this.here.width * TILE_PX, height: this.here.height * TILE_PX },
+      TILE_CSS_PX / TILE_PX,
       { width: canvas.width, height: canvas.height },
+      this.here.id === OUTDOOR.id ? 0 : coveredByMinimap(canvas),
     );
     const origin = this.originOf(this.here.id);
     this.followOffsetY = followOffsetY;
     this.cameras.main
-      .setZoom(fit * canvasPxPerTownPx())
+      .setZoom(canvasPxPerTownPx())
       .setBounds(origin.x + bounds.x, origin.y + bounds.y, bounds.width, bounds.height)
       .setFollowOffset(0, followOffsetY);
   }
