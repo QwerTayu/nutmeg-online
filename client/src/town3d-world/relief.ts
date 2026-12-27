@@ -1,4 +1,4 @@
-import { type MapId, OUTDOOR, type Point, TOWN_JSON, WORLD_SCALE } from "@nutmeg/shared";
+import { ARENA, arenaLevel, type MapId, OUTDOOR, type Point, TOWN_JSON, WORLD_SCALE } from "@nutmeg/shared";
 import type { Vector3 } from "three";
 import { type Relief, worldOf } from "../view3d";
 
@@ -44,8 +44,24 @@ export const slopeAt = (x: number, z: number): number =>
   kindAt(Math.floor(x / TILE), Math.floor(z / TILE)) === "stairs" ? Math.atan2(HILL, STAIRS.height * TILE) : 0;
 export const RELIEF: Relief = { top: HILL, at: floorAt };
 
-// マップ map の点に立つ人の足元。建物の中は平ら。
+// 押した位置は段の前面でも光線を止めるので、段の角をならさない。
+export const ARENA_RELIEF: Relief = {
+  top: Math.max(...ARENA.flatMap((row, y) => [...row].map((_, x) => arenaLevel(x, y)))),
+  at: (x, z) => arenaLevel(Math.floor(x / TILE), Math.floor(z / TILE)),
+};
+
+// 足元だけ、境の前後 6 ボクセルでとなりの高さにつなぐ。角では縦横の両方をならす。
+function arenaFloor(x: number, z: number): number {
+  const i = Math.round(x / TILE), j = Math.round(z / TILE);
+  const blend = (distance: number) => Math.max(0, Math.min(1, (distance + 6) / 12));
+  const u = blend(x - i * TILE), v = blend(z - j * TILE);
+  const row = (y: number) => arenaLevel(i - 1, y) * (1 - u) + arenaLevel(i, y) * u;
+  return row(j - 1) * (1 - v) + row(j) * v;
+}
+
+// マップ map の点に立つ人の足元。
 export function feetAt(map: MapId, point: Point): Vector3 {
   const feet = worldOf(point);
+  if (map === "arena") return feet.setY(arenaFloor(feet.x, feet.z));
   return map === OUTDOOR.id ? feet.setY(floorAt(feet.x, feet.z)) : feet;
 }
