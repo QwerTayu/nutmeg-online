@@ -1582,6 +1582,8 @@ async function boardCloseUp(port: number): Promise<void> {
   await shot(page, "board-before");
 
   const middle = await boardMiddle(page), was = await boardCorners(page), far = await newsDrawn(page), moves = page.movesSent;
+  // 鐘楼の段が上がったときの光が消えると、その分のシェーダーが 1 つ減る。消えてから数え始める。
+  check(await page.waitFor("window.display3d.facility()?.lit === false"), "鐘楼の光が消える");
   const programs = () => page.evaluate<number>("window.townWorld.programs()"), shaders = await programs();
   await page.drag(middle, { x: middle.x, y: middle.y - 30 });
   await nextFrame(page);
