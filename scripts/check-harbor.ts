@@ -2,7 +2,7 @@ import { pathLength } from "../shared/src/motion.ts";
 import { writeFileSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
 import { mapOf } from "../shared/src/town-map.ts";
-import { is3D, selectTown, Page, withTownChrome } from "./browser.ts";
+import { is3D, selectTown, Page, withTownChrome, TIMEOUT_MS } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { addMembers, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
@@ -42,7 +42,7 @@ async function screen(port: number): Promise<void> {
   const self = first?.members.find(m => m.memberId === me.id);
   const start = self?.motion.path[0];
   check(first?.byShip === true && self?.map === OUTDOOR.id && start !== undefined, "船で屋外に着く");
-  check(await page.waitFor("window.loading.over && window.arrivalOnScreen?.()?.landed === false", 40000), "船が見える");
+  check(await page.waitFor("window.loading.over && window.arrivalOnScreen?.()?.landed === false", is3D ? 40000 : TIMEOUT_MS), "船が見える");
   await sleep(1100);
   await shot("ship");
   check(await page.waitFor("!window.arrivalOnScreen()"), "船から降りる");

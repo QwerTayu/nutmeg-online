@@ -151,7 +151,7 @@ async function readsAhead(port: number): Promise<void> {
   const again = await read();
   check(again.town3d !== null && again.town3d < again.answered, "前に 3D の町に入った端末では、ログインの返事を待つ間に読み始める", again);
   await go(new URL("/?town3d=0", url).href);
-  check((await page.waitFor("typeof window.avatarsOnScreen === 'function'", 30000)) && (await read()).town3d === null, "?town3d=0 で開いた人には、読ませない", await read());
+  check((await page.waitFor("window.town3d === undefined && typeof window.avatarsOnScreen === 'function'", 30000)) && (await read()).town3d === null, "?town3d=0 で開いた人には、読ませない", await read());
   await page.send("Network.clearBrowserCookies");
   await go(url);
   await askedToLogIn();

@@ -226,8 +226,8 @@ async function run(port: number): Promise<void> {
     tabs,
   );
 
-  // 前のタブの用は済んだ。残すと 2 つの町を描き続け、このあとのつなぎ直しの時間に、描く遅さが混ざる。
-  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+  // 前のタブの用は済んだ。3D では、残すと 2 つの町を描き続け、このあとのつなぎ直しの時間に、描く遅さが混ざる。
+  if (is3D) await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
   await other.townReady();
   await other.click("#menu-button");
   // メニューは開くたびに切り替えの値をサーバーに聞き、返事でわけ（仮のメンバーは D1 にいないので 404）や通知の説明を出す。
