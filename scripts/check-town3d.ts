@@ -899,6 +899,8 @@ async function people(port: number): Promise<void> {
   for (let i = 0; i < 3; i++) await page.click("#turn-left");
   await settled(page);
 
+  // タップで出した名前は 4 秒残る。その間は、アイコンだけの人として測れない。
+  check(await personUntil(page, octocat, "p.plate?.name === null"), "タップで出した名前が消えて、アイコンだけに戻る");
   const mics = async () => ((await nextFrame(page)), (await peopleDrawn(page)).filter((p) => p.plate !== null));
   check((await mics()).every((p) => p.plate!.mic === null), "ボイスを使えないときは、札にもアイコンにもマイクの印を出さない", await mics());
   const voice = JSON.stringify({ t: "voice", speakers: [{ memberId: octocat, sessionId: "check" }] });
