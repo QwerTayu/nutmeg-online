@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { PAGE, PAGE_HEADER } from "@nutmeg/shared";
 import { type AuthEnv, callback, login, logout, me } from "./auth";
 import type { GithubFetch, GithubUser } from "./github";
 import { signSession, verifySession } from "./session";
@@ -206,9 +207,16 @@ describe("login", () => {
 describe("me and logout", () => {
   test("me answers who is logged in", async () => {
     const value = await signSession({ memberId: "1" as never, login: "octocat", name: "monalisa octocat", exp: now + 1000 }, env.SESSION_SECRET);
-    const response = await me(new Request("https://example.com/auth/me", { headers: { Cookie: `session=${value}` } }), env, now);
+    const response = await me(new Request("https://example.com/auth/me", { headers: { Cookie: `session=${value}`, [PAGE_HEADER]: PAGE } }), env, now);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ memberId: "1", login: "octocat", name: "monalisa octocat" });
+  });
+
+  // 前の版の画面は、つなぎ直す前に聞いた /auth/me が 401 なら、自分を読み直す。
+  test.each([["番号を送らない", {}], ["番号が違う", { [PAGE_HEADER]: "0" }]])("ログインしていても、%s画面には 401 を返す", async (_, headers) => {
+    const value = await signSession({ memberId: "1" as never, login: "octocat", name: "monalisa octocat", exp: now + 1000 }, env.SESSION_SECRET);
+    const response = await me(new Request("https://example.com/auth/me", { headers: { Cookie: `session=${value}`, ...headers } }), env, now);
+    expect(response.status).toBe(401);
   });
 
   test("me is 401 without a session", async () => {

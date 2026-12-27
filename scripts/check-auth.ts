@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { request } from "node:http";
+import { PAGE, PAGE_HEADER } from "../shared/src/page.ts";
 import { type FakeMember, SESSION_COOKIE, devVar, signedSession } from "./dev-session.ts";
 
 // Vite を通したときと、wrangler dev にじかに送ったときの両方で確かめる。
@@ -16,8 +17,10 @@ function check(condition: boolean, label: string, detail?: unknown): asserts con
   console.log(`ok  ${label}`);
 }
 
-function get(url: string, init: { cookie?: string; method?: string } = {}): Promise<Response> {
-  const headers: Record<string, string> = init.cookie === undefined ? {} : { Cookie: init.cookie };
+function get(url: string, init: { cookie?: string; method?: string; page?: string } = {}): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (init.cookie !== undefined) headers.Cookie = init.cookie;
+  if (init.page !== undefined) headers[PAGE_HEADER] = init.page;
   return fetch(url, { method: init.method ?? "GET", headers, redirect: "manual" });
 }
 
@@ -67,7 +70,9 @@ async function checkSessions(label: string, base: string): Promise<void> {
 
   const anonymous = await get(`${base}/auth/me`);
   check(anonymous.status === 401, `[${label}] Cookie がなければ、/auth/me は 401`, anonymous.status);
-  const me = await get(`${base}/auth/me`, { cookie: session });
+  const old = await get(`${base}/auth/me`, { cookie: session });
+  check(old.status === 401, `[${label}] 署名した Cookie があっても、版の番号を送らない前の画面には、/auth/me は 401`, old.status);
+  const me = await get(`${base}/auth/me`, { cookie: session, page: PAGE });
   const body: unknown = me.ok ? await me.json() : me.status;
   check(
     me.status === 200 && typeof body === "object" && body !== null && "memberId" in body && body.memberId === MEMBER.memberId &&
@@ -80,7 +85,7 @@ async function checkSessions(label: string, base: string): Promise<void> {
     ["別の鍵で署名した", cookies.otherSecret],
     ["期限の切れた", cookies.expired],
   ] as const) {
-    const response = await get(`${base}/auth/me`, { cookie });
+    const response = await get(`${base}/auth/me`, { cookie, page: PAGE });
     check(response.status === 401, `[${label}] ${kind} Cookie では、/auth/me は 401`, response.status);
   }
 

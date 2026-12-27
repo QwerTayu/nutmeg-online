@@ -4,6 +4,7 @@ export * from "./growth";
 export * from "./heartbeat";
 export { isRecord, parseJson } from "./json";
 export * from "./motion";
+export * from "./page";
 export * from "./protocol";
 export * from "./talk";
 export * from "./town";

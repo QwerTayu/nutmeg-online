@@ -1,6 +1,7 @@
 import { cameBefore, chooseFlat, choseFlat, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
+import { askMe } from "./me";
 import { element } from "./element";
 import { PROGRESS } from "./loading";
 import { Menu, welcome } from "./menu";
@@ -129,7 +130,7 @@ bindSpeechSettings();
 
 // 画面を消して戻ると、ページが読み直されることがある（開発中の Vite、iOS が裏のページを捨てるとき）。
 // ログインの Cookie が残っていれば、そのまま町に入る。
-const me = await fetch("/auth/me").catch(() => null);
+const me = await askMe();
 if (me?.ok) {
   if (wants3d) loading3d ??= load3d();
   window.loading.set(PROGRESS.loggedIn);

@@ -1,3 +1,4 @@
+import { PAGE, PAGE_HEADER } from "@nutmeg/shared";
 import type { Env } from "./env";
 import { type GithubFetch, type GithubUser, type Membership, exchangeCode, fetchMembership, fetchUser } from "./github";
 import { SESSION_COOKIE, type Session, readCookie, sessionOf, signSession } from "./session";
@@ -53,10 +54,10 @@ export async function callback(request: Request, env: AuthEnv, deps: CallbackDep
   return redirect("/", [cookie(request, SESSION_COOKIE, value, SESSION_MAX_AGE_S, "/"), clearState]);
 }
 
-// 画面が開いたときに、ログインしているかを聞く。
+// 画面が開いたときと、つなぎ直す前に、ログインしているかを聞く。版の違う画面には、ログインしていても 401 を返し、読み直させる（shared/src/page.ts）。
 export async function me(request: Request, env: AuthEnv, now: number): Promise<Response> {
   const session = await sessionOf(request, env.SESSION_SECRET, now);
-  if (session === null) return Response.json({ org: env.GITHUB_ORG }, { status: 401 });
+  if (session === null || request.headers.get(PAGE_HEADER) !== PAGE) return Response.json({ org: env.GITHUB_ORG }, { status: 401 });
   return Response.json({ memberId: session.memberId, login: session.login, name: session.name });
 }
 

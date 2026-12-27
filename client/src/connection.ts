@@ -16,6 +16,7 @@ import {
 } from "@nutmeg/shared";
 import { bestClockSample } from "./clock";
 import { Heartbeat } from "./heartbeat";
+import { askMe } from "./me";
 import { Harbor } from "./voyage";
 
 export type ConnectionStatus = "connecting" | "open" | "closed" | "replaced" | "loggedOut";
@@ -193,7 +194,7 @@ export class TownConnection {
   private async reconnect(): Promise<void> {
     clearTimeout(this.retryTimer);
     this.setStatus("connecting");
-    const me = await fetch("/auth/me").catch(() => null);
+    const me = await askMe();
     if (me?.ok) this.connect();
     else if (me?.status === 401) this.setStatus("loggedOut");
     else this.retryLater();
