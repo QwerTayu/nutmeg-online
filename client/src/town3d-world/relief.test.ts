@@ -9,10 +9,10 @@ import { HILL, HILL_ROWS, RELIEF, STAIRS, TILES, feetAt, floorAt, kindAt } from 
 
 const TILE = WORLD_SCALE.voxelsPerTile;
 const tiles = Array.from({ length: TILES * TILES }, (_, i): Tile => ({ x: i % TILES, y: Math.floor(i / TILES) }));
-// tile に立つ自分を、スマホの画面で、turns 回回したカメラから見る。
-function seenFrom(tile: Tile, turns: number): { camera: PerspectiveCamera; feet: Vector3 } {
-  const camera = new PerspectiveCamera(FOV, 390 / 844, 4, 9000), feet = feetAt(OUTDOOR.id, tile), focus = feet.clone().setY(feet.y + FOCUS_HEIGHT);
-  camera.position.copy(focus).add(cameraOffset(turns * TURN, cameraDistance(844)));
+// tile に立つ自分を、高さ height の画面（幅はスマホ）で、turns 回回したカメラから見る。
+function seenFrom(tile: Tile, turns: number, height = 844): { camera: PerspectiveCamera; feet: Vector3 } {
+  const camera = new PerspectiveCamera(FOV, 390 / height, 4, 9000), feet = feetAt(OUTDOOR.id, tile), focus = feet.clone().setY(feet.y + FOCUS_HEIGHT);
+  camera.position.copy(focus).add(cameraOffset(turns * TURN, cameraDistance(height)));
   camera.lookAt(focus);
   camera.updateMatrixWorld();
   return { camera, feet };
@@ -66,6 +66,13 @@ describe("自分を隠す丘に開ける穴", () => {
     "%o に立って %i 回回したとき、隠れるか: %s", (tile, turns, hidden) => {
       const { camera, feet } = seenFrom(tile, turns);
       expect(buried(camera.position, feet)).toBe(hidden);
+    });
+  test.each([[{ x: 26, y: 10 }, 6, { x: 27, y: 9 }], [{ x: 26, y: 11 }, 3, { x: 26, y: 8 }]])(
+    "穴が開いていても、抜けずに残る石段を押すと、そのマスになる（%o、%i 回、%o）", (stand, turns, tile) => {
+      const { camera, feet } = seenFrom(stand, turns), cut = new Cutaway(), at = feetAt(OUTDOOR.id, tile).project(camera);
+      cut.update(camera, feet, 1);
+      expect(cut.open).toBe(true);
+      expect(tileAtScreen(camera, at.x, at.y, cut.relief(camera.position))).toEqual(tile);
     });
   test("自分の前の丘だけを抜き、足元の地面・奥の壁・離れたところは残す", () => {
     const { camera, feet } = seenFrom({ x: 20, y: 12 }, 4), cut = new Cutaway(), eye = camera.position;

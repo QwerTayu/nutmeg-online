@@ -1,5 +1,6 @@
 import { type Material, type PerspectiveCamera, Vector3 } from "three";
-import { HILL, floorAt } from "./relief";
+import { type Relief, tileAtWorld } from "../view3d";
+import { HILL, RELIEF, floorAt, kindAt } from "./relief";
 
 // 自分とカメラの間に丘があるとき、丘に丸い穴を開けて、自分とまわりの地面を見せる。
 // 建物は 1 つずつ半透明にする（veil.ts）が、丘は町の端から端まで続くので、全部を薄くせず、自分のまわりだけを抜く。
@@ -81,6 +82,14 @@ export class Cutaway {
     const sight = middle.clone().sub(eye), here = at.clone().sub(eye), far = sight.length(), along = here.dot(sight) / far;
     const past = ((at.x - middle.x) * sight.x + (at.z - middle.z) * sight.z) / Math.hypot(sight.x, sight.z);
     return past < BEHIND && (here.addScaledVector(sight, -along / far).length() * far) / along < holeRadius.value;
+  }
+  // eye から見た、町の地面の高低。穴の中では、穴の底の高さにする。石段は穴を開けないので、いつもその高さのまま。
+  relief(eye: Vector3): Relief {
+    const at = new Vector3();
+    return { top: RELIEF.top, at: (x, z) => {
+      const y = floorAt(x, z), tile = tileAtWorld(x, z);
+      return kindAt(tile.x, tile.y) !== "stairs" && this.gone(eye, at.set(x, y, z)) ? 0 : y;
+    } };
   }
   // 穴が開いているか。
   get open(): boolean { return this.uniforms.holeRadius.value > 0; }

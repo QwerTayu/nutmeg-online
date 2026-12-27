@@ -33,7 +33,7 @@ import { Cutaway } from "./cutaway";
 import { type Strip, TURF, cellar, strips } from "./land";
 import { HIDDEN, type Spot, type View, rankFrom, small } from "./order";
 import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
-import { RELIEF, SIZE, TILES, floorAt } from "./relief";
+import { SIZE, TILES, floorAt } from "./relief";
 import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
 import { type Sea, sea } from "./sea";
 import { type PackedShape, blockedAt, packShape, unpackShape } from "./shape";
@@ -280,8 +280,7 @@ export class TownWorld {
 
   // 町の地面の高低。eye から見て、丘に開けた穴の中では、穴の底の高さにする。
   reliefFrom(eye: Vector3): Relief {
-    const at = new Vector3();
-    return { top: RELIEF.top, at: (x, z) => (this.cutaway.gone(eye, at.set(x, floorAt(x, z), z)) ? 0 : at.y) };
+    return this.cutaway.relief(eye);
   }
   // eye から見た点 at が、丘に開けた穴の中にあって、描かれていないか。
   cutFrom(eye: Vector3, at: Vector3): boolean {
