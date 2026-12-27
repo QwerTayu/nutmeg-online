@@ -2,7 +2,7 @@ import type Phaser from "phaser";
 import { ARENA, arenaLevel, colorNumber as color } from "@nutmeg/shared";
 
 type Rect = (x: number, y: number, w: number, h: number, c: number, alpha?: number) => void;
-const shadow = color("ink-deep"), stone = color("ink-light"), light = color("cream-mid");
+const shadow = color("ink-deep"), stone = color("sand-base"), light = color("cream-light"), joint = color("earth-shade");
 const wood = color("wood-deep"), plank = color("wood-hi"), sand = color("sand-hi");
 
 export function drawArena(scene: Phaser.Scene, x: number, y: number, inside: boolean) {
@@ -48,15 +48,15 @@ function arenaInside(rect: Rect) {
     } else if (cell !== "D") {
       const level = arenaLevel(i, j);
       rect(x, y, 16, 16, stone);
-      rect(x, y, 16, 16, color("cream-light"), level / 40);
+      rect(x, y, 16, 16, light, level / 40);
       rect(x, y + 15, 16, 1, shadow, 0.2);
       // 低い段に向いた縁に石の厚みを描く。
       for (const dx of [-1, 1]) {
         if (arenaLevel(i + dx, j) >= level) continue;
-        rect(x + (dx < 0 ? 0 : 13), y, 3, 16, color("ink-mid"));
+        rect(x + (dx < 0 ? 0 : 13), y, 3, 16, joint);
         rect(x + (dx < 0 ? 3 : 12), y, 1, 16, light);
       }
-      if (arenaLevel(i, j + 1) < level) rect(x, y + 13, 16, 3, color("ink-mid"));
+      if (arenaLevel(i, j + 1) < level) rect(x, y + 13, 16, 3, joint);
     }
   }));
   gate(rect, 160, 320);
@@ -64,7 +64,7 @@ function arenaInside(rect: Rect) {
 
 // 9×8 マス。輪の奥から石を積み、左側だけ高い壁が残っている。
 function arenaOutside(rect: Rect) {
-  rect(0, 0, 144, 128, color("earth-shade"));
+  rect(0, 0, 144, 128, color("grass-base"));
   for (let y = -40; y <= 40; y++) {
     const w = Math.round(60 * Math.sqrt(1 - (y / 40) ** 2));
     rect(72 - w, 68 + y, 2 * w, 1, sand);
@@ -73,7 +73,7 @@ function arenaOutside(rect: Rect) {
     const angle = n * Math.PI / 16;
     const x = 72 + Math.round(62 * Math.sin(angle)), y = 72 - Math.round(48 * Math.cos(angle));
     const rows = n < -3 && n > -14 ? 7 : n > 2 && n < 13 ? 2 : 4;
-    rect(x - 7, y - rows * 5, 14, rows * 5, shadow);
+    rect(x - 7, y - rows * 5, 14, rows * 5, joint);
     for (let k = 1; k <= rows; k++) rect(x - 6, y - k * 5, 13, 4, k === rows ? light : stone);
     if (rows === 7) {
       rect(x - 4, y - 21, 8, 20, shadow);
