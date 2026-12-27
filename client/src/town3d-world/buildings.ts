@@ -154,13 +154,21 @@ export function workshop({ kind, level, mat, seed }: WorkshopStyle): Grid {
     win(S, -34, 16, { w: 8, h: 16 });
     lantern(S, -26, 24);
   } else {
-    // 開いた作業場。道具を掛けた壁が見える
-    opening(S, 3, 0, {
-      w: 48, h: 36, kind: "flat", depth: 5, rim: 0,
+    // 左にのれんの掛かった入り口、右に開いた作業場。道具を掛けた壁が見える
+    opening(S, WORKSHOP_DOOR, 0, { w: 20, h: 37, kind: "flat", depth: 6, rim: 3, inside: (u, y) => (y < 3 ? "timber:2" : mod(u, 5) === 0 ? "timber:0.5" : "timber:1") });
+    S.box(-25, 37, 1, 1, 39, 5, "timber:2.25");
+    // のれんは壁の面より奥に掛け、店の前に立つ人の頭に当てない
+    for (let u = -22; u < -2; u++) if (mod(u + 22, 7) !== 6) S.box(u, 17, -1, u, 36, -1, (_, y) => (y > 24 && y < 28 ? "cream:3" : `${roof}:${mod(u + 22, 7) === 0 ? 1.5 : 2}`));
+    S.box(-24, 0, 2, 0, 0, 7, "lime:2.5");
+    lantern(S, -28, 24);
+    opening(S, 19, 0, {
+      w: 32, h: 34, kind: "flat", depth: 5, rim: 0,
       inside: (u, y) => (y < 6 ? "leather:0.5" : y === 22 || y === 12 ? "timber:1.25" : y > 22 && mod(u, 9) < 3 ? "steel:1.25" : y > 12 && y < 18 && mod(u, 7) < 5 ? ["hide:1.5", "red:1.25", "steel:1"][mod(u >> 3, 3)] : "leather:0.25"),
     });
-    S.box(-23, 0, 1, -21, 42, 3, "timber:1.5").box(28, 0, 1, 30, 42, 3, "timber:1.5").box(-25, 38, 1, 32, 42, 4, (_, y) => `timber:${y === 42 ? 2.25 : 1.5}`);
-    S.box(-41, 0, 2, -27, 14, 8, (u, y) => (y > 11 ? "timber:2" : mod(u, 5) === 0 ? "timber:0.75" : "timber:1.5")).box(-37, 15, 3, -31, 18, 7, "steel:1.5");
+    S.box(1, 0, 1, 3, 40, 3, "timber:1.5").box(35, 0, 1, 37, 40, 3, "timber:1.5").box(-1, 36, 1, 39, 40, 4, (_, y) => `timber:${y === 40 ? 2.25 : 1.5}`);
+    S.box(-41, 0, 2, -30, 14, 8, (u, y) => (y > 11 ? "timber:2" : mod(u, 5) === 0 ? "timber:0.75" : "timber:1.5")).box(-38, 15, 3, -33, 18, 7, "steel:1.5");
+    // 上から見ても入り口が分かるよう、扉の前の地面に、ギルドの色の敷物を敷く
+    S.box(-22, 0, 6, -3, 0, 18, (u, _, d) => (u < -20 || u > -5 || d < 8 || d > 16 ? "cream:3" : `${roof}:2`));
   }
   for (const s of ["N", "E", "W"] as const) {
     const f = side(g, b, s);
