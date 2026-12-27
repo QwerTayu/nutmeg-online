@@ -68,7 +68,7 @@ type Attachment = {
   readonly lastMoveAt?: number;
   readonly presence: Presence;
   // 最後に位置を保存した時刻と、そのあとに変わった、まだ保存していない行き先（savesSpot）。
-  readonly savedAt: number;
+  readonly savedAt?: number | undefined;
   readonly unsaved?: Spot | undefined;
   // つないだ時刻。まだ ping を受けていない socket が黙って死んだかを、ここから数える。
   readonly acceptedAt: number;
@@ -346,6 +346,8 @@ export class Town extends DurableObject<Env> {
       this.sweep(now);
       this.ctx.storage.kv.delete("sweep");
     }
+    // 歩いて着いたまま動かない人の位置も残す。版を入れ替えると、町を出たことにならずに Durable Object が作り直されることがある。
+    for (const ws of this.openSockets()) this.saveRest(ws);
     await this.schedule(this.updateBots(now), now);
   }
 

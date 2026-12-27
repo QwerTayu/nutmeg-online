@@ -18,6 +18,8 @@ test("曲がり続けている間は間を空けて保存し、止まったと�
   expect(savesSpot(turn, 1000, 1000 + SAVE_EVERY_MS - 1)).toBe(false);
   expect(savesSpot(turn, 1000, 1000 + SAVE_EVERY_MS)).toBe(true);
   expect(savesSpot(stop, 1000, 1001)).toBe(true);
+  // まだ 1 回も保存していない
+  expect(savesSpot(turn, undefined, 1000)).toBe(true);
 });
 
 const SPAWN = TOWN.spawn.tile;

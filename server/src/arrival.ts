@@ -8,8 +8,9 @@ export type StoredSpot = { readonly layout: number; readonly map: string; readon
 // 歩いている間に曲がったときの行き先は、この間隔（ミリ秒）より続けては保存しない。
 // ジョイスティックを倒したままなぞると、1 秒に何回も道が変わる。SQLite への書き込みは、無料枠が 1 日 10 万行。
 export const SAVE_EVERY_MS = 5_000;
-// 受けた道の行き先を、今保存するか。止まる道（点が 1 つ）は、いつも保存する。保存しなかった行き先は、町を出るときに保存する。
-export const savesSpot = (path: Path, savedAt: number, now: number): boolean => path.length === 1 || now - savedAt >= SAVE_EVERY_MS;
+// 受けた道の行き先を、今保存するか。止まる道（点が 1 つ）は、いつも保存する。保存しなかった行き先は、見回りのときと、町を出るときに保存する。
+export const savesSpot = (path: Path, savedAt: number | undefined, now: number): boolean =>
+  path.length === 1 || savedAt === undefined || now - savedAt >= SAVE_EVERY_MS;
 
 // つないだ人を立たせるところ。byShip なら、船で着く。
 export type Arrival = { readonly spot: Spot; readonly byShip: boolean };
