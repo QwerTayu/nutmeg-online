@@ -155,12 +155,12 @@ async function run(port: number): Promise<void> {
       ` return { top: Math.max(rect("status").bottom, rect("menu-button").bottom, rect("online").bottom), talkTop: rect("talk").top }; })()`,
   );
   const middle = (bars.top + bars.talkTop) / 2;
-  // 3D のカメラは足元の少し上を向く。注視点の投影位置を比べる。
-  const avatarY = is3D ? await page.evaluate<number>("(1 - window.town3d.focus()) * innerHeight / 2") : firstView.at(from).y;
+  // 3D のカメラは足元の少し上（390×844 の画面で約 10 px）を向くので、足元は真ん中より少し下に映る。
+  const me = firstView.at(from);
   check(
-    Math.abs(avatarY - middle) <= 2,
+    is3D ? Math.abs(me.x - firstView.width / 2) <= 2 && me.y > middle && me.y - middle < 16 : Math.abs(me.y - middle) <= 2,
     "カメラは、自分の丸を、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く",
-    { avatarY, middle, ...bars },
+    { me, middle, ...bars },
   );
   const walked = await page.walkTo(target, first.you, firstView);
   check(

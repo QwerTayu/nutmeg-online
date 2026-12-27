@@ -186,7 +186,6 @@ export class Town3D {
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
       const town3d = {
-        focus: () => this.focus.clone().project(this.camera).y,
         // 今の町の、自分のいるマップを描き終えて、カメラも止まっているか。扉をくぐった直後の、まだ前のマップを出している 1 コマは false。
         settled: () => {
           const me = this.me(this.town.serverNow());
