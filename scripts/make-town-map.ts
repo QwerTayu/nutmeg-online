@@ -1,3 +1,4 @@
+import { ARENA } from "../shared/src/arena.ts";
 import { tables } from "../shared/src/tavern.ts";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { type Rgb, png } from "./png.ts";
@@ -145,7 +146,7 @@ const LOTS: readonly Lot[] = [
   { name: "学舎", rect: { x: 1, y: 20, width: 5, height: 6 }, built: false },
   { name: "図書館", rect: { x: 35, y: 16, width: 6, height: 6 }, built: false },
   { name: "住宅街", rect: { x: 2, y: 3, width: 10, height: 8 }, built: false },
-  { name: "円形闘技場（廃墟）", rect: { x: 14, y: 3, width: 9, height: 8 }, built: false },
+  { name: "円形闘技場", rect: { x: 14, y: 2, width: 9, height: 8 }, built: true },
   { name: "評議会の館・石碑", rect: { x: 30, y: 4, width: 7, height: 7 }, built: false },
   { name: "総督府", rect: { x: 38, y: 3, width: 6, height: 8 }, built: false },
   { name: "星見の塔", rect: { x: 46, y: 2, width: 3, height: 4 }, built: false },
@@ -196,6 +197,8 @@ function onCape({ x, y }: Tile): boolean {
   return y >= SEA_TOP && ((x + 0.5 - CAPE.cx) / CAPE.rx) ** 2 + ((y + 0.5 - CAPE.top) / CAPE.ry) ** 2 <= 1;
 }
 
+const ARENA_DOOR = { x: 18, y: 9 };
+
 function paintTown(): Ground {
   const ground = new Ground(TOWN_W, TOWN_H, "grass");
   ground.fill({ x: 0, y: 0, width: TOWN_W, height: 14 }, "hill");
@@ -225,6 +228,7 @@ function paintTown(): Ground {
     ground.fill({ x, y: y + height - 1, width, height: 1 }, "facade");
   }
   ground.put({ x: 10, y: 25 }, "door");
+  ground.put(ARENA_DOOR, "door");
   ground.put(OFFICE_DOOR, "door");
   ground.fill(PIER, "pier");
   for (const grove of GROVES) ground.fill(grove, "tree");
@@ -465,9 +469,18 @@ const MAPS: readonly MapSpec[] = [
     ground: paintTown().cells,
     regions: TOWN_REGIONS,
     doors: [{ name: "港の案内所", tile: OFFICE_DOOR, map: "harbor-office", to: { x: OFFICE_EXIT.x, y: OFFICE_EXIT.y - 1 } },
-      { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } }],
+      { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } },
+      { name: "円形闘技場", tile: ARENA_DOOR, map: "arena", to: { x: 10, y: 19 } }],
     lots: LOTS,
     harbor: { spawn: SPAWN, berth: BERTH, structures: STRUCTURES },
+  },
+  {
+    id: "arena",
+    width: 21, height: 21,
+    ground: ARENA.flatMap(row => [...row].map(cell => cell === "W" || cell === " " ? "wall" : cell === "D" ? "door" : "floor")),
+    regions: [{ name: "円形闘技場", bgm: "hill", rects: [{ x: 0, y: 0, width: 21, height: 21 }] }],
+    doors: [{ name: "外へ", tile: { x: 10, y: 20 }, map: "town", to: { x: ARENA_DOOR.x, y: ARENA_DOOR.y + 1 } }],
+    lots: [],
   },
   {
     id: "tavern",
