@@ -354,11 +354,11 @@ async function touchStick(page: Page, me: string): Promise<void> {
   // 8 方向の間の角にも歩き、なぞり続けても、送る道は 0.12 秒に 1 通まで。
   const lean = (degrees: number) => page.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: at.x + 45 * Math.cos((degrees * Math.PI) / 180), y: at.y + 45 * Math.sin((degrees * Math.PI) / 180) }] });
   await touch("touchStart");
-  await lean(200);
-  const slanted = (await page.next("moved", 2000, (m) => m.memberId === me))?.motion.path.slice(-2) ?? [], toward = await firstLegDegrees(page, slanted);
-  check(Math.abs(((toward - 200 + 540) % 360) - 180) < 15, "8 方向の間の角に倒すと、その角の方へ歩く", { toward, slanted });
+  await lean(160);
+  const slanted = (await page.next("moved", 2000, (m) => m.memberId === me))?.motion.path.slice(0, 2) ?? [], toward = await firstLegDegrees(page, slanted);
+  check(Math.abs(((toward - 160 + 540) % 360) - 180) < 15, "8 方向の間の角に倒すと、その角の方へ歩く", { toward, slanted });
   const sent = page.movesSent, from = Date.now();
-  for (let degrees = 200; degrees <= 340; degrees += 4) {
+  for (let degrees = 160; degrees >= 20; degrees -= 4) {
     await lean(degrees);
     await sleep(25);
   }
@@ -367,6 +367,9 @@ async function touchStick(page: Page, me: string): Promise<void> {
   check(curved > 4 && curved <= most, `なぞって曲がり続けても、送る道は 0.12 秒に 1 通まで（${curved} 通）`, { curved, most });
   await sleep(300);
   check(await page.evaluate<boolean>("window.town3d.people().every((p) => p.gait === 'idle')"), "離すと止まる");
+  // このあとの確かめは、まわりの開けた広場から始める。今いる所のすぐ隣は、全体マップでは自分の点に重なって押せない。
+  while (await page.next("moved", 300, (m) => m.memberId === me)); // なぞっている間に届いた分を読み終える
+  await walkOnMap(page, me, { x: 18, y: 23 });
 }
 
 const turns = (page: Page) => page.evaluate<number>("window.town3d.turns()");
@@ -463,7 +466,7 @@ async function walkOnMap(page: Page, me: string, tile: Tile): Promise<Tile> {
   await page.tap(at);
   const moved = await page.next("moved", 3000, (m) => m.memberId === me);
   const end = moved?.motion.path.at(-1);
-  check(moved !== undefined && end !== undefined && (await standsAt(page, OUTDOOR.id, end, 60000)), `全体マップで (${tile.x}, ${tile.y}) を押して歩く`);
+  check(moved !== undefined && end !== undefined && (await standsAt(page, OUTDOOR.id, end, 60000)), `全体マップで (${tile.x}, ${tile.y}) を押して歩く`, { path: moved?.motion.path, at: await where(page) });
   // 歩き終えた時刻より後のフレームを描くまで待つ。カメラが着いたマスを映してから、マスを押したり画面を撮ったりする。
   await page.waitFor(`window.drawnAt >= ${walkEndsAt(moved.motion)}`);
   return end;
@@ -956,7 +959,7 @@ async function seenAllAround(page: Page, name: string): Promise<RoomDrawn[]> {
     around.push((await room(page))!);
   }
   check(around.every((r) => r.seen >= 0.5), `${name}: 8 方向のどこから見ても、自分が壁や家具に隠れない`, around);
-  check(around.some((r) => r.looks.includes("hidden")) && around.some((r) => !r.looks.includes("hidden")), `${name}: 手前に来た壁だけを消す`, around.map((r) => r.looks));
+  check(around.every((r) => r.looks.includes("hidden") && r.looks.some((look) => look !== "hidden")), `${name}: 手前に来た壁だけを消す`, around.map((r) => r.looks));
   // 4 回回すと、奥（北）から入り口の側を見る。部屋には、奥の壁が消えた向こうに、入り口側の壁が立つ。
   const north = around[3]!.looks;
   check(north.includes("hidden") && north.includes("shown"), `${name}: 奥から見ると、奥の壁が消え、入り口側の壁が見える`, north);
