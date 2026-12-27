@@ -3,16 +3,19 @@ import { pathLength } from "../shared/src/motion.ts";
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
-import { flatTown, Page, withChrome } from "./browser.ts";
+import { is3D, selectTown, Page, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
 import { TOWN, OUTDOOR } from "./town.ts";
+
+const townPage = selectTown();
 
 const town = freshTown(),
   url = process.env.HARBOR_URL ?? "http://localhost:5183";
 // 名札の横の印の色（client/src/town-scene.ts と同じ用途から取る）。
 const MIC_ON = roleNumber("positive");
-const MIC_OFF = roleNumber("danger");
+// 3D の札では暗い背景の上に文字用の赤を使う。
+const MIC_OFF = roleNumber(is3D ? "danger-text" : "danger");
 // Headless Shell では別のタブを開いても元のページが隠れない。
 const chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 if (!process.env.CHROME && existsSync(chrome)) process.env.CHROME = chrome;
@@ -85,9 +88,12 @@ navigator.mediaDevices.getUserMedia=opts=>{window.constraints=opts.audio;return 
 window.clips=[];
 window.jobs=[];
 window.requests=[];
-window.Worker=class extends Worker {
+const NativeWorker=window.Worker;
+window.Worker=class extends NativeWorker {
   postMessage(data,...args){jobs.push(data.voice);super.postMessage(data,...args)}
   constructor(url,options){
+    // 町を組み立てる Worker を音声合成の回数に含めない。
+    if (options?.name === "town3d-world") return new NativeWorker(url, options);
     const script = "const send=self.postMessage.bind(self);self.postMessage=(data,opts)=>{send({urls:performance.getEntriesByType('resource').map(e=>e.name)});send(data,opts)};import " + JSON.stringify(String(url));
     super(URL.createObjectURL(new Blob([script],{type:"text/javascript"})),options);
     this.addEventListener("message",event=>{
@@ -102,7 +108,8 @@ window.RTCPeerConnection=class extends RTCPeerConnection{constructor(...args){su
 window.receiving=async()=>{for(const pc of pcs)if(pc.connectionState==="connected")for(const s of (await pc.getStats()).values())if(s.type==="inbound-rtp"&&s.packetsReceived>50)return true;return false};
 `,
   });
-  await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
+  await page.loading(() => page.send("Page.navigate", { url: townPage(url) }));
+  await page.townReady();
   check(
     await page.waitFor(
       'document.querySelector("#mic") && window.avatarsOnScreen?.().length && !window.arrivalOnScreen()',
@@ -303,12 +310,12 @@ async function verify(a: number, b: number) {
       "SFU が配信、受信、応答、停止を受けた",
     );
 }
-await withChrome(
+await withTownChrome(
   "voice-a",
   async (a) => {
     const server = await fake(await Page.open(a));
     try {
-      await withChrome("voice-b", (b) => verify(a, b), flags);
+      await withTownChrome("voice-b", (b) => verify(a, b), flags);
     } finally {
       server.close();
     }

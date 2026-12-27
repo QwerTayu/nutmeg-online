@@ -4,10 +4,12 @@ import type { Motion, Presence, Tile } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
 import { regionAt, tilesIn } from "../shared/src/town-map.ts";
 import { SAY_SHOWN_MS, STAMPS, STAMP_IDS, STAMP_SHOWN_MS, TALK_LIMIT, TALK_WINDOW_MS } from "../shared/src/talk.ts";
-import { type AvatarOnScreen, flatTown, type MessageOf, Page, type Point, sleep, tappable, TIMEOUT_MS, type View, withChrome } from "./browser.ts";
+import { type AvatarOnScreen, is3D, selectTown, type MessageOf, Page, type Point, sleep, tappable, TIMEOUT_MS, type View, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
+
+const townPage = selectTown();
 
 const PAGE_URL = process.env.REJOIN_URL ?? "http://localhost:5173";
 // 何本か同時に走らせても、町にいる人数や吹き出しが混ざらないように、走らせるたびに新しい町（dev-session.ts の freshTown）で確かめる。
@@ -77,7 +79,7 @@ async function run(port: number): Promise<void> {
   const page = await Page.open(port);
   // 町の Cookie はログアウトでは消えないので、最初に 1 回入れれば、別のタブもログインし直したあとも同じ町に入る。
   await page.send("Network.setCookie", { name: DEV_TOWN_COOKIE, value: town, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
-  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
+  await page.loading(() => page.send("Page.navigate", { url: townPage(PAGE_URL) }));
   check(await page.waitFor(LOGIN_ONLY), "ログインの Cookie がなければ、「GitHub でログイン」のボタンだけが出る");
   await homeScreen(page);
 
@@ -96,6 +98,7 @@ async function run(port: number): Promise<void> {
   check(await page.waitFor(OPEN), "ログインの Cookie があれば、町に入ってつながる");
   const loginWhenOpen = await page.evaluate<boolean>(LOGIN_SHOWN);
   check(!loginAtLoad && !loginWhenOpen, "ログインしていれば、ログインのボタンは出ない", { loginAtLoad, loginWhenOpen });
+  await page.townReady();
   await safeArea(page);
   check(
     await until(() => page.pingsSent > 0 && page.pongsReceived > 0),
@@ -136,13 +139,15 @@ async function run(port: number): Promise<void> {
     `(() => { const c = document.querySelector("#game canvas"); const r = c.getBoundingClientRect();` +
       ` return { width: c.width, height: c.height, cssWidth: r.width, cssHeight: r.height, ratio: devicePixelRatio }; })()`,
   );
+  // 3D は掲示板に寄ったとき以外、描く細かさの上限が 2 倍。
+  const ratio = is3D ? 2 : 3;
   check(
     canvas.ratio === 3 &&
       canvas.cssWidth === firstView.width &&
       canvas.cssHeight === firstView.height &&
-      canvas.width === canvas.cssWidth * canvas.ratio &&
-      canvas.height === canvas.cssHeight * canvas.ratio,
-    "端末の px が CSS px の 3 倍の画面では、町の canvas は画面いっぱいの大きさで、中は 3 倍の細かさで描く",
+      canvas.width === canvas.cssWidth * ratio &&
+      canvas.height === canvas.cssHeight * ratio,
+    `端末の px が CSS px の 3 倍の画面では、町の canvas は画面いっぱいの大きさで、中は ${ratio} 倍の細かさで描く`,
     canvas,
   );
   const bars = await page.evaluate<{ top: number; talkTop: number }>(
@@ -150,7 +155,8 @@ async function run(port: number): Promise<void> {
       ` return { top: Math.max(rect("status").bottom, rect("menu-button").bottom, rect("online").bottom), talkTop: rect("talk").top }; })()`,
   );
   const middle = (bars.top + bars.talkTop) / 2;
-  const avatarY = firstView.at(from).y;
+  // 3D のカメラは足元の少し上を向く。注視点の投影位置を比べる。
+  const avatarY = is3D ? await page.evaluate<number>("(1 - window.town3d.focus()) * innerHeight / 2") : firstView.at(from).y;
   check(
     Math.abs(avatarY - middle) <= 2,
     "カメラは、自分の丸を、上のつながり具合と「メニュー」の段・町にいる人の段と、下の吹き出しを打つ欄に隠れない範囲の真ん中に置く",
@@ -162,7 +168,7 @@ async function run(port: number): Promise<void> {
     "マスをタップすると、自分の丸がそこまで歩く",
     { from, target, walked },
   );
-  await sleep(walkDuration(walked.motion) + 200);
+  check(await page.atTile(first.you, target, walkDuration(walked.motion) + TIMEOUT_MS), "タップしたマスに着く");
 
   await page.loading(() => page.send("Page.reload"));
   const shownAtLoad = await page.evaluate<boolean>(LOGIN_SHOWN);
@@ -203,8 +209,9 @@ async function run(port: number): Promise<void> {
   await sleep(walkDuration(around.motion) + 200);
 
   // 同じブラウザの別のタブは Cookie が同じなので、同じ ID でつなぎ、前のタブの socket を置き換える。
-  const other = await Page.open(port, flatTown(PAGE_URL));
-  check(await other.waitFor(OPEN), "同じブラウザの別のタブで開くと、そのタブがつながる");
+  const other = await Page.open(port, townPage(PAGE_URL));
+  // 3D では、前のタブも描いている間に組み立てるので、ソフトウェアで描くヘッドレスの Chrome では 5 秒を超える。
+  check(await other.waitFor(OPEN, is3D ? 40000 : TIMEOUT_MS), "同じブラウザの別のタブで開くと、そのタブがつながる");
   check(await page.waitFor(REPLACED), "前のタブには「ほかの画面で開いています」と出る", await page.evaluate(STATUS));
   // 切れたときは 1 秒後からつなぎ直す。それより長く待っても、前のタブはつなぎ直さない。
   await sleep(3000);
@@ -219,6 +226,9 @@ async function run(port: number): Promise<void> {
     tabs,
   );
 
+  // 前のタブの用は済んだ。残すと 2 つの町を描き続け、このあとのつなぎ直しの時間に、描く遅さが混ざる。
+  await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
+  await other.townReady();
   await other.click("#menu-button");
   // メニューは開くたびに切り替えの値をサーバーに聞き、返事でわけ（仮のメンバーは D1 にいないので 404）や通知の説明を出す。
   // そのたびに「ログアウト」が下にずれるので、読み終わるのを待ってから位置を測って押す。待たずに押すと、ずれる前の位置
@@ -244,6 +254,7 @@ async function run(port: number): Promise<void> {
   });
   await other.loading(() => other.send("Page.reload"));
   check(await other.waitFor(OPEN) && (await snapshotOf(other, later)) !== undefined, "もう一度ログインすると、町に入ってつながる");
+  await other.townReady();
   await other.evaluate("window.dropSocket()");
   const dropped = await other.waitFor(`${STATUS} === "closed"`);
   const rejoined = await other.waitFor(OPEN);
@@ -380,7 +391,7 @@ async function safeArea(page: Page): Promise<void> {
 
 // point が、丸の頭の上（丸の上の端より上で、丸の真ん中の真上）にあるか。
 function overHead(point: Point, avatar: AvatarOnScreen): boolean {
-  return Math.abs(point.x - avatar.body.x) < 1 && point.y < avatar.body.y - avatar.radius;
+  return Math.abs(point.x - avatar.headX) < 1 && point.y < avatar.body.y - avatar.radius;
 }
 
 // memberId の丸の、shown で選んだもの（吹き出しかスタンプ）が消えるのを、timeoutMs まで見る。見始めたときに出ていたかと、
@@ -423,9 +434,9 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   const path = findPath(OUTDOOR, bFrom, spot);
   if (path !== null && path.length > 1) {
     b.send({ t: "move", map: OUTDOOR.id, path });
-    const moved = await b.next("moved", (message) => message.memberId === bId);
-    await sleep(walkDuration(moved.motion) + 200);
+    await b.next("moved", (message) => message.memberId === bId);
   }
+  check(await page.atTile(bId, spot, 15000), "B が近くのマスに着く");
 
   const others = await onlineList(page, me, bId, spot);
 
@@ -448,7 +459,7 @@ async function talk(page: Page, me: string, standing: Tile, view: View): Promise
   b.send({ t: "say", text: later });
   b.send({ t: "stamp", id: "clap" });
   const bStamped = await b.next("stamped", (message) => message.memberId === bId);
-  const other = await page.avatarUntil(bId, (avatar) => avatar.stamp !== null && avatar.bubble?.text.replaceAll("\n", "") === later);
+  const other = await page.avatarUntil(bId, (avatar) => avatar.stamp?.hasImage === true && avatar.bubble?.text.replaceAll("\n", "") === later);
   const inPage = (point: Point) => point.x > 0 && point.x < view.width && point.y > 0 && point.y < view.height;
   check(
     other?.stamp?.stampId === "clap" && other.stamp.emoji === STAMPS.clap.emoji && other.stamp.hasImage && overHead(other.stamp, other) && inPage(other.stamp),
@@ -618,7 +629,7 @@ async function snapshotOf(page: Page, memberId: string): Promise<MessageOf<"snap
 }
 
 async function main(): Promise<void> {
-  await withChrome("check-rejoin", run);
+  await withTownChrome("check-rejoin", run);
 }
 
 main().catch((error: unknown) => {

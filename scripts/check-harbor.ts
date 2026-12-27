@@ -2,11 +2,13 @@ import { pathLength } from "../shared/src/motion.ts";
 import { writeFileSync } from "node:fs";
 import { findPath } from "../client/src/path.ts";
 import { mapOf } from "../shared/src/town-map.ts";
-import { flatTown, Page, withChrome } from "./browser.ts";
+import { is3D, selectTown, Page, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { addMembers, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
+
+const townPage = selectTown();
 
 const url = process.env.HARBOR_URL ?? "http://localhost:5173";
 const ws = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
@@ -24,7 +26,7 @@ async function screen(port: number): Promise<void> {
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url, httpOnly: true, sameSite: "Lax" });
   }
-  await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
+  await page.loading(() => page.send("Page.navigate", { url: townPage(url) }));
   const open = 'document.querySelector("#welcome").open';
   check(await page.waitFor(open + ' && document.querySelectorAll("#welcome :is(#activity-opt-in, #visits-opt-in):checked").length === 2'), "初回は両方にチェックが入る");
   check(await page.evaluate<boolean>('!!document.querySelector("#welcome #read-aloud:checked") && document.querySelector("#welcome #speech-voice")?.value === "mio"'), "初回の画面で声と読み上げを選べる");
@@ -40,7 +42,7 @@ async function screen(port: number): Promise<void> {
   const self = first?.members.find(m => m.memberId === me.id);
   const start = self?.motion.path[0];
   check(first?.byShip === true && self?.map === OUTDOOR.id && start !== undefined, "船で屋外に着く");
-  check(await page.waitFor("window.arrivalOnScreen?.()?.landed === false"), "船が見える");
+  check(await page.waitFor("window.loading.over && window.arrivalOnScreen?.()?.landed === false", 40000), "船が見える");
   await sleep(1100);
   await shot("ship");
   check(await page.waitFor("!window.arrivalOnScreen()"), "船から降りる");
@@ -50,6 +52,7 @@ async function screen(port: number): Promise<void> {
     check(await page.waitFor('document.querySelector("#mic-panel:not([hidden]) #hold:checked")'), "初回に選んだ長押しがマイクの欄に残る");
     await page.click("#mic-choose");
   }
+  await page.townReady();
   const location = () => page.evaluate<{area: string; bgm: string}>("window.whereAmI()");
   const pier = await location();
   check(pier.area === "船着場" && pier.bgm === "pier", "出発点は船着場で、曲は pier");
@@ -78,6 +81,7 @@ async function screen(port: number): Promise<void> {
   const offset = await page.evaluate<number>("window.clockOffset()");
   check(Math.abs(offset) < 50, `画面の時計が、サーバーの時計に合っている（ずれ ${offset} ms）`);
 
+  await page.townReady();
   const door = OUTDOOR.doors[0]!;
   const office = mapOf(TOWN, door.to.map);
   const exit = office.doors[0]!;
@@ -135,11 +139,13 @@ async function screen(port: number): Promise<void> {
   check(await page.waitFor('document.querySelector("#map-corner #chart") && !document.querySelector("#full-map").open'), "閉じると小さい地図に戻る");
   check(!await page.next("moved", 500, m => m.memberId === me.id), "点と一覧を押しても歩かない");
 
-  async function walk(target: typeof TOWN.spawn.tile) {
+  async function walk({ tile: target, to }: typeof door) {
     await page.tap(await page.evaluate<{x: number; y: number}>(`window.tileOnScreen(${JSON.stringify(target)})`));
     const moved = await page.next("moved", 3000, m => m.memberId === me.id);
     check(moved !== undefined, `マス (${target.x}, ${target.y}) へ歩く`);
-    await sleep(pathLength(moved.motion.path) * 1000 / moved.motion.speed + 350);
+    check(await page.waitFor(`window.whereAmI()?.map === "${to.map}"`, 10000), "扉をくぐる");
+    await page.townReady();
+    check(await page.atTile(me.id, to.tile), "扉の先に着く");
   }
   async function onMap(tile: typeof market, destination?: typeof market) {
     await page.click("#minimap");
@@ -157,7 +163,7 @@ async function screen(port: number): Promise<void> {
     }
     const end = move?.motion.path.at(-1);
     check(!opened && move !== undefined && end?.x === destination.x && end.y === destination.y, "地図が閉じて目的地へ歩く");
-    await sleep(pathLength(move.motion.path) * 1000 / move.motion.speed + 350);
+    check(await page.atTile(me.id, destination, pathLength(move.motion.path) * 1000 / move.motion.speed + 5000), "地図で選んだ行き先に着く");
   }
   await onMap(market, market);
   const street = await location();
@@ -165,37 +171,42 @@ async function screen(port: number): Promise<void> {
   await shot("market");
   await onMap({ x: 26, y: 31 }, exit.to.tile);
   check((await location()).area === "市場通り", "案内所の前で止まる");
-  await walk(door.tile);
+  await walk(door);
   check(await page.waitFor(visible), "案内所に入ると中の人が見える");
   const inside = await location();
   check(inside.area === "港の案内所" && inside.bgm === "harbor-office", "中の区画と曲が案内所になる");
   await peer.close();
-  await sleep(400);
+  check(await page.waitFor("!" + visible), "案内人が町を出る");
   await shot("office");
   await onMap(start);
-  await walk(exit.tile);
+  await walk(exit);
   await page.loading(() => page.send("Page.reload"));
   const back = (await page.next("snapshot"))?.members.find(m => m.memberId === me.id);
   const at = back?.motion.path[0];
   check(back?.map === OUTDOOR.id && at?.x === exit.to.tile.x && at.y === exit.to.tile.y, "外の扉の前に戻る");
   const tavern = OUTDOOR.doors.find(d => d.to.map === "tavern")!;
   const outside = mapOf(TOWN, tavern.to.map).doors[0]!;
-  await sleep(600);
+  await page.townReady();
   await onMap(tavern.tile, outside.to.tile);
   await shot("tavern-outside");
   // 1 マスの大きさ（CSS px）。
   const tileSize = () => page.evaluate<number>("window.tileOnScreen({ x: 1, y: 0 }).x - window.tileOnScreen({ x: 0, y: 0 }).x");
-  const outdoors = await tileSize();
-  await walk(tavern.tile);
+  // 3D は奥行きで同じマスの見かけの幅が変わる。
+  const outdoors = is3D ? undefined : await tileSize();
+  await walk(tavern);
   check((await location()).area === "酒場", "酒場に入る");
-  const indoors = await tileSize();
-  check(Math.abs(indoors - outdoors) < 0.01, "酒場の中でも、1 マスが外と同じ大きさに見える", { outdoors, indoors });
+  if (outdoors !== undefined) {
+    const indoors = await tileSize();
+    check(Math.abs(indoors - outdoors) < 0.01, "酒場の中でも、1 マスが外と同じ大きさに見える", { outdoors, indoors });
+  }
   await shot("tavern-inside");
-  await walk(outside.tile);
+  await walk(outside);
   check(await page.waitFor('window.whereAmI()?.map === "town"'), "酒場を出る");
   if (shots) {
     await page.resize({ width: 2200, height: 2500, deviceScaleFactor: 1, mobile: false });
     await sleep(1200);
+    // 3D では地図の左上を起点に正方形を切り出せないので、画面をそのまま撮る。
+    if (is3D) return page.screenshot(shots + "/town.png", 2200, 2500);
     const origin = await page.evaluate<{x: number; y: number}>("window.tileOnScreen({x:0,y:0})");
     const result = await page.send("Page.captureScreenshot", {
       format: "png", clip: { x: Math.round(origin.x - 22), y: Math.round(origin.y - 22), width: 2200, height: 2200, scale: 1 },
@@ -206,7 +217,7 @@ async function screen(port: number): Promise<void> {
 
 addMembers([me]);
 try {
-  await withChrome("check-harbor", screen);
+  await withTownChrome("check-harbor", screen);
 } finally {
   removeMembers([me]);
 }

@@ -1,8 +1,10 @@
 import type { ServerMessage, Visitor } from "@nutmeg/shared";
-import { flatTown, Page, withChrome } from "./browser.ts";
+import { selectTown, Page, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { type LocalMember as Member, addMembers, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
+
+const townPage = selectTown();
 
 // 段階 6 の終わりの条件（2 人が町に出入りすると、どちらの画面でも、今日来た人と時刻が出る。画面を消して 1 分で戻っても、
 // 行は増えない。記録を切った人は、一覧に出ない）を確かめる。サーバーの受け持ちは仮のメンバーの WebSocket で、
@@ -229,7 +231,7 @@ async function closePanel(page: Page): Promise<void> {
 
 async function screen(port: number, town: string, m: Member, a: Member, b: Member, c: Member): Promise<void> {
   const page = await Page.open(port);
-  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
+  await page.loading(() => page.send("Page.navigate", { url: townPage(PAGE_URL) }));
   const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
@@ -240,6 +242,7 @@ async function screen(port: number, town: string, m: Member, a: Member, b: Membe
   await page.click("#enter");
   check(await page.waitFor(OPEN), "ログインの Cookie と町の Cookie で開くと、その町に画面がつながる");
 
+  await page.townReady();
   const visitors = await openPanel(page);
   const shown = await rows(page);
   const row = (x: Member) => shown.find((r) => r.id === x.id);
@@ -333,7 +336,7 @@ async function main(): Promise<void> {
   try {
     const town = freshTown();
     peers.push(...(await server(town, a, b, c)));
-    await withChrome("check-visits", (port) => screen(port, town, m, a, b, c));
+    await withTownChrome("check-visits", (port) => screen(port, town, m, a, b, c));
   } finally {
     await Promise.all(peers.map((peer) => peer.close()));
     removeMembers([a, b, c, m]);

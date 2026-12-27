@@ -3,30 +3,22 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSy
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import type { ServerMessage, StampId, Tile } from "@nutmeg/shared";
+import type { ServerMessage, Tile } from "@nutmeg/shared";
+import type { AvatarOnScreen } from "../client/src/town-screen.ts";
 import { PING, PONG } from "../shared/src/heartbeat.ts";
+import { OUTDOOR } from "./town.ts";
 import { within } from "./peer.ts";
 
 // 確かめるスクリプトが、ヘッドレスの Chrome で画面を開き、DevTools から操作して読むための道具。
 
 export const TIMEOUT_MS = 5000;
-// 船で着いてから、船着場に降りるまで（shared/src/voyage.ts の VOYAGE_MS。2D の町では SAIL_MS と STEP_MS）より長く。
-const ARRIVAL_MS = 8000;
 const TAP_TRIES = 5;
 // ページを読み込んで、load が来るまで。Vite の開発サーバーは、初めて読むときに依存をまとめるので長めに取る。
 const LOAD_MS = 30_000;
 
 export type MessageOf<T extends ServerMessage["t"]> = Extract<ServerMessage, { t: T }>;
 export type Point = { x: number; y: number };
-// ページ（CSS px）の上に描かれた丸と、その頭の上に今見えている吹き出し（下の端の真ん中と上の端）とスタンプ（下の端の真ん中）。
-export type AvatarOnScreen = {
-  memberId: string;
-  name: string;
-  body: Point;
-  radius: number;
-  bubble: (Point & { text: string; top: number; left: number; right: number }) | null;
-  stamp: (Point & { stampId: StampId; emoji: string; hasImage: boolean }) | null;
-};
+export type { AvatarOnScreen } from "../client/src/town-screen.ts";
 // ページ（CSS px）の上での、町のマスの大きさと位置。topBarBottom は、上の端のつながり具合と「メニュー」の段・町にいる人の段の下の端。
 // talkBarTop は、下の端の吹き出しを打つ欄の上の端。
 export type View = { tilePx: number; width: number; height: number; topBarBottom: number; talkBarTop: number; at: (tile: Tile) => Point };
@@ -78,8 +70,19 @@ export async function devToolsPort(profile: string): Promise<number> {
 type CdpMessage = { id?: number; method?: string; params?: unknown; result?: unknown; error?: { message: string } };
 type Frame = { response: { payloadData: string } };
 
-// 2D の町（Phaser）で開く URL。画面の座標を 2D の町で読むスクリプトは、これで開く（印がなければ 3D の町になる。client/src/main.ts）。
-export const flatTown = (origin: string): string => new URL("/?town3d=0", origin).href;
+// 対象の確かめの冒頭で一度だけ呼ぶ。3D は本番と同じく印を付けずに開く。
+const town = process.env.TOWN ?? "3d";
+export const is3D = town === "3d";
+export function selectTown() {
+  if (!is3D && town !== "2d") throw new Error("TOWN には 2d か 3d を指定する");
+  console.log(`${town.toUpperCase()} の町で確かめる`);
+  return (origin: string) => new URL(is3D ? "/" : "/?town3d=0", origin).href;
+}
+
+// check-town3d と同じく、ヘッドレスの Chrome でも WebGL を使う。
+export function withTownChrome(name: string, run: (port: number) => Promise<void>, flags: string[] = []) {
+  return withChrome(name, run, is3D ? [...flags, "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"] : flags);
+}
 
 export class Page {
   private readonly ws: WebSocket;
@@ -225,13 +228,32 @@ export class Page {
     await this.tap(center);
   }
 
+  // 3D を描けず 2D に切り替わった場合も、指定した町の成功には数えない。
+  async townReady(): Promise<void> {
+    const ready = is3D
+      ? "window.town3d?.settled() && !window.display3d.closeUp().reading && window.display3d.canWalk() && window.loading.over"
+      : "!window.town3d && window.avatarsOnScreen?.().length && !window.arrivalOnScreen()";
+    if (!await this.waitFor(`window.whereAmI?.() && typeof window.drawnAt === "number" && ${ready}`, 40000))
+      throw new Error(`${town} の町で歩けるようにならない`);
+    if (is3D && !await this.waitFor("window.townWorld.lots().length && window.townWorld.ready() !== null", 60000))
+      throw new Error("町を建て終わらない");
+  }
+
+  // whereAmI は四捨五入したマス。次の操作の前に、実際に描いた位置が到着するまで待つ。
+  atTile(memberId: string, tile: Tile, timeoutMs = TIMEOUT_MS): Promise<boolean> {
+    return this.waitFor(`(() => {
+      const body = window.avatarsOnScreen().find(a => a.memberId === ${JSON.stringify(memberId)})?.body;
+      const goal = window.tileOnScreen(${JSON.stringify(tile)});
+      return body && Math.hypot(body.x - goal.x, body.y - goal.y) < 1;
+    })()`, timeoutMs);
+  }
+
   // standing のマスが画面に映り、カメラが止まるまで待ち、マスがページのどこに描かれるかを返す。
   // 画面は開発中だけ、マスの真ん中の位置を返す tileOnScreen を window に置く（client/src/town-scene.ts）。
   async view(standing: Tile): Promise<View | undefined> {
-    // 船で着いたときは、船着場に降りるまでカメラが船を追って動く（client/src/town-scene.ts の arrivalOnScreen）。
-    await this.waitFor(`!window.arrivalOnScreen?.() || window.arrivalOnScreen().landed`, ARRIVAL_MS);
+    await this.townReady();
     const read = () => {
-      const tiles = [standing, { x: standing.x + 1, y: standing.y + 1 }];
+      const tiles = [standing, { x: standing.x + 1, y: standing.y }];
       return this.evaluate<Point[] | null>(`window.tileOnScreen ? ${JSON.stringify(tiles)}.map(window.tileOnScreen) : null`);
     };
     const deadline = Date.now() + TIMEOUT_MS;
@@ -248,6 +270,12 @@ export class Page {
       const shown = here !== undefined && here.x > 0 && here.y > 0 && here.x < size.width && here.y < size.height;
       if (shown && next !== undefined && isDeepStrictEqual(now, last)) {
         const tilePx = next.x - here.x;
+        // 3D は奥行きと丘の高さでマスの位置が変わる。候補を探す前に全マスを同じカメラで投影する。
+        if (is3D) {
+          const rows = await this.evaluate<Point[][]>(`Array.from({length:${OUTDOOR.height}}, (_, y) =>
+            Array.from({length:${OUTDOOR.width}}, (_, x) => window.tileOnScreen({x,y})))`);
+          return { tilePx, ...size, at: ({ x, y }) => rows[y]![x]! };
+        }
         const at = (tile: Tile) => ({ x: here.x + (tile.x - standing.x) * tilePx, y: here.y + (tile.y - standing.y) * tilePx });
         return { tilePx, ...size, at };
       }

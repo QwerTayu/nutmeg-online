@@ -1,11 +1,14 @@
+import type { PlazaOnScreen } from "../client/src/town-screen.ts";
 import type { Facility, ServerMessage, Tile, TileRect } from "@nutmeg/shared";
 import { findPath } from "../client/src/path.ts";
-import { type AvatarOnScreen, flatTown, Page, tappable, TIMEOUT_MS, type View, withChrome } from "./browser.ts";
+import { type AvatarOnScreen, is3D, selectTown, Page, tappable, TIMEOUT_MS, type View, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { type LocalMember as Member, addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { type MessageOf, Peer, check, sleep } from "./peer.ts";
 import { type Actor, type FakeKind, fakeEvent, postWebhook } from "./webhook.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
+
+const townPage = selectTown();
 
 // 段階 4 の終わりの条件（希望した人が PR をマージすると、町にいる人の画面で設備の段が上がり、速報が出る。
 // 希望していない人の活動は数えない）を、署名した偽の webhook で確かめる。サーバーの受け持ちは仮のメンバーの WebSocket で、
@@ -215,11 +218,6 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
 
 // 画面が開発中だけ置く window.plazaOnScreen が返す、鐘楼の札・進み具合の棒・モニターの文と、ページの上の位置（CSS px）。
 type Box = { left: number; top: number; right: number; bottom: number };
-// scroll は、モニターの文をどれだけ上に送っているか（町の px）と、いちばん下まで読んだときの値。
-type PlazaOnScreen = {
-  facility: Box & { label: string; bar: number };
-  monitor: Box & { text: string; scroll: { offset: number; max: number } };
-};
 
 const OPEN = `document.getElementById("status").dataset.status === "open"`;
 const MENU_SHOWN = `!document.getElementById("menu").hidden`;
@@ -267,12 +265,12 @@ async function neighbours(page: Page, m: Member, town: string, view: View): Prom
     .map((dx) => ({ x: PLAZA_VIEWPOINT.x + dx, y: PLAZA_VIEWPOINT.y }))
     .find((tile) => OUTDOOR.walkable(tile) && tappable(view, tile));
   const path = bFrom && beside && findPath(OUTDOOR, bFrom, beside);
-  check(path != null, "自分の丸のとなりに、B が歩いて立てるマスが映っている", { bFrom, beside });
+  check(beside !== undefined && path != null, "自分の丸のとなりに、B が歩いて立てるマスが映っている", { bFrom, beside });
   if (path.length > 1) {
     b.send({ t: "move", map: OUTDOOR.id, path });
-    const moved = await b.next("moved", (message) => message.memberId === bId);
-    await sleep(((moved.motion.path.length - 1) / moved.motion.speed) * 1000 + 300);
+    await b.next("moved", (message) => message.memberId === bId);
   }
+  check(await page.atTile(bId, beside, 15000), "B がとなりのマスに着く");
   await page.click("#say");
   await page.send("Input.insertText", { text: "となりの人と話す" });
   await page.pressEnter();
@@ -288,8 +286,8 @@ async function neighbours(page: Page, m: Member, town: string, view: View): Prom
   );
   check(
     theirs.bubble.y <= mine.bubble.top &&
-      Math.abs(theirs.bubble.x - theirs.body.x) < 1 &&
-      Math.abs(mine.bubble.x - mine.body.x) < 1,
+      Math.abs(theirs.bubble.x - theirs.headX) < 1 &&
+      Math.abs(mine.bubble.x - mine.headX) < 1,
     "あとから話した B の吹き出しが、自分の吹き出しの上に積まれ、どちらのしっぽも話した人の真上にある",
     { mine, theirs },
   );
@@ -324,7 +322,7 @@ async function walkToPlaza(town: string, m: Member): Promise<void> {
 async function screen(port: number, town: string, m: Member, latestNews: string): Promise<void> {
   await walkToPlaza(town, m);
   const page = await Page.open(port);
-  await page.loading(() => page.send("Page.navigate", { url: flatTown(PAGE_URL) }));
+  await page.loading(() => page.send("Page.navigate", { url: townPage(PAGE_URL) }));
   const session = signedSession({ memberId: m.id, login: m.login, name: m.name });
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const) {
     await page.send("Network.setCookie", { name, value, url: PAGE_URL, httpOnly: true, sameSite: "Lax" });
@@ -354,22 +352,25 @@ async function screen(port: number, town: string, m: Member, latestNews: string)
     "広場のモニターに、いちばん新しい速報が出る",
     { monitor: before.monitor, latestNews },
   );
-  const { tower, monitor } = TOWN.structures;
-  const monitorTiles = rectOnScreen(monitor, view);
-  check(
-    (["left", "top", "right", "bottom"] as const).every((side) => Math.abs(before.monitor[side] - monitorTiles[side]) <= 1),
-    "モニターは、地図の monitor の四角（歩けないマス）いっぱいに描かれる",
-    { drawn: before.monitor, tiles: monitorTiles },
-  );
-  const towerTiles = rectOnScreen(tower, view);
-  check(
-    before.facility.left >= towerTiles.left &&
-      before.facility.right <= towerTiles.right &&
-      before.facility.top >= towerTiles.top &&
-      before.facility.bottom <= towerTiles.bottom,
-    "鐘楼は、札と棒も含めて、地図の tower の四角（歩けないマス）の中に描かれる",
-    { drawn: before.facility, tiles: towerTiles },
-  );
+  // 3D は地面に対して掲示板が立ち、鐘楼の札を塔の手前に置く。地面の四角と一致するのは 2D だけ。
+  if (!is3D) {
+    const { tower, monitor } = TOWN.structures;
+    const monitorTiles = rectOnScreen(monitor, view);
+    check(
+      (["left", "top", "right", "bottom"] as const).every((side) => Math.abs(before.monitor[side] - monitorTiles[side]) <= 1),
+      "モニターは、地図の monitor の四角（歩けないマス）いっぱいに描かれる",
+      { drawn: before.monitor, tiles: monitorTiles },
+    );
+    const towerTiles = rectOnScreen(tower, view);
+    check(
+      before.facility.left >= towerTiles.left &&
+        before.facility.right <= towerTiles.right &&
+        before.facility.top >= towerTiles.top &&
+        before.facility.bottom <= towerTiles.bottom,
+      "鐘楼は、札と棒も含めて、地図の tower の四角（歩けないマス）の中に描かれる",
+      { drawn: before.facility, tiles: towerTiles },
+    );
+  }
   await tapStructures(page, m.id, view);
   if (PLAZA_SCREENSHOT !== undefined) {
     await page.screenshot(PLAZA_SCREENSHOT);
@@ -476,12 +477,21 @@ async function scrollMonitor(page: Page, m: Member, town: string): Promise<void>
   await page.tap(middle);
   check(await notWalked(), "モニターをタップしても、自分の丸は歩かない");
 
+  // 3D ではタップで掲示板に寄る。元の位置に戻ってから同じ面を送る。
+  if (is3D) {
+    check(await page.waitFor("window.display3d.closeUp().still", 10000), "掲示板に寄る");
+    await page.click("#board-back");
+    await page.townReady();
+  }
   await page.wheel(middle, 2000);
+  await page.waitFor(`${MONITOR}.scroll.offset === ${MONITOR}.scroll.max`);
   const wheeled = (await plaza(page))?.monitor.scroll;
   check(wheeled !== undefined && wheeled.offset === wheeled.max, "モニターの上でホイールを下に回すと、いちばん古い速報まで送る", wheeled);
 
   // 下を読んでいる間に速報が届いても、読んでいる行は動かない（上に足された分だけ送る）。
-  await page.wheel(middle, -Math.ceil(wheeled.max / 2));
+  // 3D の offset は板の絵の px。ホイールは CSS px なので、画面の高さから送り幅を決める。
+  await page.wheel(middle, -Math.ceil(is3D ? (bottom - top) / 2 : wheeled.max / 2));
+  check(await page.waitFor(`${MONITOR}.scroll.offset < ${wheeled.max}`), "途中の速報まで戻る");
   const reading = (await plaza(page))?.monitor.scroll;
   await send("push", actor(m), Date.now() + MINUTE_MS, town);
   check((await page.next("grew")) !== undefined, "下を読んでいる間に、新しい速報が届く");
@@ -555,7 +565,7 @@ async function main(): Promise<void> {
   try {
     const town = freshTown();
     const latestNews = await counting(town, a, c);
-    await withChrome("check-grow", (port) => screen(port, town, m, latestNews));
+    await withTownChrome("check-grow", (port) => screen(port, town, m, latestNews));
     await finishing(freshTown(), c);
   } finally {
     removeMembers([a, c, m]);

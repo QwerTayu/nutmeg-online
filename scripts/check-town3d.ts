@@ -69,7 +69,7 @@ async function withoutWebGL(port: number): Promise<void> {
   const shown = () => page.evaluate<{ toast: string; error: string }>(
     '({ toast: document.getElementById("toast").textContent, error: document.getElementById("startup-error").textContent })',
   );
-  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "2D の町の画面で開く", await shown());
+  check(await page.waitFor("window.town3d === undefined && typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "2D の町の画面で開く", await shown());
   const { toast, error } = await shown();
   check(toast.includes("WebGL") && error === "", "3D で描けないわけを出し、立ち上げのエラーは出さない", { toast, error });
   check(await page.evaluate<boolean>('getComputedStyle(document.getElementById("turn")).display === "none"'), "回すボタンは出さない");
@@ -81,7 +81,7 @@ async function notLoaded(port: number): Promise<void> {
   const page = await Page.open(port, "about:blank");
   await page.send("Network.setBlockedURLs", { urls: ["*/src/town3d.ts*"] });
   await open(page, "3D を読み込めない端末");
-  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "3D を読み込めなくても、2D の町の画面で開く");
+  check(await page.waitFor("window.town3d === undefined && typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 15000), "3D を読み込めなくても、2D の町の画面で開く");
   const { toast, error } = await page.evaluate<{ toast: string; error: string }>(
     '({ toast: document.getElementById("toast").textContent, error: document.getElementById("startup-error").textContent })',
   );
@@ -120,7 +120,7 @@ async function notBuilt(port: number): Promise<void> {
   const page = await Page.open(port, "about:blank");
   await page.send("Page.addScriptToEvaluateOnNewDocument", { source: 'document.addEventListener("DOMContentLoaded", () => document.getElementById("turn-left").remove())' });
   await open(page, "3D を組み立てられない端末");
-  check(await page.waitFor("typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 30000), "3D の町を組み立てられなくても、2D の町の画面で開く");
+  check(await page.waitFor("window.town3d === undefined && typeof window.avatarsOnScreen === 'function' && window.avatarsOnScreen().length > 0", 30000), "3D の町を組み立てられなくても、2D の町の画面で開く");
   check(await page.evaluate<boolean>('document.getElementById("startup-error").textContent === "" && document.querySelectorAll("#game canvas").length === 1'), "作りかけの 3D の画面も、立ち上げのエラーも残らない");
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
@@ -306,12 +306,12 @@ async function loadingScreen(port: number): Promise<void> {
 
   await page.send("Network.setBlockedURLs", { urls: ["*/src/town3d.ts*"] });
   await go();
-  check((await page.waitFor("window.avatarsOnScreen?.().length > 0", 30000)) && isDeepStrictEqual(await events(), ["show", "end"]) && (await cleared()), "3D を描けずに 2D の町を出したときも、町が出たら開く", await log());
+  check((await page.waitFor("window.town3d === undefined && window.avatarsOnScreen?.().length > 0", 30000)) && isDeepStrictEqual(await events(), ["show", "end"]) && (await cleared()), "3D を描けずに 2D の町を出したときも、町が出たら開く", await log());
   await page.send("Network.setBlockedURLs", { urls: [] });
   // 2D の町になった端末では、先に出さない。
   await page.evaluate(`localStorage.setItem(${JSON.stringify(CAME_KEY)}, "1")`);
   await go(new URL("/?town3d=0", url).href);
-  check((await page.waitFor("window.avatarsOnScreen?.().length > 0", 30000)) && (await events()).length === 0, "?town3d=0 で開いた人には、船の画面を出さない", await log());
+  check((await page.waitFor("window.town3d === undefined && window.avatarsOnScreen?.().length > 0", 30000)) && (await events()).length === 0, "?town3d=0 で開いた人には、船の画面を出さない", await log());
 
   // 2D の町で開くと、3D の町に入った印は消える。もう一度付けて、先に出す端末にする。
   await page.evaluate(`localStorage.setItem(${JSON.stringify(CAME_KEY)}, "1")`);

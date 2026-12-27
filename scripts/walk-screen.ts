@@ -1,7 +1,9 @@
-import { flatTown, Page } from "./browser.ts";
+import { selectTown, Page } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { TOWN } from "./town.ts";
+
+const townPage = selectTown();
 
 const town = freshTown();
 const url = process.env.HARBOR_URL ?? "http://localhost:5173";
@@ -31,7 +33,8 @@ export async function enter(port: number, memberId: typeof you) {
       }
     }`,
   });
-  await page.loading(() => page.send("Page.navigate", { url: flatTown(url) }));
+  await page.loading(() => page.send("Page.navigate", { url: townPage(url) }));
+  await page.townReady();
   check((await page.next("snapshot")) !== undefined && await page.waitFor("window.avatarsOnScreen?.().length && !window.arrivalOnScreen()", 10000), "船から降りた");
   return page;
 }
@@ -44,11 +47,7 @@ export async function verifyStop(page: Page, other: Page, tile: typeof TOWN.spaw
   const last = motion?.path.at(-1);
   check(last?.x === tile.x && last.y === tile.y, "サーバーの停止先が一致する");
   for (const screen of [page, other]) {
-    check(await screen.waitFor(`(() => {
-      const body = window.avatarsOnScreen().find(a => a.memberId === "${you}")?.body;
-      const goal = window.tileOnScreen(${JSON.stringify(tile)});
-      return body && Math.hypot(body.x - goal.x, body.y - goal.y) < 1;
-    })()`), "画面の丸が停止先にいる");
+    check(await screen.atTile(you, tile), "画面の丸が停止先にいる");
   }
 }
 

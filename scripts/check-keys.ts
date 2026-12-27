@@ -1,6 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { distance, positionAt } from "../shared/src/motion.ts";
-import { Page, withChrome } from "./browser.ts";
+import { Page, withTownChrome } from "./browser.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
@@ -57,6 +57,7 @@ async function walk(page: Page, other: Page) {
   check(stop !== undefined && stop.x === 23.1875 && page.movesSent === beforeTurn + 4, "押す、曲がる、離すたびに1通");
   await verifyStop(page, other, stop);
   await page.loading(() => page.send("Page.reload"));
+  await page.townReady();
   const saved = (await page.next("snapshot"))?.members.find(m => m.memberId === you);
   check(isDeepStrictEqual(saved?.motion.path, [stop]), "読み込み直しても小数の停止位置にいる");
   await verifyStop(page, other, stop);
@@ -97,7 +98,7 @@ async function walk(page: Page, other: Page) {
   check(await page.evaluate<boolean>('document.querySelector("#say").value === "wasd"') && page.movesSent === before, "ひとことの入力中は歩かない");
 }
 
-await withChrome("keys", async port => {
+await withTownChrome("keys", async port => {
   const page = await enter(port, you);
-  await withChrome("watch", async second => walk(page, await enter(second, freshMemberId())));
+  await withTownChrome("watch", async second => walk(page, await enter(second, freshMemberId())));
 });

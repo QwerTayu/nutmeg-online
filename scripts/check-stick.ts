@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { Page, withChrome } from "./browser.ts";
+import { Page, withTownChrome } from "./browser.ts";
 import { freshMemberId } from "./dev-session.ts";
 import { check, sleep } from "./peer.ts";
 import { OUTDOOR } from "./town.ts";
@@ -16,6 +16,7 @@ async function walk(page: Page, other: Page) {
   await page.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
   const reload = async () => {
     await page.loading(() => page.send("Page.reload"));
+    await page.townReady();
     check(!!await page.next("snapshot") && await page.waitFor("window.avatarsOnScreen?.().length"), "町に入った");
   };
   await reload();
@@ -51,11 +52,7 @@ async function walk(page: Page, other: Page) {
   type Tile = { x: number; y: number };
   const onScreen = (tile: Tile) => page.evaluate<{ x: number; y: number }>(`window.tileOnScreen(${JSON.stringify(tile)})`);
   // 自分の丸が tile の上に描かれるまで待つ。
-  const reach = (tile: Tile) => page.waitFor(`(() => {
-    const body = window.avatarsOnScreen().find(a => a.memberId === "${you}")?.body;
-    const target = window.tileOnScreen(${JSON.stringify(tile)});
-    return body && Math.hypot(body.x - target.x, body.y - target.y) < 1;
-  })()`, 10000);
+  const reach = (tile: Tile) => page.atTile(you, tile, 10000);
 
   async function destination(tx: number, ty: number) {
     await page.click("#minimap");
@@ -162,7 +159,7 @@ async function walk(page: Page, other: Page) {
   check((await motion()).at(-1)?.x === 22, "マウスのクリックで歩く");
 }
 
-await withChrome("stick", async port => {
+await withTownChrome("stick", async port => {
   const page = await enter(port, you);
-  await withChrome("watch", async second => walk(page, await enter(second, freshMemberId())));
+  await withTownChrome("watch", async second => walk(page, await enter(second, freshMemberId())));
 });
