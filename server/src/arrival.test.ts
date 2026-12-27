@@ -1,6 +1,6 @@
 import { workshopAt, withWorkshops, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
-import { type StoredSpot, arrivalOf, clearRoute } from "./arrival";
+import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
 
 test("工房が建つと、区画内の人と保存位置、区画を通る道を歩けるマスに戻す", () => {
   const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
@@ -11,6 +11,13 @@ test("工房が建つと、区画内の人と保存位置、区画を通る道�
   expect(clearRoute(town, [site], person, 100).motion.path).toEqual([outside]);
   expect(arrivalOf(town, stored(OUTDOOR.id, tile))).toEqual({ spot: { map: OUTDOOR.id, tile: outside }, byShip: false });
   expect(clearRoute(town, [site], { ...person, motion: { ...person.motion, path: [outside, tile] } }, 50).motion.path).toEqual([outside]);
+});
+
+test("曲がり続けている間は間を空けて保存し、止まったときは必ず保存する", () => {
+  const turn = [{ x: 1, y: 1 }, { x: 3, y: 2 }] as const, stop = [{ x: 1, y: 1 }] as const;
+  expect(savesSpot(turn, 1000, 1000 + SAVE_EVERY_MS - 1)).toBe(false);
+  expect(savesSpot(turn, 1000, 1000 + SAVE_EVERY_MS)).toBe(true);
+  expect(savesSpot(stop, 1000, 1001)).toBe(true);
 });
 
 const SPAWN = TOWN.spawn.tile;

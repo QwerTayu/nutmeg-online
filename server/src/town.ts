@@ -29,7 +29,7 @@ import {
   mapOf, standingAt,
   receivedWalk,
 } from "@nutmeg/shared";
-import { type StoredSpot, arrivalOf, clearRoute } from "./arrival";
+import { type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
 import { BOT_TICK_MS, type Bot, advance, arrive, botTiles, botCount } from "./bots";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
@@ -67,6 +67,9 @@ const CLOSE_ABNORMAL = 1006;
 type Attachment = {
   readonly lastMoveAt?: number;
   readonly presence: Presence;
+  // 最後に位置を保存した時刻と、そのあとに変わった、まだ保存していない行き先（savesSpot）。
+  readonly savedAt: number;
+  readonly unsaved?: Spot | undefined;
   // つないだ時刻。まだ ping を受けていない socket が黙って死んだかを、ここから数える。
   readonly acceptedAt: number;
   // 連投の上限を数える、受け付けた吹き出しとスタンプの時刻。保存しない。
@@ -118,7 +121,10 @@ export class Town extends DurableObject<Env> {
 
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
     const previous = this.openSockets(memberId);
-    for (const old of previous) old.close(CLOSE_REPLACED, "replaced");
+    for (const old of previous) {
+      this.saveRest(old);
+      old.close(CLOSE_REPLACED, "replaced");
+    }
 
     // 保存したところに立てなければ、船で船着場に着かせ、そのマスで書き直す。
     const workshops = this.workshops(guilds);
@@ -129,7 +135,7 @@ export class Town extends DurableObject<Env> {
     const pair = new WebSocketPair();
     const socket = pair[1];
     this.ctx.acceptWebSocket(socket, [memberId]);
-    socket.serializeAttachment({ presence, acceptedAt: now, talk: [] } satisfies Attachment);
+    socket.serializeAttachment({ presence, savedAt: now, acceptedAt: now, talk: [] } satisfies Attachment);
     if (record !== null) this.visits.enter(memberId, name, record, now);
     // now は D1 を読む前の時刻なので、船が出る時刻には使わない。
     const boarded = byShip ? board(this.voyage, memberId, Date.now()) : null;
@@ -193,8 +199,11 @@ export class Town extends DurableObject<Env> {
           return;
         }
         const { map, motion } = walked.placed;
-        ws.serializeAttachment({ ...me, lastMoveAt: at, presence: { ...me.presence, map, motion } } satisfies Attachment);
-        this.storeSpot(memberId, walked.rest);
+        const save = savesSpot(message.path, me.savedAt, now);
+        ws.serializeAttachment({
+          ...me, lastMoveAt: at, presence: { ...me.presence, map, motion }, savedAt: save ? now : me.savedAt, unsaved: save ? undefined : walked.rest,
+        } satisfies Attachment);
+        if (save) this.storeSpot(memberId, walked.rest);
         this.broadcast({ t: "moved", memberId, map, motion, ...reply });
         return;
       }
@@ -297,7 +306,7 @@ export class Town extends DurableObject<Env> {
       const attachment = ws.deserializeAttachment() as Attachment;
       const presence = move(attachment.presence);
       if (presence === attachment.presence) continue;
-      ws.serializeAttachment({ ...attachment, presence });
+      ws.serializeAttachment({ ...attachment, presence, unsaved: undefined } satisfies Attachment);
       this.storeSpot(presence.memberId, { map: presence.map, tile: presence.motion.path[0] });
     }
     const bots = this.bots();
@@ -400,6 +409,7 @@ export class Town extends DurableObject<Env> {
     const { memberId } = (ws.deserializeAttachment() as Attachment).presence;
     // 同じ人がほかの socket でつなぎ直していれば、まだ町にいる。
     if (this.openSockets(memberId).some((other) => other !== ws)) return;
+    this.saveRest(ws);
     this.visits.leave(memberId, Date.now());
     this.broadcast({ t: "left", memberId });
     if (!this.openSockets().some(other => other !== ws)) {
@@ -415,6 +425,14 @@ export class Town extends DurableObject<Env> {
       .exec<StoredSpot>("SELECT layout, map, x, y FROM positions WHERE member_id = ?", memberId)
       .toArray();
     return row ?? null;
+  }
+
+  // まだ保存していない行き先があれば、保存する。2 回呼んでもよい。
+  private saveRest(ws: WebSocket): void {
+    const { unsaved, ...me } = ws.deserializeAttachment() as Attachment;
+    if (unsaved === undefined) return;
+    ws.serializeAttachment(me satisfies Attachment);
+    this.storeSpot(me.presence.memberId, unsaved);
   }
 
   private storeSpot(memberId: MemberId, { map, tile }: Spot): void {
