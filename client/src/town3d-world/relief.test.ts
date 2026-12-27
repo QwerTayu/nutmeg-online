@@ -1,11 +1,11 @@
-import { OUTDOOR, type Tile, WORLD_SCALE } from "@nutmeg/shared";
+import { type MapId, OUTDOOR, type Tile, WORLD_SCALE } from "@nutmeg/shared";
 import { PerspectiveCamera, Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { findPath } from "../path";
 import { FOCUS_HEIGHT, FOV, TURN, cameraDistance, cameraOffset, tileAtScreen } from "../view3d";
 import { Cutaway, buried } from "./cutaway";
 import { hillEdges, stairs } from "./land";
-import { HILL, HILL_ROWS, RELIEF, STAIRS, TILES, feetAt, floorAt, kindAt } from "./relief";
+import { ARENA_RELIEF, HILL, HILL_ROWS, RELIEF, STAIRS, TILES, feetAt, floorAt, kindAt } from "./relief";
 
 const TILE = WORLD_SCALE.voxelsPerTile;
 const tiles = Array.from({ length: TILES * TILES }, (_, i): Tile => ({ x: i % TILES, y: Math.floor(i / TILES) }));
@@ -17,6 +17,31 @@ function seenFrom(tile: Tile, turns: number, height = 844): { camera: Perspectiv
   camera.updateMatrixWorld();
   return { camera, feet };
 }
+
+describe("円形闘技場", () => {
+  const arena = "arena" as MapId;
+
+  test("舞台と客席の境の前後 6 ボクセルで足元が連続して上下する", () => {
+    for (const [x, y, dx, dy, high, low] of [[10, 5, 0, 1, 10, 0], [2, 10, 1, 0, 32, 24]] as const) {
+      const height = (d: number) => feetAt(arena, { x: x + dx * (0.5 + d / TILE), y: y + dy * (0.5 + d / TILE) }).y;
+      expect(height(-6)).toBeCloseTo(high, 10);
+      expect(height(6)).toBeCloseTo(low, 10);
+      for (let d = -6; d < 6; d++) expect(Math.abs(height(d + 1) - height(d))).toBeLessThan(1);
+    }
+  });
+
+  test("舞台の上と、手前の面を押すと、どちらも舞台を選ぶ", () => {
+    const tile = { x: 10, y: 5 }, stage = feetAt(arena, tile);
+    const camera = new PerspectiveCamera(FOV, 1, 4, 9000);
+    camera.position.copy(stage).add(new Vector3(0, 100, 200));
+    camera.lookAt(stage);
+    camera.updateMatrixWorld();
+    for (const point of [stage.clone(), stage.clone().add(new Vector3(0, -5, TILE / 2))]) {
+      const at = point.project(camera);
+      expect(tileAtScreen(camera, at.x, at.y, ARENA_RELIEF)).toEqual(tile);
+    }
+  });
+});
 
 describe("地面の高さ", () => {
   test("となりのマスへ歩くとき、足元の高さが急に変わるところはない", () => {
