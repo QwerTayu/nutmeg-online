@@ -3,7 +3,7 @@ import {
   type Town, tilesIn, positionAt, mapOf, standingAt, tileAhead, tileOf, walk, walkEndsAt,
 } from "@nutmeg/shared";
 
-import { outsideWorkshop } from "./arrival";
+import { outsideBuilding } from "./arrival";
 
 export const BOT_TICK_MS = 15_000;
 
@@ -38,7 +38,7 @@ const openTiles = (map: TownMap): Tile[] => tilesIn({ x: 0, y: 0, width: map.wid
 
 export function arrive(count: number, now: number, random: Random, saved: Tile[] = [], town: Town = TOWN): Bot[] {
   const map = mapOf(town, town.spawn.map);
-  saved = saved.map(p => outsideWorkshop(town, p));
+  saved = saved.map(p => outsideBuilding(town, p));
   const valid = standable(map);
   const choices = openTiles(map).filter(p => !saved.some(t => same(t, p)));
   return NAMES.slice(0, count).map((name, i) => {

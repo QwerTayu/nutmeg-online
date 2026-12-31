@@ -2,6 +2,17 @@ import { workshopAt, withWorkshops, standingAt, type MemberId, type MapId, OUTDO
 import { describe, expect, test } from "vitest";
 import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
 
+test("図書館が建つ前の区画の全マス（扉を含む）から人を屋外の地面に戻す", () => {
+  const map = mapOf(TOWN, TOWN.spawn.map);
+  for (let y = 16; y <= 21; y++) for (let x = 35; x <= 40; x++) {
+    const { spot } = arrivalOf(TOWN, stored("town", { x, y }));
+    expect(spot.map).toBe(map.id);
+    const tile = spot.tile;
+    expect(map.walkable(tile)).toBe(true);
+    expect(map.doors.map(d => d.tile)).not.toContainEqual(tile);
+  }
+});
+
 test("工房が建つと、区画内の人と保存位置、区画を通る道を歩けるマスに戻す", () => {
   const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
   const site = mapOf(town, OUTDOOR.id).lots.find(l => l.name === "工房 4")!;

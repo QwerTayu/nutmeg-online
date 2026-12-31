@@ -144,7 +144,7 @@ const LOTS: readonly Lot[] = [
   { name: "灯台", rect: { x: 43, y: 44, width: 4, height: 4 }, built: false },
   { name: "酒場", rect: { x: 7, y: 20, width: 6, height: 6 }, built: true },
   { name: "学舎", rect: { x: 1, y: 20, width: 5, height: 6 }, built: false },
-  { name: "図書館", rect: { x: 35, y: 16, width: 6, height: 6 }, built: false },
+  { name: "図書館", rect: { x: 35, y: 16, width: 6, height: 6 }, built: true },
   { name: "住宅街", rect: { x: 2, y: 3, width: 10, height: 8 }, built: false },
   { name: "円形闘技場", rect: { x: 14, y: 1, width: 9, height: 9 }, built: true },
   { name: "評議会の館・石碑", rect: { x: 30, y: 4, width: 7, height: 7 }, built: false },
@@ -197,6 +197,7 @@ function onCape({ x, y }: Tile): boolean {
   return y >= SEA_TOP && ((x + 0.5 - CAPE.cx) / CAPE.rx) ** 2 + ((y + 0.5 - CAPE.top) / CAPE.ry) ** 2 <= 1;
 }
 
+const LIBRARY_DOOR = { x: 38, y: 21 };
 const ARENA_DOOR = { x: 18, y: 9 };
 
 function paintTown(): Ground {
@@ -228,6 +229,7 @@ function paintTown(): Ground {
     ground.fill({ x, y: y + height - 1, width, height: 1 }, "facade");
   }
   ground.put({ x: 10, y: 25 }, "door");
+  ground.put(LIBRARY_DOOR, "door");
   ground.put(ARENA_DOOR, "door");
   ground.put(OFFICE_DOOR, "door");
   ground.fill(PIER, "pier");
@@ -246,6 +248,20 @@ function paintTown(): Ground {
   ]) {
     ground.put(tile, "rock");
   }
+  return ground;
+}
+
+function paintLibrary(): Ground {
+  const ground = new Ground(16, 11, "floor");
+  ground.fill({ x: 0, y: 0, width: 16, height: 2 }, "wall");
+  // 本棚と閲覧机。椅子と敷物の上は歩ける。
+  for (const y of [4, 7]) for (const x of [1, 12])
+    ground.fill({ x, y, width: 3, height: 1 }, "counter");
+  for (const y of [5, 8]) ground.fill({ x: 6, y, width: 4, height: 1 }, "counter");
+  // はしご、地球儀、書見台、鉢
+  for (const [x, y] of [[3, 2], [12, 2], [5, 3], [10, 3], [7, 3], [8, 3], [0, 10], [15, 10]] as const)
+    ground.put({ x, y }, "counter");
+  ground.put({ x: 8, y: 10 }, "door");
   return ground;
 }
 
@@ -470,9 +486,17 @@ const MAPS: readonly MapSpec[] = [
     regions: TOWN_REGIONS,
     doors: [{ name: "港の案内所", tile: OFFICE_DOOR, map: "harbor-office", to: { x: OFFICE_EXIT.x, y: OFFICE_EXIT.y - 1 } },
       { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } },
+      { name: "図書館", tile: LIBRARY_DOOR, map: "library", to: { x: 8, y: 9 } },
       { name: "円形闘技場", tile: ARENA_DOOR, map: "arena", to: { x: 10, y: 19 } }],
     lots: LOTS,
     harbor: { spawn: SPAWN, berth: BERTH, structures: STRUCTURES },
+  },
+  {
+    id: "library",
+    width: 16, height: 11, ground: paintLibrary().cells,
+    regions: [{ name: "図書館", bgm: "library", rects: [{ x: 0, y: 0, width: 16, height: 11 }] }],
+    doors: [{ name: "外へ", tile: { x: 8, y: 10 }, map: "town", to: { x: LIBRARY_DOOR.x, y: LIBRARY_DOOR.y + 1 } }],
+    lots: [],
   },
   {
     id: "arena",
