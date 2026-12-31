@@ -23,9 +23,9 @@ function nearestGround(town: Town, point: Tile, id = town.spawn.map): Tile {
     .reduce((best, p) => distance(p) < distance(best) ? p : best);
 }
 
-export function outsideWorkshop(town: Town, tile: Tile): Tile {
+export function outsideBuilding(town: Town, tile: Tile): Tile {
   const lots = mapOf(town, town.spawn.map).lots;
-  return lots.some(l => l.built && l.name.startsWith("工房 ") && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
+  return lots.some(l => l.built && (l.name.startsWith("工房 ") || l.name === "市場・商館") && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
 }
 
 export function clearRoute(town: Town, built: readonly Lot[], person: Presence, now: number): Presence {
@@ -49,7 +49,7 @@ export function arrivalOf(town: Town, stored: StoredSpot | null, random: () => n
   const map = stored !== null && stored.layout === town.layout ? mapIdIn(town, stored.map) : null;
   if (stored !== null && map !== null) {
     const saved = { x: stored.x, y: stored.y };
-    const tile = map === town.spawn.map ? outsideWorkshop(town, saved) : saved;
+    const tile = map === town.spawn.map ? outsideBuilding(town, saved) : saved;
     if (map.startsWith("workshop-") && onGrid(saved)) {
       return { spot: { map, tile: nearestGround(town, saved, map) }, byShip: false };
     }

@@ -140,7 +140,7 @@ const WORKSHOPS: readonly Lot[] = plots.map(([x, y], i) => ({
 }));
 const LOTS: readonly Lot[] = [
   { name: "港の案内所", rect: { x: 24, y: 30, width: 6, height: 6 }, built: true },
-  { name: "市場・商館", rect: { x: 24, y: 39, width: 10, height: 4 }, built: false },
+  { name: "市場・商館", rect: { x: 24, y: 39, width: 10, height: 4 }, built: true },
   { name: "灯台", rect: { x: 43, y: 44, width: 4, height: 4 }, built: false },
   { name: "酒場", rect: { x: 7, y: 20, width: 6, height: 6 }, built: true },
   { name: "学舎", rect: { x: 1, y: 20, width: 5, height: 6 }, built: false },
@@ -197,6 +197,7 @@ function onCape({ x, y }: Tile): boolean {
   return y >= SEA_TOP && ((x + 0.5 - CAPE.cx) / CAPE.rx) ** 2 + ((y + 0.5 - CAPE.top) / CAPE.ry) ** 2 <= 1;
 }
 
+const MARKET_DOOR = { x: 28, y: 42 };
 const ARENA_DOOR = { x: 18, y: 9 };
 
 function paintTown(): Ground {
@@ -228,6 +229,7 @@ function paintTown(): Ground {
     ground.fill({ x, y: y + height - 1, width, height: 1 }, "facade");
   }
   ground.put({ x: 10, y: 25 }, "door");
+  ground.put(MARKET_DOOR, "door");
   ground.put(ARENA_DOOR, "door");
   ground.put(OFFICE_DOOR, "door");
   ground.fill(PIER, "pier");
@@ -246,6 +248,18 @@ function paintTown(): Ground {
   ]) {
     ground.put(tile, "rock");
   }
+  return ground;
+}
+
+function paintMarket(): Ground {
+  const ground = new Ground(16, 9, "floor");
+  ground.fill({ x: 0, y: 0, width: 16, height: 1 }, "wall");
+  // 売り台と柱、奥のカウンター、中央の天秤、左右の交易品。
+  for (const [x, y, width, height] of [
+    [0, 1, 6, 2], [10, 1, 6, 2], [7, 2, 2, 1], [6, 5, 4, 2],
+    [1, 4, 3, 2], [12, 4, 3, 2], [1, 7, 2, 1], [12, 7, 4, 1],
+  ] as const) ground.fill({ x, y, width, height }, "counter");
+  ground.put({ x: 8, y: 8 }, "door");
   return ground;
 }
 
@@ -470,9 +484,17 @@ const MAPS: readonly MapSpec[] = [
     regions: TOWN_REGIONS,
     doors: [{ name: "港の案内所", tile: OFFICE_DOOR, map: "harbor-office", to: { x: OFFICE_EXIT.x, y: OFFICE_EXIT.y - 1 } },
       { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } },
+      { name: "市場・商館", tile: MARKET_DOOR, map: "market", to: { x: 8, y: 7 } },
       { name: "円形闘技場", tile: ARENA_DOOR, map: "arena", to: { x: 10, y: 19 } }],
     lots: LOTS,
     harbor: { spawn: SPAWN, berth: BERTH, structures: STRUCTURES },
+  },
+  {
+    id: "market",
+    width: 16, height: 9, ground: paintMarket().cells,
+    regions: [{ name: "市場・商館", bgm: "market", rects: [{ x: 0, y: 0, width: 16, height: 9 }] }],
+    doors: [{ name: "外へ", tile: { x: 8, y: 8 }, map: "town", to: { x: MARKET_DOOR.x, y: MARKET_DOOR.y + 1 } }],
+    lots: [],
   },
   {
     id: "arena",
