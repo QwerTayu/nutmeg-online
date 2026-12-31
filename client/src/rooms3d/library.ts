@@ -1,11 +1,10 @@
 import { WORLD_SCALE } from "@nutmeg/shared";
-import { type Cull, type Placement, Grid, hash } from "../voxel/grid";
+import { type Placement, Grid, hash } from "../voxel/grid";
 import { mod, planks, plaster, type Skin } from "../voxel/kit";
 import * as F from "./furniture";
-import { doorway, floor, front, lampOn, loose, put, wall, wood, type RoomPlan } from "./rooms";
+import { doorway, floor, front, lampOn, loose, put, seenFromAbove, wall, wood, type RoomPlan } from "./rooms";
 
 // 見本（PR #11 の halls.js と fittings.js）を写したもの。
-const omitBottom: Cull = (_x, _z, _nx, ny) => ny < 0;
 const T = WORLD_SCALE.voxelsPerTile;
 
 function ladder(h: number): Grid {
@@ -121,11 +120,7 @@ export function library(): RoomPlan {
   put(room, F.plant(1), 0.7 * T, 0, 10.3 * T);
   put(room, F.plant(3), 15.3 * T, 0, 10.3 * T);
   doorway(room, 8.5, D);
-  // カメラは常に上にあるので、棚板や家具の下面は描かない。
-  const visible = parts.map(({ pieces, ...part }) => ({
-    ...part, pieces: pieces.map(piece => ({ ...piece, cull: omitBottom })),
-  }));
-  return { parts: visible, glows: [
+  return { parts: seenFromAbove(parts), glows: [
     { at: [4 * T, 60, 4 * T], power: 0.9 },
     { at: [12 * T, 60, 4 * T], power: 0.9 },
     { at: [8 * T, 60, 9 * T], power: 0.9 },

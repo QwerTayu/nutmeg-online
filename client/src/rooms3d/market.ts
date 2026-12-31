@@ -3,7 +3,7 @@ import { Grid, type PaintAt, hash, mod, q } from "../voxel/grid";
 import { lime, plaster, planks } from "../voxel/kit";
 import { cargo } from "../town3d-world/harbor";
 import { banner, boardFrame, column, counter, disc, plank, rug } from "./furniture";
-import { type RoomPlan, doorway, floor, front, lampOn, loose, put, wall } from "./rooms";
+import { type RoomPlan, doorway, floor, front, lampOn, loose, put, seenFromAbove, wall } from "./rooms";
 
 // 見本（PR #11 の fittings.js と extras.js）から、市場に並ぶ品と天秤を写したもの。
 const ball = (g: Grid, cx: number, cy: number, cz: number, r: number, c: PaintAt) => {
@@ -349,7 +349,7 @@ export function market(): RoomPlan {
   stand(sacks(1), 14.8, 7.7, 1, 0.3);
   doorway(room, 8.5, 9);
   return {
-    parts,
+    parts: seenFromAbove(parts),
     glows: [
       { at: [3 * T, 60, 5 * T], power: 1 },
       { at: [13 * T, 60, 5 * T], power: 1 },

@@ -129,6 +129,10 @@ function divider(x: number, z0: number, z1: number, skin: Skin): Part {
   return part;
 }
 
+// カメラは常に上にあるので、棚板や家具の下面は描かない。
+export const seenFromAbove = (parts: readonly Part[]): Part[] =>
+  parts.map(part => ({ ...part, pieces: part.pieces.map(piece => ({ ...piece, cull: (_x: number, _z: number, _nx: number, ny: number) => ny < 0 })) }));
+
 // 手前の出口。手前の壁を消しているあいだも残る、敷居と短い石の柱、赤い敷物。x は出口のマスの真ん中、z は柱を立てる床の縁（どちらもマス）。
 // step は、縁の外に石段を付けるか（案内所は、出口のマスが石段の代わりに張り出している）。
 export function doorway(room: Part, x: number, z: number, step = true): void {
