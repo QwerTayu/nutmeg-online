@@ -1,3 +1,4 @@
+import { drawLibrary } from "./library";
 import type { TownScreen } from "./town-screen";
 import { drawArena } from "./arena";
 import { drawTavern } from "./tavern";
@@ -420,6 +421,7 @@ export class TownScene extends Phaser.Scene {
     if (tileset === null) throw new Error(`町の地図 ${map.id} に、タイルセット placeholder がない`);
     tilemap.createLayer("ground", tileset, origin.x, origin.y);
 
+    if (map.id === "library") return drawLibrary(this, origin.x, origin.y, true);
     if (map.id === "arena") return drawArena(this, origin.x, origin.y, true);
     if (map.id === "tavern") return drawTavern(this, origin.x, origin.y, true);
     const named = new Set<string>();
@@ -443,6 +445,10 @@ export class TownScene extends Phaser.Scene {
         drawArena(this, box.left, box.top, false);
         this.drawBuildingName({ ...box, top: box.top + TILE_PX }, lot);
         continue;
+      }
+      if (lot.name === "図書館") {
+        const box = this.boxOf(map, lot);
+        drawLibrary(this, box.left, box.top, false);
       }
       if (lot.name === "酒場") {
         const box = this.boxOf(map, lot);
