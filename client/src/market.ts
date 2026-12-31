@@ -80,12 +80,14 @@ function interior(rect: Rect): void {
     if (w > 3) rect(131 - w, 94 + y, w * 2 - 6, 1, color("stone", 1));
   }
   scales(rect, 128, 79, 18);
-  for (const [x, y, c] of [[37, 78, green], [37, 120, red], [219, 78, sea], [219, 120, red]] as const) {
-    rect(x - 22, y - 12, 44, 24, gold);
-    rect(x - 21, y - 11, 42, 22, c);
-    for (let i = 0; i < 3; i++) {
-      rect(x - 16 + i * 11, y - 7 + i % 2, 10, 14, i % 2 ? wood : cream);
-      rect(x - 12 + i * 11, y - 7 + i % 2, 2, 14, dark);
+  // 左下だけは、となりを歩けるように 2 マスの幅に収める。
+  for (const [x, y, c, n] of [[37, 78, green, 3], [32, 120, red, 2], [219, 78, sea, 3], [219, 120, red, 3]] as const) {
+    const half = n === 3 ? 22 : 16;
+    rect(x - half, y - 12, half * 2, 24, gold);
+    rect(x - half + 1, y - 11, half * 2 - 2, 22, c);
+    for (let i = 0; i < n; i++) {
+      rect(x - half + 6 + i * 11, y - 7 + i % 2, 10, 14, i % 2 ? wood : cream);
+      rect(x - half + 10 + i * 11, y - 7 + i % 2, 2, 14, dark);
     }
   }
   rect(128, 128, 16, 16, red);
