@@ -17,7 +17,7 @@ const at = (x: number, y: number, height = floorAt(x * TILE, y * TILE), turn = 0
 export const centerOf = ({ x, y, width, height }: TileRect): readonly [x: number, z: number] => [(x + width / 2) * TILE, (y + height / 2) * TILE];
 
 // 建っている建物の作り方。town.json の区画の名前で引く。工房は、ギルドから作る（world.ts）。
-export const BUILDINGS: Readonly<Record<string, Recipe>> = { "酒場": ["tavern"], "港の案内所": ["office"] };
+export const BUILDINGS: Readonly<Record<string, Recipe>> = { "円形闘技場": ["arena"], "酒場": ["tavern"], "港の案内所": ["office"] };
 // 工房の区画の番号。工房の区画でなければ null。
 export const plotOf = (lot: Lot): number | null => {
   const plot = /^工房 (\d+)$/.exec(lot.name)?.[1];

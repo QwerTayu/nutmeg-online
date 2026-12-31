@@ -1,3 +1,4 @@
+import { arena } from "./arena";
 import { Color } from "three";
 import { type Ramp, colorHex } from "@nutmeg/shared";
 import { packRoom } from "../rooms3d/pack";
@@ -6,15 +7,15 @@ import { belfry, board, cypress, flowers, hedge, lamp, sign, tree } from "../vox
 import { GUILD_PAINT, type WorkshopStyle, mirrored, office, site, siteBoard, tavern, workshop } from "./buildings";
 import { boat, bunting, caravel, cargo, crag, farHouse, farTree, gull, jetty, pole } from "./harbor";
 import { beach, carpet, hillWall, outskirts, pierEdge, quay, shoreline, stairs, turf } from "./land";
-import { type PackedShape, type Tint, joinShapes, packShape } from "./shape";
+import { type GridPiece, type PackedShape, packPieces, type Tint, joinShapes, packShape } from "./shape";
 
 // 町と部屋を組み立てる仕事の一覧。どれも、渡した値だけから決まり、Worker とのあいだで写せる値を返す（builder.ts）。
 
 // 置く物の名前ごとの、格子の作り方。
 export const GRIDS = {
-  tavern, office, board, belfry, tree, cypress, lamp, sign, flowers,
+  arena, tavern, office, board, belfry, tree, cypress, lamp, sign, flowers,
   caravel, boat, pole, cargo, gull, bunting, crag, farHouse, farTree, quay, beach, pierEdge, jetty, hillWall, stairs, hedge,
-} satisfies Record<string, (...args: never[]) => Grid>;
+} satisfies Record<string, (...args: never[]) => Grid | GridPiece[]>;
 type Grids = typeof GRIDS;
 export type GridName = keyof Grids;
 // 作り方と、その引数。["belfry", 5] のように書く。
@@ -27,9 +28,16 @@ export function guildRamp(hex: string): Ramp {
   return [mix(dark, 0.62), mix(dark, 0.34), mix(base, 0), mix(light, 0.3)];
 }
 
+export function gridsOf([name, ...args]: Recipe): Grid | GridPiece[] {
+  return (GRIDS[name] as (...a: unknown[]) => Grid | GridPiece[])(...args);
+}
+
 export const JOBS = {
   // 掲示板は、押すとカメラが正面から寄る（client/src/display3d/board-pose.ts）ので、下を向いた面も残す。
-  shape: ([name, ...args]: Recipe): PackedShape => packShape((GRIDS[name] as (...a: unknown[]) => Grid)(...args), {}, name === "board"),
+  shape: (recipe: Recipe): PackedShape => {
+    const grids = gridsOf(recipe);
+    return Array.isArray(grids) ? packPieces(grids) : packShape(grids, {}, recipe[0] === "board");
+  },
   // west なら左右を裏返す（扉のマスが右に寄る工房）。
   workshop: (style: WorkshopStyle, guild: string, west: boolean): PackedShape => {
     const grid = workshop(style), tint: Tint = { [GUILD_PAINT]: guildRamp(guild) };

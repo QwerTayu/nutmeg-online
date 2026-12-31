@@ -14,7 +14,7 @@ import { type Grid, type VoxelGroup, type VoxelMaterials, color, createMaterials
 
 export type PackedPart = {
   readonly kind: keyof VoxelMaterials;
-  readonly position: Int16Array<ArrayBuffer>;
+  readonly position: Int16Array<ArrayBuffer> | Float32Array<ArrayBuffer>;
   readonly normal: Int8Array<ArrayBuffer>;
   readonly color: Uint16Array<ArrayBuffer>;
   readonly index: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
@@ -64,7 +64,7 @@ function tinted(name: string, tint: Tint): Color | null {
 
 // solidify が作った形から、見えない四角を除く。頂点は 1 つ 20 バイト（solidify のままなら 36 バイト）にする。
 // 四角は 1 つの建物に数万枚あるので、四角ごとに配列を作らずに数える。open が null なら、どの四角も除かない。
-function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint): PackedPart | null {
+function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint, hide?: Seam): PackedPart | null {
   const pos = from.getAttribute("position").array, nor = from.getAttribute("normal").array, col = from.getAttribute("color").array, index = from.getIndex()!.array;
   const { min: [x0, y0, z0], size: [w, h, d], names, data } = grid, quads = pos.length / 12;
   const keep = new Uint32Array(quads);
@@ -72,6 +72,7 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
   for (let quad = 0; quad < quads; quad++) {
     // 四角の、1 つ目の角と、向かいの角（v + 6）。
     const v = quad * 12, up = nor[v + 1]!;
+    if (hide?.(pos[v]!, pos[v + 2]!, nor[v]!)) continue;
     if (open === null) {
       keep[kept++] = quad;
       continue;
@@ -124,32 +125,85 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
 
 const KINDS = ["solid", "glow", "pane"] as const;
 // 格子 1 つを、町に置く形の頂点にする。whole なら、見下ろすカメラから見えない面も残す。
-export function packShape(grid: Grid, tint: Tint = {}, whole = false): PackedShape {
+export function packShape(grid: Grid, tint: Tint = {}, whole = false, hide?: Seam): PackedShape {
   const materials = createMaterials(), group = solidify(grid, materials), open = whole ? null : openCells(grid), parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
-    const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint);
+    const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint, hide);
     if (part !== null) parts.push(part);
   }
   return { parts, faces: parts.reduce((sum, { index }) => sum + index.length / 6, 0), bulk: bulkOf(grid) };
 }
-// 2 つの形を 1 つにする。描く回数を増やさないため。かさは、1 つ目のものを使う。
-export function joinShapes(a: PackedShape, b: PackedShape): PackedShape {
+// 同じ材質の頂点と面を一度に連結する。かさは先頭のものを使う。
+export function joinShapes(a: PackedShape, ...others: PackedShape[]): PackedShape {
+  const shapes = [a, ...others], all = shapes.flatMap(shape => shape.parts);
   const parts = KINDS.flatMap((kind): PackedPart[] => {
-    const list = [...a.parts, ...b.parts].filter(part => part.kind === kind), [first, second] = list;
-    if (first === undefined || second === undefined) return list;
-    const base = first.position.length / 4, index = new Uint32Array(first.index.length + second.index.length);
-    index.set(first.index);
-    second.index.forEach((v, i) => { index[first.index.length + i] = v + base; });
-    const position = new Int16Array(first.position.length + second.position.length), normal = new Int8Array(position.length), tone = new Uint16Array(position.length);
-    for (const [to, one, two] of [[position, first.position, second.position], [normal, first.normal, second.normal], [tone, first.color, second.color]] as const) {
-      to.set(one);
-      to.set(two, one.length);
+    const list = all.filter(part => part.kind === kind);
+    if (list.length < 2) return list;
+    const size = list.reduce((sum, p) => sum + p.position.length, 0);
+    const position = list.some(p => p.position instanceof Float32Array) ? new Float32Array(size) : new Int16Array(size);
+    const normal = new Int8Array(size), tone = new Uint16Array(size);
+    const index = new Uint32Array(list.reduce((sum, p) => sum + p.index.length, 0));
+    let at = 0, next = 0;
+    for (const part of list) {
+      position.set(part.position, at);
+      normal.set(part.normal, at);
+      tone.set(part.color, at);
+      for (const i of part.index) index[next++] = i + at / 4;
+      at += part.position.length;
     }
     return [{ kind, position, normal, color: tone, index }];
   });
-  return { parts, faces: a.faces + b.faces, bulk: a.bulk };
+  return { parts, faces: shapes.reduce((sum, shape) => sum + shape.faces, 0), bulk: a.bulk };
 }
+
+type Seam = (x: number, z: number, nx: number) => boolean;
+export type GridPiece = readonly [grid: Grid, x?: number, y?: number, z?: number, turn?: number, hide?: Seam | undefined];
+
+// 見本（PR #11 の arena.js の bake）。継ぎ目は回す前に判定する。
+// 斜めの面と重なりを避ける微小な高さの差を保つため、ここだけ頂点を小数にする。
+export function packPieces(pieces: readonly GridPiece[]): PackedShape {
+  const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+  const shapes = pieces.map(([grid, x = 0, y = 0, z = 0, turn = 0, hide]) => {
+    const c = Math.cos(turn), s = Math.sin(turn), shape = packShape(grid, {}, false, hide);
+    const parts = shape.parts.map(part => {
+      const { position: p, normal: n } = part, position = new Float32Array(p);
+      for (let i = 0; i < p.length; i += 4) {
+        position[i] = x + c * p[i]! + s * p[i + 2]!;
+        position[i + 1] = y + p[i + 1]!;
+        position[i + 2] = z - s * p[i]! + c * p[i + 2]!;
+        const nx = n[i]!, nz = n[i + 2]!;
+        n[i] = Math.round(c * nx + s * nz);
+        n[i + 2] = Math.round(-s * nx + c * nz);
+        for (let k = 0; k < 3; k++) {
+          low[k] = Math.min(low[k]!, position[i + k]!);
+          high[k] = Math.max(high[k]!, position[i + k]!);
+        }
+      }
+      return { ...part, position };
+    });
+    return { ...shape, parts };
+  });
+  const [first, ...rest] = shapes;
+  if (!first) throw new Error("組み合わせる格子がない");
+  // 回したボクセルの中心を粗い格子に写す。輪の中の空間を埋めない。
+  const min = low.map(Math.floor) as [number, number, number], max = high.map(Math.ceil) as [number, number, number];
+  const cells = max.map((v, i) => Math.ceil((v - min[i]!) / BULK)) as [number, number, number];
+  const full = new Uint8Array(cells[0] * cells[1] * cells[2]);
+  for (const [grid, x = 0, y = 0, z = 0, turn = 0] of pieces) {
+    const c = Math.cos(turn), s = Math.sin(turn), [w, , d] = grid.size;
+    grid.data.forEach((id, i) => {
+      if (!id) return;
+      const u = grid.min[0] + i % w + 0.5, v = grid.min[2] + Math.floor(i / w) % d + 0.5;
+      const a = Math.floor((x + c * u + s * v - min[0]) / BULK);
+      const b = Math.floor((y + grid.min[1] + Math.floor(i / (w * d)) + 0.5 - min[1]) / BULK);
+      const e = Math.floor((z - s * u + c * v - min[2]) / BULK);
+      full[(b * cells[2] + e) * cells[0] + a] = 1;
+    });
+  }
+  return { ...joinShapes(first, ...rest), bulk: { min, max, cells, full } };
+}
+
 // packShape の頂点を、置ける形にする。中身は、塗り方の種類ごとに 1 つの Mesh（solidify と同じ）。
 export function unpackShape({ parts, faces }: PackedShape, materials: VoxelMaterials): VoxelGroup {
   const group: VoxelGroup = Object.assign(new Group(), { faces });

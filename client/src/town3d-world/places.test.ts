@@ -6,7 +6,8 @@ import { type WorkshopStyle, mirrored, site, siteBoard, workshop } from "./build
 import { SIZE, TILES, floorAt } from "./relief";
 import { BOARD, BUILDINGS, TOWER, centerOf, plotOf, scattered } from "./places";
 import { matrixOf } from "./scatter";
-import { GRIDS, type Recipe } from "./shapes";
+import { blockedAt } from "./shape";
+import { gridsOf, JOBS, type Recipe } from "./shapes";
 
 const TILE = WORLD_SCALE.voxelsPerTile;
 // 人の体が通る高さ。足首より低い物（縄・縁石）は、またいで通る。
@@ -14,7 +15,11 @@ const ANKLE = 5, HEAD = 34;
 // 体の芯の半幅（ボクセル）。体の端が、道ばたの鉢などに少し触れるのは許す。
 const CORE = 4;
 
-const gridOf = ([name, ...args]: Recipe): Grid => (GRIDS[name] as (...a: unknown[]) => Grid)(...args);
+function gridOf(recipe: Recipe): Grid {
+  const grid = gridsOf(recipe);
+  if (Array.isArray(grid)) throw new Error("単独の格子ではない");
+  return grid;
+}
 
 // 町を真上から見て、そこに立つ人の体の高さに物があるところ。1 ボクセルに 1 つ。花と葉は、分けて通るので数えない。
 class Plan {
@@ -57,8 +62,12 @@ describe("町に置いた物", () => {
     for (const [recipe, [x, z]] of [[["board"], BOARD], [["belfry", 0], TOWER], [["belfry", 5], TOWER]] as const) plan.put(gridOf(recipe), [[x, 0, z]]);
     for (const lot of map.lots) {
       const [x, z] = centerOf(lot), shop = shops.find(({ plot }) => plot === plotOf(lot));
-      const grids = !lot.built ? [site(lot.width, lot.height), siteBoard(lot.width, lot.height)] : [shop === undefined ? gridOf(BUILDINGS[lot.name]!) : workshopAt(lot, styleOf(shop))];
-      for (const grid of grids) plan.put(grid, [[x, floorAt(x, z), z]]);
+      const grids = !lot.built ? [site(lot.width, lot.height), siteBoard(lot.width, lot.height)] : [shop === undefined ? gridsOf(BUILDINGS[lot.name]!) : workshopAt(lot, styleOf(shop))];
+      for (const grid of grids) {
+        if (Array.isArray(grid)) {
+          for (const [part, dx = 0, dy = 0, dz = 0, turn = 0] of grid) plan.put(part, [[x + dx, floorAt(x, z) + dy, z + dz, turn]]);
+        } else plan.put(grid, [[x, floorAt(x, z), z]]);
+      }
     }
     expect(blocked(plan, map)).toEqual([]);
   });
@@ -87,5 +96,43 @@ describe("扉のマスの真ん前に、扉がある", () => {
     for (const lot of lots) for (const kind of ["shop", "shed"] as const) for (const level of [1, 2, 3]) {
       expectDoor(workshopAt(lot, { kind, level, mat: "ochre", seed: 1 }), lot, map.doors.find(({ tile }) => holds(lot, tile))!.tile, 26);
     }
+  });
+});
+
+describe("円形闘技場", () => {
+  const lot = OUTDOOR.lots.find(l => l.name === "円形闘技場")!;
+  const recipe = BUILDINGS[lot.name]!, [cx, cz] = centerOf(lot);
+
+  test("丘の区画に収まり、扉の中央に立つ半径6、背32の人に当たらない", () => {
+    const door = OUTDOOR.doors.find(d => holds(lot, d.tile))!.tile;
+    const x = (door.x + 0.5) * TILE - cx, z = (door.y + 0.5) * TILE - cz;
+    const pieces = gridsOf(recipe);
+    if (!Array.isArray(pieces)) throw new Error("輪を作る格子がない");
+    let hits = 0, outside = 0;
+    for (const [grid, dx = 0, dy = 0, dz = 0, turn = 0] of pieces) {
+      const [w, , d] = grid.size, c = Math.cos(turn), s = Math.sin(turn);
+      // 人の中心を部品の座標に戻し、円と各ボクセルの四角の距離を測る。
+      const u = (x - dx) * c - (z - dz) * s, v = (x - dx) * s + (z - dz) * c;
+      const extent = (Math.abs(c) + Math.abs(s)) / 2;
+      grid.data.forEach((id, i) => {
+        if (!id) return;
+        const a = grid.min[0] + i % w + 0.5, b = grid.min[2] + Math.floor(i / w) % d + 0.5;
+        if (Math.abs(dx + c * a + s * b) + extent > lot.width * TILE / 2 ||
+            Math.abs(dz - s * a + c * b) + extent > lot.height * TILE / 2) outside++;
+        const y = dy + grid.min[1] + Math.floor(i / (w * d));
+        // 石畳の上面（高さ1、面の重なりを避けるずれ0.03）から上。
+        if (y + 1 > 1.03 && y < 33.03 && Math.hypot(Math.max(0, Math.abs(u - a) - 0.5), Math.max(0, Math.abs(v - b) - 0.5)) < 6) hits++;
+      });
+    }
+    expect(outside).toBe(0);
+    expect(hits).toBe(0);
+  });
+
+  test("材質ごとにまとめ、壁は視線を遮り、起重機の横の空間は遮らない", () => {
+    const { parts, bulk } = JOBS.shape(recipe);
+    expect(parts.map(p => p.kind)).toEqual(["solid", "glow", "pane"]);
+    expect(bulk.min[1]).toBe(0);
+    expect(blockedAt(bulk, new Vector3(0, 20, -110), new Vector3(0, 20, -40))).not.toBeNull();
+    expect(blockedAt(bulk, new Vector3(0, 20, -30), new Vector3(0, 20, -10))).toBeNull();
   });
 });
