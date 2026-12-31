@@ -86,7 +86,7 @@ function expectDoor(grid: Grid, lot: Lot, door: Tile, wall: number): void {
   for (let u = x - CORE; u < x + CORE; u++) expect(depth(u), `${lot.name} の扉の ${u}`).toBeLessThan(wall);
 }
 describe("扉のマスの真ん前に、扉がある", () => {
-  test.each([["酒場", 60], ["港の案内所", 56]] as const)("%s", (name, front) => {
+  test.each([["図書館", 61], ["酒場", 60], ["港の案内所", 56]] as const)("%s", (name, front) => {
     const lot = OUTDOOR.lots.find(l => l.name === name)!, door = OUTDOOR.doors.find(({ tile }) => holds(lot, tile))!;
     expectDoor(gridOf(BUILDINGS[name]!), lot, door.tile, front);
   });
