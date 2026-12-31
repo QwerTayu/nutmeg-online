@@ -1821,7 +1821,8 @@ async function weight(port: number): Promise<void> {
   const still = await perFrame();
   check(Math.max(...still) <= 3, "立ち止まっている間に毎フレーム GPU に送る表は、動く物の 3 つだけ", still);
   const { triangles } = await page.evaluate<{ triangles: number }>("({ triangles: window.town3d.info().triangles })");
-  check(triangles < 230_000, `広場に 1 人で立っているときの三角形 ${triangles} 個`, triangles);
+  // 闘技場が建ってから 29.5 万個。広場からも見える。
+  check(triangles < 330_000, `広場に 1 人で立っているときの三角形 ${triangles} 個`, triangles);
   await page.click("#turn-right");
   const turned = await perFrame();
   check(Math.max(...turned) > 3, "カメラを回すと、映る木や街灯を並べ直して送る", turned);
