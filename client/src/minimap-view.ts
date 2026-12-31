@@ -55,7 +55,7 @@ export class Minimap {
     this.chart.append(drawMap());
     const labels = new Map<string, [number, number]>([
       ["丘", [4, 1]], ["広場", [36, 42]], ["船着場", [4, 78]],
-      ["市場通り", [47, 80]], ["岬", [84, 90]], ["工房通り", [85, 50]],
+      ["市場通り", [47, 71]], ["岬", [84, 90]], ["工房通り", [85, 50]],
     ]);
     const label = (name: string, x: number, y: number) => {
       const span = document.createElement("span");
