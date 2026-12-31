@@ -1,9 +1,11 @@
 import { library } from "./library";
 import { arenaLevel, TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { feetAt } from "../town3d-world/relief";
 import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { market as marketOutside } from "../town3d-world/market";
+import { Grid } from "../voxel/grid";
 import { market } from "./market";
 import { arena } from "./arena";
 import { chair, stool } from "./furniture";
@@ -56,6 +58,22 @@ const cases: [string, () => RoomPlan, TownMap][] = [
     (s): [string, () => RoomPlan, TownMap] => [`工房 ${s.kind} ${s.stage} 段 ${s.members} 人`, () => workshop(s), mapOf(withWorkshops(TOWN, [s]), workshopId(4))],
   ),
 ];
+
+// 格子の外に置こうとした、色のあるボクセルを数える。
+function clipped(build: () => unknown): number {
+  let out = 0;
+  const { set } = Grid.prototype, spy = vi.spyOn(Grid.prototype, "set").mockImplementation(function (this: Grid, x, y, z, paint) {
+    if (paint && this.at(x, y, z) < 0) out++;
+    return set.call(this, x, y, z, paint);
+  });
+  build();
+  spy.mockRestore();
+  return out;
+}
+
+test("市場の中と外の形が、格子の端で切れない", () => {
+  expect([clipped(market), clipped(marketOutside)]).toEqual([0, 0]);
+});
 
 describe.each(cases)("%s", (_, plan, map) => {
   const built = plan(), ring = map.id === "arena";

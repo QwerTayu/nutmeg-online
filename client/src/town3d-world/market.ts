@@ -35,7 +35,7 @@ export function market(): Grid {
   for (const s of ["E", "W"] as const) {
     const f = side(g, b, s);
     for (const u of [-24, 0, 24]) win(f, u - 4, 51, { kind: "point", shut: "sea" });
-    door(f, -4, { w: 20, h: 34 });
+    door(f, -4, { w: 20, h: 34, steps: 0 });
   }
   const N = side(g, b, "N");
   for (let i = 0; i < 8; i++) {

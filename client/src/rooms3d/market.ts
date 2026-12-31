@@ -230,7 +230,7 @@ function materials(): Grid {
 }
 
 function balance(): Grid {
-  const g = new Grid(-34, 0, -24, 34, 76, 24);
+  const g = new Grid(-38, 0, -24, 37, 76, 24);
   disc(g, 0, 0, 23, 0, 2, (x, y, z) => (y === 2 ? (Math.hypot(x + 0.5, z + 0.5) > 20 ? "lime:2.75" : "red:1.75") : "lime:1.5"));
   disc(g, 0, 0, 16, 3, 7, (x, y) => (y === 7 ? "lime:2.75" : "lime:2"));
   disc(g, 0, 0, 9, 8, 10, (_, y) => (y === 10 ? "gold:2.25" : "gold:1.5"));
