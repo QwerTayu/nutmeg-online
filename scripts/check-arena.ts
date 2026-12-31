@@ -71,12 +71,30 @@ async function screen(port: number, friend: Peer): Promise<void> {
       check(await page.atTile(me, stop, 12000), `(${stop.x}, ${stop.y}) に着く（高さ ${arenaLevel(stop.x, stop.y)}）`);
     }
   };
+  // 3D の町では、今いる所で 1 周回し、どの向きでも自分の体の半分以上が見えることと、描く量を確かめる。
+  const around = async (what: string) => {
+    if (!(await page.evaluate<boolean>("window.town3d !== undefined"))) return;
+    const seen: number[] = [], calls: number[] = [], triangles: number[] = [];
+    for (let k = 0; k < 8; k++) {
+      await page.click("#turn-right");
+      await sleep(900);
+      seen.push(await page.evaluate<number>("window.town3d.room().seen"));
+      const drawn = await page.evaluate<{ calls: number; triangles: number }>("(({ calls, triangles }) => ({ calls, triangles }))(window.town3d.info())");
+      calls.push(drawn.calls);
+      triangles.push(drawn.triangles);
+      if (k % 2 === 1 && k < 7) await shot(`${what}-${(k + 1) * 45}`);
+    }
+    check(seen.every((n) => n >= 0.5), `${what}: 8 方向のどこから見ても、自分が隠れない`, seen);
+    check(Math.max(...calls) < 100 && Math.max(...triangles) < 550_000, `${what}: 描く量は、多い向きで ${Math.max(...calls)} 回、三角形 ${Math.max(...triangles)} 個`, { calls, triangles });
+  };
   await route([{ x: 10, y: 15 }, { x: 8, y: 11 }, { x: 5, y: 10 }, TOP], "客席のいちばん上");
   await shot("seat");
+  await around("客席");
   await route([{ x: 6, y: 9 }, { x: 10, y: 7 }, STAGE], "舞台");
   friend.send({ t: "say", text: "よく見えるよ" });
   check(await page.avatarUntil(other, (a) => a.bubble?.text === "よく見えるよ") !== undefined, "舞台から、砂の床の人のひとことが見える");
   await shot("stage");
+  await around("舞台");
   await route([{ x: 10, y: 9 }, { x: 10, y: 14 }, door.to.tile], "門");
   await step(exit.tile, "外への扉");
   check(await page.waitFor(`window.whereAmI()?.map === "${OUTDOOR.id}"`, 10000), "町に出る");

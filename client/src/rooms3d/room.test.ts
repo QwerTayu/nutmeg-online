@@ -63,6 +63,15 @@ describe("Room", () => {
     return { all, gone };
   }
 
+  test("段の上に立つ人の見えている割合は、その段の高さから測る", () => {
+    // 闘技場の西の客席の 4 段目（高さ 32）に立ち、舞台の側から見る。
+    const room = new Room(packRoom("arena")), me = new Vector3(2.5 * 23, 32 + 6, 10.5 * 23), eye = cameraOffset((6 * Math.PI) / 4, 556).add(me);
+    room.group.updateMatrixWorld(true);
+    room.look(eye, me);
+    expect(room.seen(eye, me)).toBe(1);
+    room.dispose();
+  });
+
   test("片付けると、形・材質・看板の絵を全部捨てる。透かした材質も残さない", () => {
     const shop: Workshop = { plot: 4, name: "見本", kind: "PJ", stage: 2, members: 5, color: "#c25547", built: 0, progress: 0 };
     const room = new Room(packRoom(shop)), plain = track(room);

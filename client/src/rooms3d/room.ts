@@ -16,6 +16,7 @@ import {
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { color, createMaterials, lamps } from "../voxel/grid";
 import { font, text } from "../voxel/news";
+import { FOCUS_HEIGHT } from "../view3d";
 import type { PackedPart, PackedRoom, PackedSkin } from "./pack";
 import type { Pane, Screen } from "./rooms";
 
@@ -100,12 +101,12 @@ export class Room {
     return this.covers.map(({ look }) => look);
   }
 
-  // カメラ（eye）から自分（me）の体の 18 点を見て、消しも透かしもしていない物に隠れない点の割合（0〜1）。
+  // カメラ（eye）から自分（me。足元から FOCUS_HEIGHT 上）の体の 18 点を見て、消しも透かしもしていない物に隠れない点の割合（0〜1）。
   seen(eye: Vector3, me: Vector3): number {
     const solid: Mesh[] = [];
     this.group.traverseVisible(o => { if (o instanceof Mesh && !(o.material as Material).transparent) solid.push(o); });
     const side = new Vector3().crossVectors(UP, eye.clone().sub(me)).normalize(), ray = new Raycaster();
-    const points = [3, 8, 13, 18, 23, 28].flatMap(h => [-5, 0, 5].map(d => new Vector3(me.x, h, me.z).addScaledVector(side, d)));
+    const points = [3, 8, 13, 18, 23, 28].flatMap(h => [-5, 0, 5].map(d => new Vector3(me.x, me.y - FOCUS_HEIGHT + h, me.z).addScaledVector(side, d)));
     return points.filter(point => {
       ray.set(eye, point.clone().sub(eye).normalize());
       ray.far = eye.distanceTo(point) - 9;
