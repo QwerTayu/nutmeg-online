@@ -146,7 +146,7 @@ const LOTS: readonly Lot[] = [
   { name: "学舎", rect: { x: 1, y: 20, width: 5, height: 6 }, built: false },
   { name: "図書館", rect: { x: 35, y: 16, width: 6, height: 6 }, built: false },
   { name: "住宅街", rect: { x: 2, y: 3, width: 10, height: 8 }, built: false },
-  { name: "円形闘技場", rect: { x: 14, y: 2, width: 9, height: 8 }, built: true },
+  { name: "円形闘技場", rect: { x: 14, y: 1, width: 9, height: 9 }, built: true },
   { name: "評議会の館・石碑", rect: { x: 30, y: 4, width: 7, height: 7 }, built: false },
   { name: "総督府", rect: { x: 38, y: 3, width: 6, height: 8 }, built: false },
   { name: "星見の塔", rect: { x: 46, y: 2, width: 3, height: 4 }, built: false },

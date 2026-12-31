@@ -441,6 +441,8 @@ export class TownScene extends Phaser.Scene {
       if (lot.name === "円形闘技場") {
         const box = this.boxOf(map, lot);
         drawArena(this, box.left, box.top, false);
+        this.drawBuildingName({ ...box, top: box.top + TILE_PX }, lot);
+        continue;
       }
       if (lot.name === "酒場") {
         const box = this.boxOf(map, lot);

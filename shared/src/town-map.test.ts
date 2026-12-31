@@ -134,6 +134,8 @@ describe("the town (assets/maps)", () => {
     expect(door.to.tile).toEqual({ x: 10, y: 19 });
     expect(OUTDOOR.walkable(front)).toBe(true);
     const steps = stepsFrom(OUTDOOR, front);
+    expect(OUTDOOR.lots.find(lot => lot.name === "円形闘技場")).toMatchObject({ x: 14, y: 1, width: 9, height: 9 });
+    for (const x of [13, 23]) expect(steps.has(`${x},1`)).toBe(true);
     expect(steps.has("18,9")).toBe(true);
     expect(steps.has("26,8")).toBe(true);
     const arena = mapOf(TOWN, door.to.map);

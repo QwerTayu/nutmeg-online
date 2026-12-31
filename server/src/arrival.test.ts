@@ -36,6 +36,16 @@ function aWall(): Tile {
 }
 
 describe("arrivalOf", () => {
+  test("闘技場の北に増えた1行の保存位置を歩けるマスに戻す", () => {
+    for (let x = 14; x <= 22; x++) {
+      const tile = { x, y: 1 };
+      expect(OUTDOOR.walkable(tile)).toBe(false);
+      const { spot } = arrivalOf(TOWN, stored("town", tile));
+      expect(spot.map).toBe(OUTDOOR.id);
+      expect(OUTDOOR.walkable(spot.tile)).toBe(true);
+    }
+  });
+
   test("闘技場の建つ前の区画にいた人を歩けるマスに戻す", () => {
     const tile = { x: 18, y: 5 };
     expect(OUTDOOR.walkable(tile)).toBe(false);

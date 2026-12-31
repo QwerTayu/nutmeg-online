@@ -9,7 +9,11 @@ export function drawArena(scene: Phaser.Scene, x: number, y: number, inside: boo
   const g = scene.add.graphics({ x, y }).setScale(2);
   const rect: Rect = (x, y, w, h, c, alpha = 1) => { g.fillStyle(c, alpha).fillRect(x, y, w, h); };
   if (inside) arenaInside(rect);
-  else arenaOutside(rect);
+  else {
+    // 北に広げた1行は芝生。門は区画の南端に残す。
+    rect(0, 0, 144, 144, color("grass-base"));
+    arenaOutside((u, v, ...paint) => rect(u, v + 16, ...paint));
+  }
 }
 
 // 1 マスは 16 ドット。柱の間が通り道。
@@ -62,9 +66,8 @@ function arenaInside(rect: Rect) {
   gate(rect, 160, 320);
 }
 
-// 9×8 マス。輪の奥から石を積み、左側だけ高い壁が残っている。
+// 9×9 マスの南8行。輪の奥から石を積み、左側だけ高い壁が残っている。
 function arenaOutside(rect: Rect) {
-  rect(0, 0, 144, 128, color("grass-base"));
   for (let y = -40; y <= 40; y++) {
     const w = Math.round(60 * Math.sqrt(1 - (y / 40) ** 2));
     rect(72 - w, 68 + y, 2 * w, 1, sand);
