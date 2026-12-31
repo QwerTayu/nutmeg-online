@@ -152,8 +152,11 @@ function occupancy({ size: [w, h, d], data, names }: Grid): Occupancy {
   return { full, has, kinds };
 }
 
+// 回転前の四角形の始点と法線から、描かない面を決める。
+export type Cull = (x: number, z: number, nx: number, ny: number, nz: number) => boolean;
+
 // 1 つの種類の、見える面だけの形。同じ色と陰の面は 1 枚の四角にまとめる。その種類がなければ null。
-function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy): BufferGeometry | null {
+function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy, cull?: Cull): BufferGeometry | null {
   const { size, min, data, names } = grid, has = slices[kind], glow = kind !== "solid";
   if (!has[1].includes(1)) return null;
   const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
@@ -163,7 +166,10 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
   const ao = (a: number, b: number, c: number) => (a && b ? 0 : 3 - a - b - c);
   for (const [ax, dir, u, v] of FACES) {
     const U = size[u], V = size[v], mask = new Int32Array(U * V), pu = step[u], pv = step[v];
+    // 闘技場では同じ断面で場所・素材・陰が等しい頂点を共有する。
+    const shared = cull && new Map<number, number>();
     for (let s = 0; s < size[ax]; s++) {
+      shared?.clear();
       if (!has[ax][s] || (ax === 1 && dir < 0 && s === 0)) continue; // 地面に着く底は描かない
       // 断面ごとに、見える面の色と 4 つの角の陰を並べる
       let any = false;
@@ -196,12 +202,27 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
           }
         }
         for (let y = 0; y < h; y++) mask.fill(0, (j + y) * U + i, (j + y) * U + i + w);
-        const base = pos.length / 3, c = colors[m >> 8]!;
+        // まとめた面の最初の頂点で判定する。隠れた面は頂点も作らない。
+        if (cull) {
+          const p = [0, 0, 0];
+          p[ax] = s + (dir > 0 ? 1 : 0);
+          p[u] = i;
+          p[v] = j;
+          if (cull(p[0]! + min[0], p[2]! + min[2], ax === 0 ? dir : 0, ax === 1 ? dir : 0, ax === 2 ? dir : 0)) continue;
+        }
+        const corners = [0, 0, 0, 0] as [number, number, number, number], c = colors[m >> 8]!;
         CORNERS.forEach(([x, y], k) => {
           const p: [number, number, number] = [0, 0, 0], n: [number, number, number] = [0, 0, 0];
           p[ax] = s + (dir > 0 ? 1 : 0);
           p[u] = i + x * w;
           p[v] = j + y * h;
+          if (shared) {
+            const key = (((m >> 8) * 4 + a[k]!) * (V + 1) + p[v]) * (U + 1) + p[u];
+            const found = shared.get(key);
+            if (found !== undefined) { corners[k] = found; return; }
+            shared.set(key, pos.length / 3);
+          }
+          corners[k] = pos.length / 3;
           n[ax] = dir;
           pos.push(p[0] + min[0], p[1] + min[1], p[2] + min[2]);
           nor.push(...n);
@@ -210,8 +231,9 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
           col.push(c.r * o, c.g * (o * 0.98 + 0.02 * o * o), c.b * (o + (1 - o) * 0.22));
         });
         // 四角を 2 つの三角に分ける向き。陰がなめらかにつながる方を選ぶ
-        if (a[0] + a[2] > a[1] + a[3]) idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-        else idx.push(base + 1, base + 2, base + 3, base + 1, base + 3, base);
+        const [a0, a1, a2, a3] = corners;
+        if (a[0] + a[2] > a[1] + a[3]) idx.push(a0, a1, a2, a0, a2, a3);
+        else idx.push(a1, a2, a3, a1, a3, a0);
       }
     }
   }
@@ -228,11 +250,11 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
 export type VoxelGroup = Group & { faces: number };
 
 // 格子 1 つを、置ける形にする。中身は、塗り方の種類ごとに 1 つの Mesh（多くて 3 つ）。
-export function solidify(grid: Grid, materials: VoxelMaterials): VoxelGroup {
+export function solidify(grid: Grid, materials: VoxelMaterials, cull?: Cull): VoxelGroup {
   const out: VoxelGroup = Object.assign(new Group(), { faces: 0 });
   const filled = occupancy(grid);
   for (const kind of KINDS) {
-    const geo = geometry(grid, kind, filled);
+    const geo = geometry(grid, kind, filled, cull);
     if (!geo) continue;
     const mesh = new Mesh(geo, materials[kind]);
     mesh.castShadow = mesh.receiveShadow = kind === "solid";

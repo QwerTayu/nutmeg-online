@@ -94,3 +94,19 @@ test("色の名前が違えば、名前を出して止まる", () => {
   expect(() => color("lime:")).toThrow("lime:");
   expect(() => color("lime:1:2")).toThrow("lime:1:2");
 });
+
+test("継ぎ目を落として頂点を共有しても、残った三角形の位置・向き・陰は変わらない", () => {
+  const grid = new Grid(-2, 0, 10, 2, 2, 14).box(-2, 0, 10, 2, 0, 14, "lime:2").set(0, 1, 12, "stone:2");
+  const plain = (solidify(grid, materials).children[0] as Mesh).geometry.toNonIndexed();
+  const cut = (solidify(grid, materials, (x, z, nx) => x === 3 && z >= 10 && nx > 0).children[0] as Mesh).geometry;
+  const drawn = cut.toNonIndexed(), p = plain.getAttribute("position");
+  expect(drawn.getAttribute("position").count).toBe(p.count - 6);
+  expect(cut.getAttribute("position").count).toBeLessThan((p.count - 6) * 4 / 6);
+  for (const name of ["position", "normal", "color"]) {
+    const kept = Array.from(plain.getAttribute(name).array).filter((_, i) => {
+      const v = Math.floor(i / 3);
+      return p.getX(v) !== 3 || plain.getAttribute("normal").getX(v) <= 0;
+    });
+    expect(Array.from(drawn.getAttribute(name).array)).toEqual(kept);
+  }
+});
