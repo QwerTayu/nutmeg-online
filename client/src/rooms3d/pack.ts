@@ -7,7 +7,7 @@ import { market } from "./market";
 import { arena } from "./arena";
 import { type Part, type RoomPlan, office, tavern, workshop } from "./rooms";
 
-// 部屋の組み立て図（rooms.ts）から、GPU に渡す頂点を作る。速い機械でも 1 部屋に 0.1〜0.5 秒かかるので、Worker の中でする
+// 部屋の組み立て図（rooms.ts）から、GPU に渡す頂点を作る。速い機械でも、案内所で 0.1 秒、闘技場で 1 秒かかるので、Worker の中でする
 // （client/src/town3d-world/shapes.ts の仕事 "room"）。three.js の部品にするのは、画面の側の room.ts。
 
 // どの部屋か。工房は、ギルドの色・人数・段などで形が変わる。
@@ -17,8 +17,8 @@ export type RoomOrder = "office" | "tavern" | "arena" | "library" | "market" | W
 export type PackedSkin = {
   readonly kind: keyof VoxelMaterials;
   readonly position: Float32Array<ArrayBuffer>;
-  readonly normal: Float32Array<ArrayBuffer>;
-  readonly color: Float32Array<ArrayBuffer>;
+  readonly normal: Int8Array<ArrayBuffer>;
+  readonly color: Uint16Array<ArrayBuffer>;
   readonly index: Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>;
   // 全体を囲む球。画面に入るかを見るのに使う。画面の側で頂点を数え直さないように、ここで出しておく。
   readonly sphere: { readonly center: readonly [number, number, number]; readonly radius: number };
@@ -46,7 +46,8 @@ function skinsOf(pieces: Part["pieces"]): PackedSkin[] {
       shapes.set(kind, list);
       for (const [x, y, z, turn = 0, scale = 1] of at) {
         const matrix = new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(scale, scale, scale));
-        list.push((mesh.geometry as BufferGeometry).clone().applyMatrix4(matrix));
+        const geometry = mesh.geometry as BufferGeometry;
+        list.push((at.length === 1 ? geometry : geometry.clone()).applyMatrix4(matrix));
       }
     }
   }
@@ -54,8 +55,14 @@ function skinsOf(pieces: Part["pieces"]): PackedSkin[] {
     const merged = mergeGeometries(list);
     merged.computeBoundingSphere();
     const { center, radius } = merged.boundingSphere!, floats = (name: string) => merged.getAttribute(name).array as Float32Array<ArrayBuffer>;
+    // 回した後の位置は小数のまま残す。法線と色は町の建物と同じ精度にする。
+    const n = floats("normal"), c = floats("color"), normal = new Int8Array(n.length), color = new Uint16Array(c.length);
+    for (let i = 0; i < n.length; i++) {
+      normal[i] = Math.round(n[i]! * 127);
+      color[i] = Math.round(Math.min(1, c[i]!) * 65535);
+    }
     return {
-      kind, position: floats("position"), normal: floats("normal"), color: floats("color"),
+      kind, position: floats("position"), normal, color,
       index: merged.getIndex()!.array as Uint16Array<ArrayBuffer> | Uint32Array<ArrayBuffer>,
       sphere: { center: [center.x, center.y, center.z], radius },
     };

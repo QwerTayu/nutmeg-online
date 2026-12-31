@@ -1,5 +1,5 @@
 import type { Workshop } from "@nutmeg/shared";
-import { type BufferGeometry, type Material, Mesh, MeshLambertMaterial, Vector3 } from "three";
+import { type BufferGeometry, type Material, Raycaster, Mesh, MeshLambertMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { cameraOffset } from "../view3d";
 import { accentOf } from "./accent";
@@ -91,4 +91,35 @@ describe("Room", () => {
     expect(plain.gone).toEqual(plain.all);
     expect(faded.gone).toEqual(faded.all);
   });
+});
+
+test("闘技場の胸壁の歯を横から見ても、側面が残る", () => {
+  const room = new Room(packRoom("arena"));
+  room.group.updateMatrixWorld();
+  const turn = -Math.PI + Math.PI / 32, axis = new Vector3(0, 1, 0);
+  const from = new Vector3(17, 100.5, 215.5).applyAxisAngle(axis, turn).add(new Vector3(241.5, 0, 241.5));
+  const ray = new Raycaster(from, new Vector3(1, 0, 0).applyAxisAngle(axis, turn));
+  expect(ray.intersectObject(room.group)[0]?.distance).toBeCloseTo(3);
+  room.dispose();
+});
+
+test("闘技場で使う窓の灯りも、使わない硝子も 1 回ずつ片付ける", () => {
+  const room = new Room(packRoom("arena"));
+  const materials = [...Object.values(room["voxels"]), room["glass"]];
+  const calls = materials.map(material => vi.spyOn(material, "dispose"));
+  room.dispose();
+  expect(calls.map(call => call.mock.calls.length)).toEqual([1, 1, 1, 1]);
+});
+
+test("部屋の法線と色を整数で送り、描くときに正規化する", () => {
+  const packed = packRoom("office"), room = new Room(packed);
+  for (const { skins } of packed.parts) for (const skin of skins) {
+    expect(skin.normal).toBeInstanceOf(Int8Array);
+    expect(skin.color).toBeInstanceOf(Uint16Array);
+  }
+  room.group.traverse(o => {
+    if (!(o instanceof Mesh) || !o.geometry.hasAttribute("color")) return;
+    for (const name of ["normal", "color"]) expect(o.geometry.getAttribute(name).normalized).toBe(true);
+  });
+  room.dispose();
 });

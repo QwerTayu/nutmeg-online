@@ -121,7 +121,9 @@ export class Room {
       plain.dispose();
       faded.dispose();
     }
-    this.voxels.pane.dispose(); // 部屋の物には使っていないので、coats に入らない
+    for (const material of [...Object.values(this.voxels), this.glass]) {
+      if (!this.coats.has(material)) material.dispose();
+    }
   }
 
   private coat(plain: Material): Coat {
@@ -152,7 +154,7 @@ export class Room {
 
 function unpack({ position, normal, color: tone, index, sphere: { center, radius } }: PackedSkin): BufferGeometry {
   const geometry = new BufferGeometry();
-  for (const [name, array] of [["position", position], ["normal", normal], ["color", tone]] as const) geometry.setAttribute(name, new BufferAttribute(array, 3));
+  for (const [name, array] of [["position", position], ["normal", normal], ["color", tone]] as const) geometry.setAttribute(name, new BufferAttribute(array, 3, name !== "position"));
   geometry.setIndex(new BufferAttribute(index, 1));
   geometry.boundingSphere = new Sphere(new Vector3(...center), radius);
   return geometry;

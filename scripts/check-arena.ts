@@ -2,7 +2,7 @@ import { findPath } from "../client/src/path.ts";
 import { arenaLevel } from "../shared/src/arena.ts";
 import { walkEndsAt } from "../shared/src/motion.ts";
 import { mapOf } from "../shared/src/town-map.ts";
-import { Page, selectTown, withTownChrome } from "./browser.ts";
+import { Page, is3D, selectTown, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
@@ -56,10 +56,15 @@ async function screen(port: number, friend: Peer): Promise<void> {
     const end = moved?.motion.path.at(-1);
     check(end?.x === to.x && end.y === to.y, `${what}を押すと、そのマスへ歩く`, end);
   };
+  if (is3D) check(await page.waitFor('window.town3d.roomReady("arena")', 30_000), "門の前に立っている間に、中を組み立てておく");
   await step(door.tile, "門");
   check(await page.waitFor('window.whereAmI()?.map === "arena"', 10000), "門をくぐって闘技場に入る");
   await page.townReady();
   check(await page.atTile(me, door.to.tile), "門の内側に着く");
+  if (is3D) {
+    const waited = await page.evaluate<number>("window.town3d.room().waited");
+    check(waited < 10, `入ったその場で中が出る（待った時間 ${Math.round(waited)} ms）`);
+  }
   check((await page.evaluate<{ area: string }>("window.whereAmI()")).area === "円形闘技場", "区画の名前が円形闘技場になる");
   check((await page.avatars()).some((a) => a.memberId === other), "先に入っていた人が見える");
   await shot("gate");

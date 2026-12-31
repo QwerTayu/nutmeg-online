@@ -110,3 +110,9 @@ test("継ぎ目を落として頂点を共有しても、残った三角形の�
     expect(Array.from(drawn.getAttribute(name).array)).toEqual(kept);
   }
 });
+
+test("横に続く上面のうち、先頭の 1 ボクセルだけを除く", () => {
+  const grid = new Grid(0, 0, 0, 2, 0, 0).box(0, 0, 0, 2, 0, 0, "stone:2");
+  const group = solidify(grid, materials, (x, _, __, ny) => ny > 0 && x === 0);
+  expect(group.faces).toBe(5);
+});

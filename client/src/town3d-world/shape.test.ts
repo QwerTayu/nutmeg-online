@@ -1,10 +1,10 @@
-import { Vector3 } from "three";
+import { Raycaster, Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { Grid, color, createMaterials, hash, solidify } from "../voxel/grid";
 import { ELEVATION, FOV } from "../view3d";
 import { workshop } from "./buildings";
-import { BULK, type PackedShape, blockedAt, bulkOf, joinShapes, packShape } from "./shape";
-import { guildRamp } from "./shapes";
+import { BULK, type PackedShape, blockedAt, bulkOf, joinShapes, unpackShape, packShape } from "./shape";
+import { JOBS, guildRamp } from "./shapes";
 
 type Three = readonly [number, number, number];
 const face = (voxel: Three, normal: Three) => `${voxel.join()} ${normal.join()}`;
@@ -116,4 +116,20 @@ describe("視線が物に当たるか", () => {
     expect(blockedAt(wall, at(0, 6, 60), at(0, 6, -60))).toBeNull();
   });
   test("壁の手前で終われば、当たらない", () => expect(blockedAt(wall, at(10, 15, 100), at(10, 15, 20))).toBeNull());
+});
+
+test("側面の継ぎ目だけを除き、奥に続く面は残す", () => {
+  const grid = new Grid(0, 0, 0, 0, 0, 2).box(0, 0, 0, 0, 0, 2, "stone:2");
+  const faces = facesOf(packShape(grid, {}, false, (_, z, nx) => nx > 0 && z === 0));
+  expect(faces.has(face([0, 0, 0], [1, 0, 0]))).toBe(false);
+  expect(faces.has(face([0, 0, 1], [1, 0, 0]))).toBe(true);
+});
+
+test("闘技場の門の通路から左右の内壁が見える", () => {
+  const gate = unpackShape(JOBS.shape(["arena"]), createMaterials());
+  gate.updateMatrixWorld();
+  for (const side of [-1, 1]) {
+    const ray = new Raycaster(new Vector3(0, 10, 58.5), new Vector3(side, 0, 0));
+    expect(ray.intersectObject(gate)[0]?.distance).toBeCloseTo(13);
+  }
 });
