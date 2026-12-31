@@ -96,7 +96,7 @@ describe("先に組み立てる", () => {
     expect(asked()).toEqual(["arena"]);
     queue.shift()!.finish();
     await settled();
-    expect(asked()).toEqual(["market"]);
+    expect(asked()).toEqual(["tavern"]);
   });
 
   test("行き先を変えたら、前の行き先の部屋より、いまの行き先の部屋を先に渡す", async () => {
