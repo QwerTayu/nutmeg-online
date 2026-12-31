@@ -13,6 +13,7 @@ type Queued = { readonly job: Job; readonly finish: () => void; readonly fail: (
 const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 const shop = (plot: number, more: Partial<Workshop> = {}): Workshop => ({ plot, name: "見本", kind: "PJ", stage: 1, members: 5, color: "#c25547", built: 0, progress: 0, ...more });
+const MARKET = "market" as TownMap["id"];
 const ARENA = "arena" as TownMap["id"], TAVERN = "tavern" as TownMap["id"], OFFICE = "harbor-office" as TownMap["id"];
 const DOOR = Object.fromEntries(OUTDOOR.doors.map(({ to, tile }) => [to.map, tile])) as Record<string, Tile>;
 
@@ -108,7 +109,7 @@ describe("先に組み立てる", () => {
     outside();
     expect(asked()).toEqual([]);
     outside(DOOR[OFFICE]);
-    expect(asked()).toEqual(["office", "tavern"]);
+    expect(asked()).toEqual(["office", "market"]);
     const other = visit();
     other.outside();
     other.inside(TAVERN);
@@ -141,7 +142,7 @@ describe("先に組み立てる", () => {
     for (let i = 0; i < 5; i++) outside({ ...DOOR[TAVERN]! });
     expect(asked()).toEqual([]);
     outside(DOOR[OFFICE]);
-    expect(asked()).toEqual(["office", "tavern"]);
+    expect(asked()).toEqual(["office", "market"]);
   });
 });
 
@@ -194,7 +195,7 @@ describe("組み立てが間に合わないとき", () => {
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
     // 組み立てた形は覚えておき、外に出ても頼み直さない。
     outside(DOOR[OFFICE]);
-    expect(asked()).toEqual(["tavern"]);
+    expect(asked()).toEqual(["market"]);
     expect(rooms.prepared(OFFICE, [])).toBe(true);
   });
 
@@ -317,7 +318,7 @@ describe("シェーダー", () => {
     const before = compiled.length;
     queue[1]!.finish();
     await settled();
-    expect(compiled.slice(before).map(({ lights }) => lights)).toEqual([4, 4]);
+    expect(compiled.slice(before).map(({ lights }) => lights)).toEqual([3, 3]);
     let lit = 0;
     standing()[0]!.traverseVisible(o => { if (o instanceof PointLight) lit++; });
     expect(lit).toBe(2);
@@ -355,8 +356,8 @@ describe("シェーダー", () => {
     await finishAll();
     canvas.dispatchEvent(new Event("webglcontextrestored"));
     const before = compiled.length;
-    outside(south);
-    expect(compiled.slice(before).map(({ lights }) => lights).sort()).toEqual([2, 2, 4, 4]);
-    expect(rooms.prepared(TAVERN, [])).toBe(true);
+    outside(DOOR[MARKET]);
+    expect(compiled.slice(before).map(({ lights }) => lights).sort()).toEqual([2, 2, 3, 3]);
+    expect(rooms.prepared(MARKET, [])).toBe(true);
   });
 });

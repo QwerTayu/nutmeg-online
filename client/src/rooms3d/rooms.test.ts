@@ -3,6 +3,7 @@ import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import { feetAt } from "../town3d-world/relief";
 import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { market } from "./market";
 import { arena } from "./arena";
 import { chair, stool } from "./furniture";
 import { lookOf } from "./room";
@@ -45,6 +46,7 @@ const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({
 const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
 const cases: [string, () => RoomPlan, TownMap][] = [
   ["案内所", office, indoor("harbor-office")],
+  ["市場", market, indoor("market")],
   ["闘技場", arena, indoor("arena")],
   ["酒場", tavern, indoor("tavern")],
   // 机 4・8・12 台は縦の島 1 つ、16 台からは横の島 2 つ（shared の workshopLayout）。

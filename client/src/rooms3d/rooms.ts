@@ -38,8 +38,8 @@ export type RoomPlan = { readonly parts: readonly Part[]; readonly glows: readon
 
 // 部屋の座標にそのまま物を置く、ひとまとまり。
 export const loose = (screens: readonly Screen[] = []): Part => ({ at: { x: 0, z: 0, turn: 0 }, pieces: [], glass: [], screens });
-const put = (part: Part, grid: Grid, x: number, y: number, z: number, turn = 0): void => { part.pieces.push({ grid, at: [[x, y, z, turn]] }); };
-const lampOn = (wall: Part, u: number, y: number): void => put(wall, F.wallLamp(), u, y, 1);
+export const put = (part: Part, grid: Grid, x: number, y: number, z: number, turn = 0): void => { part.pieces.push({ grid, at: [[x, y, z, turn]] }); };
+export const lampOn = (wall: Part, u: number, y: number): void => put(wall, F.wallLamp(), u, y, 1);
 
 const wood = (x: number, z: number): string => paint.f(x, z) ?? "timber:0.75";
 const tiles = (x: number, z: number): string => {
@@ -48,7 +48,7 @@ const tiles = (x: number, z: number): string => {
 };
 
 // 床と家具。rects は床の四角（マス）、color は床の色（ボクセルの場所から決める）。
-function floor(rects: readonly { readonly x: number; readonly y: number; readonly width: number; readonly depth: number }[], color: (x: number, z: number) => string): Part {
+export function floor(rects: readonly { readonly x: number; readonly y: number; readonly width: number; readonly depth: number }[], color: (x: number, z: number) => string): Part {
   const part = loose();
   for (const { x, y, width, depth } of rects) {
     const w = Math.round(width * T), d = depth * T, g = new Grid(0, -5, 0, w - 1, 0, d - 1);
@@ -82,6 +82,7 @@ const SIDES = {
   S: { turn: Math.PI, along: [-1, 0], inward: [0, -1] },
 } as const;
 type WallOptions = {
+  readonly height?: number;
   // 窓。[u, y, 幅, 高さ]（u は真ん中、y は下の端）
   readonly windows?: readonly (readonly [u: number, y: number, w: number, h: number])[];
   // 棚を収めるくぼみ。[左, 右, 下, 上]
@@ -90,10 +91,10 @@ type WallOptions = {
   readonly door?: number;
 };
 // 壁 1 枚。原点は、その壁を中から見て左の床の角。u は、そこから右へ測る
-function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, skin: Skin, { windows = [], niches = [], door }: WallOptions = {}): Part {
+export function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, skin: Skin, { height = WALL, windows = [], niches = [], door }: WallOptions = {}): Part {
   const { turn, along, inward } = SIDES[dir], thick = 9;
-  const g = new Grid(-1, 0, -thick, length, WALL + 1, 5), f = side(g, { x0: 0, x1: length - 1, z0: -thick + 1, z1: 0 }, "S");
-  g.box(0, 0, -thick + 1, length - 1, WALL, 0, (u, y, d) => (y === WALL ? "lime:2.5" : d === 0 ? skin(u, y) : d === -thick + 1 ? "lime:1.5" : "lime:1"));
+  const g = new Grid(-1, 0, -thick, length, height + 1, 5), f = side(g, { x0: 0, x1: length - 1, z0: -thick + 1, z1: 0 }, "S");
+  g.box(0, 0, -thick + 1, length - 1, height, 0, (u, y, d) => (y === height ? "lime:2.5" : d === 0 ? skin(u, y) : d === -thick + 1 ? "lime:1.5" : "lime:1"));
   g.box(0, 0, 1, length - 1, 3, 1, "timber:0.75");
   for (const [a, b, y0, y1] of niches) g.cut(a, y0, -thick + 1, b, y1, 1);
   if (door !== undefined) {
@@ -103,7 +104,7 @@ function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, ski
   const from: Spot = [x, z], to: Spot = [x + along[0] * length, z + along[1] * length];
   const part: Part = {
     at: { x, z, turn }, pieces: [], glass: [],
-    screens: [{ from, to, height: WALL, inward }, ...ends([from, to], [[0, 0], [-inward[0] * thick, -inward[1] * thick]], WALL)],
+    screens: [{ from, to, height: height, inward }, ...ends([from, to], [[0, 0], [-inward[0] * thick, -inward[1] * thick]], height)],
   };
   for (const [u, y, w, h] of windows) {
     opening(f, u, y, { w, h, kind: "round", depth: thick, rim: 2, inside: (a, b) => (a === 0 || mod(b, 9) === 8 ? "timber:1" : null) });

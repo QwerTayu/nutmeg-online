@@ -3,9 +3,9 @@ import { type Block, type Side, arcade, awning, chimney, cornice, door, gable, h
 
 // 町の建物。足元の真ん中が原点で、+z が正面（地図の南）。大きさは town.json の区画（1 マス = 23 ボクセル）に合わせる。
 // 見本（docs/design/voxel/src/buildings.js）のうち、今の地図に建っている酒場・港の案内所と、工房を写したもの。
-// 市場や灯台などの、まだ建っていない建物は、建てるとき（town.json の built を true にするとき）に写す。
+// 灯台などの、まだ建っていない建物は、建てるとき（town.json の built を true にするとき）に写す。
 
-const box = (x0: number, x1: number, z0: number, z1: number): Block => ({ x0, x1, z0, z1 });
+export const box = (x0: number, x1: number, z0: number, z1: number): Block => ({ x0, x1, z0, z1 });
 // 花の鉢
 function pot(g: Grid, x: number, z: number, c = "red:3"): void {
   g.box(x - 3, 0, z - 3, x + 2, 6, z + 2, (_, y) => `hide:${y > 4 ? 2 : 1.25}`);
