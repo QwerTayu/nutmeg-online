@@ -102,3 +102,11 @@ test("闘技場の胸壁の歯を横から見ても、側面が残る", () => {
   expect(ray.intersectObject(room.group)[0]?.distance).toBeCloseTo(3);
   room.dispose();
 });
+
+test("闘技場で使う窓の灯りも、使わない硝子も 1 回ずつ片付ける", () => {
+  const room = new Room(packRoom("arena"));
+  const materials = [...Object.values(room["voxels"]), room["glass"]];
+  const calls = materials.map(material => vi.spyOn(material, "dispose"));
+  room.dispose();
+  expect(calls.map(call => call.mock.calls.length)).toEqual([1, 1, 1, 1]);
+});

@@ -121,7 +121,9 @@ export class Room {
       plain.dispose();
       faded.dispose();
     }
-    this.voxels.pane.dispose(); // 部屋の物には使っていないので、coats に入らない
+    for (const material of [...Object.values(this.voxels), this.glass]) {
+      if (!this.coats.has(material)) material.dispose();
+    }
   }
 
   private coat(plain: Material): Coat {
