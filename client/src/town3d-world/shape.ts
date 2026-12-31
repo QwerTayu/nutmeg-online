@@ -209,7 +209,7 @@ export function unpackShape({ parts, faces }: PackedShape, materials: VoxelMater
   const group: VoxelGroup = Object.assign(new Group(), { faces });
   for (const { kind, position, normal, color: tone, index } of parts) {
     const g = new BufferGeometry();
-    // 4 つ組にそろえる（WebGL は、4 バイトの境目にない頂点を読むのが遅い）。4 つ目は使わない。
+    // 4 つ組にそろえる（WebGL は、4 バイトの境目にない頂点を読むのが遅い）。色の 4 つ目は不透明度。
     g.setAttribute("position", new BufferAttribute(position, 4));
     g.setAttribute("normal", new BufferAttribute(normal, 4, true));
     g.setAttribute("color", new BufferAttribute(tone, 4, true));
