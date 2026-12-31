@@ -198,3 +198,11 @@ input:is([type=checkbox],[type=radio]) { accent-color:var(--nm-role-accent); }
   button, #toast, #settings input[type=checkbox], #push-members input[type=checkbox],
   :is(#settings,#push-members) input[type=checkbox]::after { transition:none; }
 }
+
+/* 画面のキーボードが出ている間は、見えている範囲に町と欄を収める（keyboard.ts）。
+   transform を付けた body が、position:fixed の欄の置き場所の基準になる。 */
+body[data-keyboard] { height:var(--shown-height); overflow:hidden; transform:translateY(var(--shown-top)); }
+/* ホームのバーはキーボードの下に隠れているので、避ける余白は要らない。 */
+[data-keyboard] #talk { padding-bottom:8px; }
+/* 打っている間は歩けないので、狭い所を自分とまわりの人に空ける。 */
+[data-keyboard] :is(#turn, #map-corner) { display:none; }

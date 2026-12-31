@@ -1,6 +1,7 @@
 import { cameBefore, chooseFlat, choseFlat, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
+import { watchKeyboard } from "./keyboard";
 import { askMe } from "./me";
 import { element } from "./element";
 import { PROGRESS } from "./loading";
@@ -21,6 +22,8 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
   replaced: "ほかの画面で開いています",
   loggedOut: "ログインが切れました",
 };
+
+watchKeyboard();
 
 const login = document.getElementById("login");
 const status = document.getElementById("status");
