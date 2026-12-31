@@ -1,19 +1,21 @@
-import { TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
+import { arenaLevel, TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
+import { feetAt } from "../town3d-world/relief";
 import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { arena } from "./arena";
 import { chair, stool } from "./furniture";
 import { lookOf } from "./room";
 import { type RoomPlan, office, tavern, workshop } from "./rooms";
 
 // 部屋の組み立て図を、ボクセルの大きさの升に写し、マップの歩けるマスと、カメラから見えるかを確かめる。
-const MARGIN = 24, FLOOR = 6, TALL = 84;
+const MARGIN = 24, FLOOR = 6, TALL = 130;
 // 椅子と腰掛けは、歩けるマスに置く（ADR.md の 2026-12-22 の行）。
 const SEATS = new Set([chair(), stool()].map(g => g.size.join()));
 
 // 部屋のボクセルの場所を引く。返す数は、そこにある物のひとまとまり（parts の番号）ごとの bit。何もなければ 0。
 function occupancy({ parts }: RoomPlan, { width, height }: TownMap, { seats }: { seats: boolean }): (x: number, y: number, z: number) => number {
-  const w = width * VOXELS + 2 * MARGIN, d = height * VOXELS + 2 * MARGIN, filled = new Uint16Array(w * d * (TALL + FLOOR));
+  const w = width * VOXELS + 2 * MARGIN, d = height * VOXELS + 2 * MARGIN, filled = new Uint32Array(w * d * (TALL + FLOOR));
   parts.forEach((part, bit) => {
     const pc = Math.cos(part.at.turn), ps = Math.sin(part.at.turn);
     for (const { grid: { min, size, data }, at } of part.pieces) {
@@ -43,6 +45,7 @@ const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({
 const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
 const cases: [string, () => RoomPlan, TownMap][] = [
   ["案内所", office, indoor("harbor-office")],
+  ["闘技場", arena, indoor("arena")],
   ["酒場", tavern, indoor("tavern")],
   // 机 4・8・12 台は縦の島 1 つ、16 台からは横の島 2 つ（shared の workshopLayout）。
   ...[shop("PJ", 1, 2), shop("PJ", 2, 7), shop("TM", 1, 7), shop("PJ", 3, 11), shop("PJ", 1, 12), shop("PJ", 3, 15), shop("TM", 1, 27)].map(
@@ -51,23 +54,46 @@ const cases: [string, () => RoomPlan, TownMap][] = [
 ];
 
 describe.each(cases)("%s", (_, plan, map) => {
-  const built = plan();
+  const built = plan(), ring = map.id === "arena";
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
+
+  if (ring) test("歩けるマスの中央で、床と段の上面が arenaLevel に合う", () => {
+    // 床・舞台・段は地面の下から積む。上に載せた小物と戸口は除く。
+    const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2);
+    for (const { x, y } of tiles.filter(tile => map.walkable(tile))) {
+      let top = -Infinity;
+      for (const { grid, at } of ground) for (const [px, py, pz, turn = 0] of at) {
+        // 柱間を回す前の座標に戻す。段に直接描いた座布団・板・忘れ物は石の床に含めない。
+        const dx = center(x) - px, dz = center(y) - pz, c = Math.cos(turn), s = Math.sin(turn);
+        const u = Math.floor(dx * c - dz * s), v = Math.floor(dx * s + dz * c);
+        for (let h = grid.min[1] + grid.size[1] - 1; h >= grid.min[1]; h--) {
+          const name = grid.names[grid.get(u, h, v)];
+          if (!name || (turn && !/^(cream|stone|lime):/.test(name))) continue;
+          top = Math.max(top, py + h + 1);
+          break;
+        }
+      }
+      expect(top, `${x},${y}`).toBe(arenaLevel(x, y));
+    }
+  });
 
   test("歩けるマスには床があり、家具がふさがない。床のある歩けないマスには、家具か壁がある", () => {
     const at = occupancy(built, map, { seats: false }), withSeats = occupancy(built, map, { seats: true });
     // マスの真ん中に立った人の体（半径 6、背は 32）に当たる物があるか。低い敷物と暖炉の縁石（高さ 3 まで）は踏める。
+    // 闘技場の修理資材や座布団は、見本と同じく足元から 12 まで。
     const blocked = (x: number, y: number) => {
-      for (let h = 3; h < 32; h++) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 36 && at(center(x) + a, h, center(y) + b)) return true;
+      const level = ring ? arenaLevel(x, y) : 0;
+      for (let h = level + (ring ? 12 : 3); h < level + 32; h++) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 36 && at(center(x) + a, h, center(y) + b)) return true;
       return false;
     };
     const furnished = (x: number, y: number) => {
       for (let h = 8; h < 40; h++) for (let a = 0; a < VOXELS; a++) for (let b = 0; b < VOXELS; b++) if (withSeats(x * VOXELS + a, h, y * VOXELS + b)) return true;
       return false;
     };
+    // 闘技場の砂の足跡と溝は 1 だけくぼむ。
     const wrong = tiles.flatMap(({ x, y }) => {
-      const floor = at(center(x), -1, center(y)) !== 0;
+      const floor = at(center(x), -1, center(y)) !== 0 || (ring && at(center(x), -2, center(y)) !== 0);
       if (map.walkable({ x, y })) return !floor ? [`${x},${y} に床がない`] : blocked(x, y) ? [`${x},${y} がふさがっている`] : [];
       return floor && !furnished(x, y) ? [`${x},${y} は歩けないのに何もない`] : [];
     });
@@ -78,13 +104,14 @@ describe.each(cases)("%s", (_, plan, map) => {
     const at = occupancy(built, map, { seats: true }), up = new Vector3(0, 1, 0), hidden: string[] = [];
     const spots = Array.from({ length: map.width * map.height * 16 }, (_, i) => ({ x: (i % (map.width * 4)) / 4, y: Math.floor(i / (map.width * 4)) / 4 }));
     for (const { x, y } of spots.filter(spot => clear(map, spot))) for (let k = 0; k < 8; k++) {
-      const me = new Vector3(center(x), 6, center(y)), eye = cameraOffset((k * Math.PI) / 4, cameraDistance(844)).add(me);
+      const level = ring ? feetAt(map.id, { x, y }).y : 0;
+      const me = new Vector3(center(x), level + 6, center(y)), eye = cameraOffset((k * Math.PI) / 4, cameraDistance(844)).add(me);
       // 消した壁と、透かした物は、体を隠さない。
       const mask = built.parts.reduce((bits, { screens }, i) => (screens.every(s => lookOf(s, eye, me) === "shown") ? bits | (1 << i) : bits), 0);
       const right = new Vector3().crossVectors(up, eye.clone().sub(me)).normalize();
       let seen = 0;
       for (const h of [3, 8, 13, 18, 23, 28]) for (const side of [-5, 0, 5]) {
-        const from = new Vector3(center(x), h, center(y)).addScaledVector(right, side), to = eye.clone().sub(from).normalize();
+        const from = new Vector3(center(x), level + h, center(y)).addScaledVector(right, side), to = eye.clone().sub(from).normalize();
         let clear = true;
         for (let t = 9; clear && from.y + to.y * t < TALL; t++) clear = (at(from.x + to.x * t, from.y + to.y * t, from.z + to.z * t) & mask) === 0;
         if (clear) seen++;

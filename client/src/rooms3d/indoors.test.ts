@@ -13,7 +13,7 @@ type Queued = { readonly job: Job; readonly finish: () => void; readonly fail: (
 const settled = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 const shop = (plot: number, more: Partial<Workshop> = {}): Workshop => ({ plot, name: "見本", kind: "PJ", stage: 1, members: 5, color: "#c25547", built: 0, progress: 0, ...more });
-const TAVERN = "tavern" as TownMap["id"], OFFICE = "harbor-office" as TownMap["id"];
+const ARENA = "arena" as TownMap["id"], TAVERN = "tavern" as TownMap["id"], OFFICE = "harbor-office" as TownMap["id"];
 const DOOR = Object.fromEntries(OUTDOOR.doors.map(({ to, tile }) => [to.map, tile])) as Record<string, Tile>;
 
 function visit() {
@@ -85,7 +85,7 @@ describe("先に組み立てる", () => {
   test("行き先に近い扉の部屋から 2 つを Worker に頼み、入ったその場で出す。同じ部屋は頼み直さない", async () => {
     const { rooms, shade, queue, outside, inside, finishAll, asked, standing } = visit();
     expect(outside(DOOR[TAVERN])).toBe(false);
-    expect(asked()).toEqual(["tavern", "office"]);
+    expect(asked()).toEqual(["tavern", "arena"]);
     await finishAll();
     outside(DOOR[TAVERN]);
     // 組み立てただけで、GPU に載る物は置かない。
@@ -93,9 +93,12 @@ describe("先に組み立てる", () => {
     expect(rooms.prepared(TAVERN, [])).toBe(true);
     expect(inside(TAVERN)).toBe(true);
     expect([rooms.waiting, shade.hidden, standing().length]).toEqual([false, true, 1]);
-    outside(DOOR[OFFICE]);
+    outside(DOOR[ARENA]);
     expect(standing()).toEqual([]);
-    inside(OFFICE);
+    inside(ARENA);
+    const distances: number[] = [];
+    standing()[0]!.traverse(o => { if (o instanceof PointLight) distances.push(o.distance); });
+    expect(distances).toEqual([320, 380, 380, 380]);
     expect([rooms.waiting, standing().length, queue.length]).toEqual([false, 1, 0]);
   });
 
@@ -124,9 +127,9 @@ describe("先に組み立てる", () => {
       outside(tile);
     };
     for (const id of [TAVERN, workshopId(1), TAVERN]) await go(id);
-    expect(ready()).toEqual([OFFICE, TAVERN, workshopId(1), workshopId(2)]);
+    expect(ready()).toEqual([TAVERN, ARENA, workshopId(1), workshopId(2)]);
     await go(workshopId(6));
-    expect(ready()).toEqual([OFFICE, TAVERN, workshopId(4), workshopId(6)]);
+    expect(ready()).toEqual([TAVERN, ARENA, workshopId(4), workshopId(6)]);
   });
 
   test("立ち止まっている間は、頼み直さない。Worker でできなかった部屋も、行き先が変わるまで頼まない", async () => {
@@ -238,10 +241,12 @@ describe("中にいる間に工房が変わったとき", () => {
 });
 
 describe("シェーダー", () => {
+  // 酒場の扉では闘技場が 2 番目に近い。光の数が違う案内所も先読みするよう、南へ 1 マス寄る。
+  const south = { x: DOOR[TAVERN]!.x, y: DOOR[TAVERN]!.y + 1 };
   test("部屋が届いたときに、その部屋の点の光の数で、部屋の材質・透かした材質・住人の分を作る。同じ数の光では作り直さない", async () => {
     const { scene, fog, people, compiled, build, outside, inside, finishAll, standing } = visit();
     build(shop(4));
-    outside(DOOR[TAVERN]);
+    outside(south);
     expect(compiled).toEqual([]);
     await finishAll();
     // 酒場は 4 つ、案内所は 2 つ。部屋の中には霧がない。
@@ -271,7 +276,7 @@ describe("シェーダー", () => {
 
   test("初めて使うときの処理も、入る前に済ませる。重ければ 1 フレームに 1 つずつ、軽ければまとめて", async () => {
     const { rooms, gpu, outside, finishAll } = visit(), frame = () => {
-      outside(DOOR[TAVERN]);
+      outside(south);
       return [gpu.used, rooms.prepared(TAVERN, []), rooms.prepared(OFFICE, [])];
     };
     frame();
@@ -284,9 +289,9 @@ describe("シェーダー", () => {
     expect([frame(), frame(), frame()]).toEqual([[1, false, false], [2, true, false], [3, true, false]]);
     expect([frame(), frame()]).toEqual([[4, true, true], [4, true, true]]);
     const light = visit();
-    light.outside(DOOR[TAVERN]);
+    light.outside(south);
     await light.finishAll();
-    light.outside(DOOR[TAVERN]);
+    light.outside(south);
     expect(light.gpu.used).toBe(4);
   });
 
@@ -350,7 +355,7 @@ describe("シェーダー", () => {
     await finishAll();
     canvas.dispatchEvent(new Event("webglcontextrestored"));
     const before = compiled.length;
-    outside(DOOR[TAVERN]);
+    outside(south);
     expect(compiled.slice(before).map(({ lights }) => lights).sort()).toEqual([2, 2, 4, 4]);
     expect(rooms.prepared(TAVERN, [])).toBe(true);
   });

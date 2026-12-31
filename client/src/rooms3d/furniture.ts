@@ -7,7 +7,7 @@ import { Grid, type Paint, type PaintAt, hash } from "../voxel/grid";
 // accent は、差し色の素材の名前（工房ではギルドの色。accent.ts）。
 
 const inDisc = (x: number, z: number, r: number): boolean => Math.hypot(x + 0.5, z + 0.5) < r;
-const disc = (g: Grid, cx: number, cz: number, r: number, y0: number, y1: number, c: string | PaintAt): Grid =>
+export const disc = (g: Grid, cx: number, cz: number, r: number, y0: number, y1: number, c: string | PaintAt): Grid =>
   g.box(Math.floor(cx - r), y0, Math.floor(cz - r), Math.ceil(cx + r), y1, Math.ceil(cz + r), (x, y, z) =>
     inDisc(x - cx, z - cz, r) ? (typeof c === "function" ? c(x, y, z) : c) : null);
 // 横に張った板の色。

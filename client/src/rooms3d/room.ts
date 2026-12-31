@@ -76,9 +76,9 @@ export class Room {
       if (part.screens.length > 0) this.covers.push({ group, skins, screens: part.screens, look: "shown" });
       this.group.add(group);
     }
-    for (const { at, power, always } of room.glows) {
+    for (const { at, power, always, reach = REACH } of room.glows) {
       // 灯りの色。見本の #ffb45e は design-tokens にないので、窓の灯り（voxel/grid.ts）と同じ、いちばん近い灯りの素材の色を使う。
-      const light = new PointLight(color("glow:0.75"), power * (always ? 30 + DAY.lamp * 90 : 12 + DAY.lamp * 150), REACH, DECAY);
+      const light = new PointLight(color("glow:0.75"), power * (always ? 30 + DAY.lamp * 90 : 12 + DAY.lamp * 150), reach, DECAY);
       light.position.set(...at);
       this.group.add(light);
     }

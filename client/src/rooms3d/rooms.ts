@@ -1,5 +1,5 @@
 import { WORLD_SCALE, type Workshop, tables, workshopLayout } from "@nutmeg/shared";
-import { Grid, type Placement, hash } from "../voxel/grid";
+import { type Cull, Grid, type Placement, hash } from "../voxel/grid";
 import { paint } from "../voxel/ground";
 import { type Skin, lime, mod, opening, planks, plaster, q, side } from "../voxel/kit";
 import { accentOf } from "./accent";
@@ -15,7 +15,7 @@ const T = WORLD_SCALE.voxelsPerTile, WALL = 62;
 // 床の上の点。[x, z]
 export type Spot = readonly [x: number, z: number];
 // 格子と、それを置く場所。同じ格子を何か所にも置ける。
-export type Piece = { readonly grid: Grid; readonly at: readonly Placement[] };
+export type Piece = { readonly grid: Grid; readonly cull?: Cull; readonly at: readonly Placement[] };
 // 壁の平らな面。硝子か、文字の看板。x と y は面の真ん中、z は壁の表からの出入り。
 export type Pane = { readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly h: number };
 // 自分や部屋の中を隠すかもしれない、まっすぐな面。from から to まで、height の高さで立つ。
@@ -33,11 +33,11 @@ export type Part = {
   readonly screens: readonly Screen[];
 };
 // 点の光。always は、昼も明るい光（暖炉）。
-export type Glow = { readonly at: readonly [x: number, y: number, z: number]; readonly power: number; readonly always?: true };
+export type Glow = { readonly at: readonly [x: number, y: number, z: number]; readonly power: number; readonly reach?: number; readonly always?: true };
 export type RoomPlan = { readonly parts: readonly Part[]; readonly glows: readonly Glow[] };
 
 // 部屋の座標にそのまま物を置く、ひとまとまり。
-const loose = (screens: readonly Screen[] = []): Part => ({ at: { x: 0, z: 0, turn: 0 }, pieces: [], glass: [], screens });
+export const loose = (screens: readonly Screen[] = []): Part => ({ at: { x: 0, z: 0, turn: 0 }, pieces: [], glass: [], screens });
 const put = (part: Part, grid: Grid, x: number, y: number, z: number, turn = 0): void => { part.pieces.push({ grid, at: [[x, y, z, turn]] }); };
 const lampOn = (wall: Part, u: number, y: number): void => put(wall, F.wallLamp(), u, y, 1);
 
@@ -130,7 +130,7 @@ function divider(x: number, z0: number, z1: number, skin: Skin): Part {
 
 // 手前の出口。手前の壁を消しているあいだも残る、敷居と短い石の柱、赤い敷物。x は出口のマスの真ん中、z は柱を立てる床の縁（どちらもマス）。
 // step は、縁の外に石段を付けるか（案内所は、出口のマスが石段の代わりに張り出している）。
-function doorway(room: Part, x: number, z: number, step = true): void {
+export function doorway(room: Part, x: number, z: number, step = true): void {
   const g = new Grid(-16, -4, -2, 16, 34, 12);
   if (step) g.box(-12, -4, 0, 11, -1, 11, (_, y) => `lime:${y === -1 ? 2.25 : 1.5}`);
   for (const s of [-16, 12]) g.box(s, -4, 0, s + 3, 14, 8, (_, y) => `lime:${y === 14 ? 2.75 : mod(y, 7) === 0 ? 1.25 : 2}`);
