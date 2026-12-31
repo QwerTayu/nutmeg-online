@@ -120,6 +120,8 @@ test("部屋の法線と色を整数で送り、描くときに正規化する",
   room.group.traverse(o => {
     if (!(o instanceof Mesh) || !o.geometry.hasAttribute("color")) return;
     for (const name of ["normal", "color"]) expect(o.geometry.getAttribute(name).normalized).toBe(true);
+    // 頂点は、どれも 4 バイトの境目にそろえる。
+    for (const { array, itemSize } of Object.values((o.geometry as BufferGeometry).attributes)) expect((array as Float32Array).BYTES_PER_ELEMENT * itemSize % 4).toBe(0);
   });
   room.dispose();
 });
