@@ -2,4 +2,4 @@
 // 画面は、つなぎ直す前の 401 で自分を読み直すので、開いたままの前の画面が、新しい画面に替わる。
 // 地図の歩けるマスや道の決まりを変えて、前の画面が送る道をサーバーが断るようになるときに、1 つ増やす。
 export const PAGE_HEADER = "Town-Page";
-export const PAGE = "2";
+export const PAGE = "3";
