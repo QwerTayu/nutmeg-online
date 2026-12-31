@@ -152,11 +152,11 @@ function occupancy({ size: [w, h, d], data, names }: Grid): Occupancy {
   return { full, has, kinds };
 }
 
-// 回転前の四角形の始点と法線から、描かない面を決める。
+// 回転前の 1 ボクセルの面の始点と法線から、描かない面を決める。
 export type Cull = (x: number, z: number, nx: number, ny: number, nz: number) => boolean;
 
 // 1 つの種類の、見える面だけの形。同じ色と陰の面は 1 枚の四角にまとめる。その種類がなければ null。
-function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy, cull?: Cull): BufferGeometry | null {
+function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy, cull: Cull | undefined, share: boolean): BufferGeometry | null {
   const { size, min, data, names } = grid, has = slices[kind], glow = kind !== "solid";
   if (!has[1].includes(1)) return null;
   const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
@@ -167,7 +167,7 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
   for (const [ax, dir, u, v] of FACES) {
     const U = size[u], V = size[v], mask = new Int32Array(U * V), pu = step[u], pv = step[v];
     // 闘技場では同じ断面で場所・素材・陰が等しい頂点を共有する。
-    const shared = cull && new Map<number, number>();
+    const shared = share ? new Map<number, number>() : undefined;
     for (let s = 0; s < size[ax]; s++) {
       shared?.clear();
       if (!has[ax][s] || (ax === 1 && dir < 0 && s === 0)) continue; // 地面に着く底は描かない
@@ -181,6 +181,12 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
           if (!id || kinds[id] !== kind) continue;
           const p = origin + (s + dir) * step[ax] + i * pu + j * pv;
           if (full[p]) continue;
+          // 面を伸ばす前に、継ぎ目に当たる分だけ除く。
+          if (cull) {
+            const edge = s + (dir > 0 ? 1 : 0);
+            const x = ax === 0 ? edge : u === 0 ? i : j, z = ax === 2 ? edge : u === 2 ? i : j;
+            if (cull(x + min[0], z + min[2], ax === 0 ? dir : 0, ax === 1 ? dir : 0, ax === 2 ? dir : 0)) continue;
+          }
           any = true;
           if (glow) { mask[k] = (id << 8) | 255; continue; }
           const E = full[p + pu]!, W = full[p - pu]!, N = full[p + pv]!, S = full[p - pv]!;
@@ -202,14 +208,6 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
           }
         }
         for (let y = 0; y < h; y++) mask.fill(0, (j + y) * U + i, (j + y) * U + i + w);
-        // まとめた面の最初の頂点で判定する。隠れた面は頂点も作らない。
-        if (cull) {
-          const p = [0, 0, 0];
-          p[ax] = s + (dir > 0 ? 1 : 0);
-          p[u] = i;
-          p[v] = j;
-          if (cull(p[0]! + min[0], p[2]! + min[2], ax === 0 ? dir : 0, ax === 1 ? dir : 0, ax === 2 ? dir : 0)) continue;
-        }
         const corners = [0, 0, 0, 0] as [number, number, number, number], c = colors[m >> 8]!;
         CORNERS.forEach(([x, y], k) => {
           const p: [number, number, number] = [0, 0, 0], n: [number, number, number] = [0, 0, 0];
@@ -250,11 +248,11 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
 export type VoxelGroup = Group & { faces: number };
 
 // 格子 1 つを、置ける形にする。中身は、塗り方の種類ごとに 1 つの Mesh（多くて 3 つ）。
-export function solidify(grid: Grid, materials: VoxelMaterials, cull?: Cull): VoxelGroup {
+export function solidify(grid: Grid, materials: VoxelMaterials, cull?: Cull, share = cull !== undefined): VoxelGroup {
   const out: VoxelGroup = Object.assign(new Group(), { faces: 0 });
   const filled = occupancy(grid);
   for (const kind of KINDS) {
-    const geo = geometry(grid, kind, filled, cull);
+    const geo = geometry(grid, kind, filled, cull, share);
     if (!geo) continue;
     const mesh = new Mesh(geo, materials[kind]);
     mesh.castShadow = mesh.receiveShadow = kind === "solid";

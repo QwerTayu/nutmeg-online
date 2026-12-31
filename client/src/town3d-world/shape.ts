@@ -64,7 +64,7 @@ function tinted(name: string, tint: Tint): Color | null {
 
 // solidify が作った形から、見えない四角を除く。頂点は 1 つ 20 バイト（solidify のままなら 36 バイト）にする。
 // 四角は 1 つの建物に数万枚あるので、四角ごとに配列を作らずに数える。open が null なら、どの四角も除かない。
-function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint, hide?: Seam): PackedPart | null {
+function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint): PackedPart | null {
   const pos = from.getAttribute("position").array, nor = from.getAttribute("normal").array, col = from.getAttribute("color").array, index = from.getIndex()!.array;
   const { min: [x0, y0, z0], size: [w, h, d], names, data } = grid, quads = pos.length / 12;
   const keep = new Uint32Array(quads);
@@ -72,7 +72,6 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
   for (let quad = 0; quad < quads; quad++) {
     // 四角の、1 つ目の角と、向かいの角（v + 6）。
     const v = quad * 12, up = nor[v + 1]!;
-    if (hide?.(pos[v]!, pos[v + 2]!, nor[v]!)) continue;
     if (open === null) {
       keep[kept++] = quad;
       continue;
@@ -126,10 +125,11 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
 const KINDS = ["solid", "glow", "pane"] as const;
 // 格子 1 つを、町に置く形の頂点にする。whole なら、見下ろすカメラから見えない面も残す。
 export function packShape(grid: Grid, tint: Tint = {}, whole = false, hide?: Seam): PackedShape {
-  const materials = createMaterials(), group = solidify(grid, materials), open = whole ? null : openCells(grid), parts: PackedPart[] = [];
+  // trim は四角ごとに 4 頂点を読むので、継ぎ目を除くときも頂点を共有しない。
+  const materials = createMaterials(), group = solidify(grid, materials, hide, false), open = whole ? null : openCells(grid), parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
-    const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint, hide);
+    const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint);
     if (part !== null) parts.push(part);
   }
   return { parts, faces: parts.reduce((sum, { index }) => sum + index.length / 6, 0), bulk: bulkOf(grid) };

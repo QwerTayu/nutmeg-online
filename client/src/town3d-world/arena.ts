@@ -6,7 +6,7 @@ import type { GridPiece } from "./shape";
 // 扇を15度ずつ回す。仕上がった柱間だけ、両隣に隠れる面を落とす。
 const BAYS = 24, STEP = (Math.PI * 2) / BAYS, TAN = Math.tan(STEP / 2), DECK = 42; // DECK は 1 段目の上の通路の高さ
 const LOW = (i: number) => i < 4 || i > 19, AISLE = [4, 7, 10, 14, 17, 20];
-const seam = (x: number, z: number, nx: number) => nx !== 0 && Math.abs(x) > z * TAN - 1.2;
+const seam = (x: number, z: number, nx: number) => x * nx > 0 && Math.abs(x) > z * TAN - 1.2;
 // 廃墟に残っていた壁の高さ（buildings.js の arena と同じ式）。ここから下は元の石灰岩、上は新しく積んだ砂岩と生成りの縁で塗り分ける
 const crest = (a: number) => 16 + (0.5 + 0.5 * Math.cos((a / BAYS) * Math.PI * 2 - 0.55)) * 68 + (hash(Math.floor(a), 71) - 0.5) * 12;
 const kept = (a: number, r: number) => { const c = Math.floor(crest(a) / 7); return c * 7 + (hash(Math.floor((a * STEP * r) / 10), c, 72) > 0.5 ? 7 : 0); };
@@ -99,7 +99,7 @@ function pier(k: number, { mast = k % 2 === 0, aisle = AISLE.includes(k) } = {})
   return g;
 }
 // 正門。両脇の塔の間を、舞台まで見通せる広さで開ける。門扉は通り道の壁へ開いておく
-const door2 = Math.tan(STEP), gateSeam = (x: number, z: number, nx: number) => nx !== 0 && z < 75 && Math.abs(x) > z * door2 - 1.4;
+const door2 = Math.tan(STEP), gateSeam = (x: number, z: number, nx: number) => x * nx > 0 && z < 75 && Math.abs(x) > z * door2 - 1.4;
 function gate() {
   const g = new Grid(-28, 0, 41, 27, 92, 92);
   for (let z = 42; z < 91; z++) for (let x = -27; x < 27; x++) {

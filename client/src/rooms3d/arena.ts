@@ -37,7 +37,7 @@ const below: Cull = (_, __, ___, ny) => ny < 0;
 const north: Cull = (_, z, __, ny, nz) => ny < 0 || (nz < 0 && z < BACK - 6);
 // 柱間の内側の継ぎ目を落とす。隣の組を消したときに見える切り口は残す。
 const seam = (side = 0): Cull => (x, z, nx, ny) =>
-  ny < 0 || (nx !== 0 && Math.abs(x) > z * TAN - 1.2 && (!side || x * side > 0));
+  ny < 0 || (x * nx > 0 && Math.abs(x) > z * TAN - 1.2 && (!side || x * side > 0));
 
 // 砂の床。縁に縁石と水を流す溝（46 ごとに鉄の格子）、真ん中に八方の星の敷石。
 // 砂は中心から輪にならして 6 おきに筋を立てる。門から舞台への道と、人の溜まる所は踏まれて筋が消え、足跡がくぼむ
