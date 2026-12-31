@@ -66,8 +66,10 @@ function visit() {
   const inside = (id: TownMap["id"]) => rooms.show(mapOf(town, id), mapOf(town, id).doors[0]!.tile, [...shops]);
   // 頼まれている仕事を、頼まれた順に全部終わらせる。
   const finishAll = async () => {
-    for (const { finish } of queue.splice(0)) finish();
-    await settled();
+    while (queue.length) {
+      queue.shift()!.finish();
+      await settled();
+    }
   };
   const asked = () => queue.map(({ job: [, order] }) => (typeof order === "object" ? `工房 ${(order as unknown as Workshop).plot}` : order));
   const standing = () => scene.children.filter(o => o !== people);
@@ -82,10 +84,24 @@ afterEach(() => {
 });
 
 describe("先に組み立てる", () => {
+  test("先読みを 1 件ずつ渡し、途中で入った部屋を次に回す", async () => {
+    const { outside, inside, queue, asked } = visit();
+    outside(DOOR[OFFICE]);
+    outside(DOOR[ARENA]);
+    inside(ARENA);
+    expect(asked()).toEqual(["office"]);
+    queue.shift()!.finish();
+    await settled();
+    expect(asked()).toEqual(["arena"]);
+    queue.shift()!.finish();
+    await settled();
+    expect(asked()).toEqual(["tavern"]);
+  });
+
   test("行き先に近い扉の部屋から 2 つを Worker に頼み、入ったその場で出す。同じ部屋は頼み直さない", async () => {
     const { rooms, shade, queue, outside, inside, finishAll, asked, standing } = visit();
     expect(outside(DOOR[TAVERN])).toBe(false);
-    expect(asked()).toEqual(["tavern", "arena"]);
+    expect(asked()).toEqual(["tavern"]);
     await finishAll();
     outside(DOOR[TAVERN]);
     // 組み立てただけで、GPU に載る物は置かない。
@@ -108,7 +124,7 @@ describe("先に組み立てる", () => {
     outside();
     expect(asked()).toEqual([]);
     outside(DOOR[OFFICE]);
-    expect(asked()).toEqual(["office", "tavern"]);
+    expect(asked()).toEqual(["office"]);
     const other = visit();
     other.outside();
     other.inside(TAVERN);
@@ -136,12 +152,14 @@ describe("先に組み立てる", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     const { queue, outside, asked } = visit();
     outside(DOOR[TAVERN]);
-    for (const { fail } of queue.splice(0)) fail();
-    await settled();
+    while (queue.length) {
+      queue.shift()!.fail();
+      await settled();
+    }
     for (let i = 0; i < 5; i++) outside({ ...DOOR[TAVERN]! });
     expect(asked()).toEqual([]);
     outside(DOOR[OFFICE]);
-    expect(asked()).toEqual(["office", "tavern"]);
+    expect(asked()).toEqual(["office"]);
   });
 });
 
@@ -170,12 +188,11 @@ describe("組み立てが間に合わないとき", () => {
     const { rooms, inside, queue, standing } = visit();
     inside(TAVERN);
     inside(OFFICE);
-    const [tavern, office] = queue;
-    tavern!.finish();
+    queue.shift()!.finish();
     await settled();
     inside(OFFICE);
     expect([rooms.waiting, standing()]).toEqual([true, []]);
-    office!.finish();
+    queue.shift()!.finish();
     await settled();
     inside(OFFICE);
     // 案内所の点の光は 2 つ、酒場は 4 つ。
@@ -198,7 +215,7 @@ describe("組み立てが間に合わないとき", () => {
     expect(rooms.prepared(OFFICE, [])).toBe(true);
   });
 
-  test("Worker の返事が 4 秒来なければ、画面の側で組み立てる。待っている間に町の地図が替わっても、入ったときから数える", () => {
+  test("Worker の返事が 30 秒来なければ、画面の側で組み立てる。待っている間に町の地図が替わっても、入ったときから数える", () => {
     const { rooms, build, inside, standing } = visit(), id = workshopId(4);
     build(shop(4));
     inside(id);
@@ -206,7 +223,10 @@ describe("組み立てが間に合わないとき", () => {
     build(shop(4, { progress: 1, built: 1 }));
     inside(id);
     expect([rooms.waiting, standing()]).toEqual([true, []]);
-    vi.advanceTimersByTime(1100);
+    vi.advanceTimersByTime(26_999);
+    inside(id);
+    expect([rooms.waiting, standing()]).toEqual([true, []]);
+    vi.advanceTimersByTime(1);
     inside(id);
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
   });
@@ -224,7 +244,7 @@ describe("中にいる間に工房が変わったとき", () => {
     build(shop(4, { progress: 5, built: 5 }));
     inside(id);
     expect([standing(), asked()]).toEqual([[first], []]);
-    // 入ってから 4 秒より長くたっていても、画面の側では組み立てない。
+    // 入ってから 30 秒より長くたっていても、画面の側では組み立てない。
     vi.advanceTimersByTime(60_000);
     build(shop(4, { stage: 2 }));
     inside(id);

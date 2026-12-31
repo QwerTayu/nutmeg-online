@@ -175,11 +175,12 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
       let any = false;
       for (let j = 0; j < V; j++) {
         if (!has[v][j]) { mask.fill(0, j * U, (j + 1) * U); continue; }
+        const row = s * own[ax] + j * own[v], neighbor = origin + (s + dir) * step[ax] + j * pv;
         for (let i = 0; i < U; i++) {
-          const id = data[s * own[ax] + i * own[u] + j * own[v]]!, k = j * U + i;
+          const id = data[row + i * own[u]]!, k = j * U + i;
           mask[k] = 0;
           if (!id || kinds[id] !== kind) continue;
-          const p = origin + (s + dir) * step[ax] + i * pu + j * pv;
+          const p = neighbor + i * pu;
           if (full[p]) continue;
           // 面を伸ばす前に、継ぎ目に当たる分だけ除く。
           if (cull) {

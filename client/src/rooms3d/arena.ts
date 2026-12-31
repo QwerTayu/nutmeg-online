@@ -255,8 +255,8 @@ function arcadeBay(i: number, end: number): Grid {
         else if (e >= -1 && (y === 56 || y === 57) && Math.abs(v) >= 8) c = trim(false, y === 57 ? 2.75 : 2);
         else if (e >= -1 && y > LIP && y < 64 && mod(y, 7) === 0 && old(y) && Math.abs(v) >= 12 && hash(u >> 1, y, 79) > 0.9) c = "grass:2";
       } else {
-        const r1 = Math.hypot(v, y - 54), r2 = Math.hypot(v, y - 84);
-        const arch = y >= LIP && Math.abs(v) < 9 && (y < 54 || r1 < 9), win = y >= 74 && Math.abs(v) < 6 && (y < 84 || r2 < 6);
+        const r1 = v * v + (y - 54) ** 2, r2 = v * v + (y - 84) ** 2;
+        const arch = y >= LIP && Math.abs(v) < 9 && (y < 54 || r1 < 9 ** 2), win = y >= 74 && Math.abs(v) < 6 && (y < 84 || r2 < 6 ** 2);
         if (arch) {
           // 回廊の奥の暗がり。塞いだアーチは 2 奥に古い石を積み、扉のアーチは 7 奥に板戸を立てる
           if (kind === "walled" && e >= 2) c = mod(y, 6) === 0 || mod(x + (mod(Math.floor(y / 6), 2) ? 5 : 0), 10) === 0 ? "lime:1" : `lime:${q(1.5 + hash(Math.floor((x + 40) / 10), Math.floor(y / 6), i) * 0.5)}`;
@@ -264,8 +264,8 @@ function arcadeBay(i: number, end: number): Grid {
           else c = e < 9 ? null : e < 10 ? "slate:0.75" : "slate:1";
           if (kind === "cloth" && e >= 1 && e < 2 && y >= 44 && Math.abs(v) < 7 && y - 44 >= Math.abs(v) * 0.6) c = mod(Math.floor(v + 7), 5) < 1 ? "gold:2" : `${cloth}:${q(1.75 + (v > 0 ? -0.25 : 0))}`;
         } else if (win && !tower) c = null; // 空の抜ける窓
-        else if (y >= LIP && Math.abs(v) < 11 && (y < 54 || r1 < 11.5) && e < 2) c = e < 1 && old(y) && hash(x >> 1, y >> 1, i + 40) > 0.85 ? null : trim(old(y), mod(Math.floor(Math.atan2(y - 54, v) * 3.6), 2) ? 2.75 : 2);
-        else if (!tower && y >= 72 && Math.abs(v) < 8 && (y < 84 || r2 < 8) && e < 2) c = trim(false, mod(y, 4) < 2 ? 2.75 : 2.25);
+        else if (y >= LIP && Math.abs(v) < 11 && (y < 54 || r1 < 11.5 ** 2) && e < 2) c = e < 1 && old(y) && hash(x >> 1, y >> 1, i + 40) > 0.85 ? null : trim(old(y), mod(Math.floor(Math.atan2(y - 54, v) * 3.6), 2) ? 2.75 : 2);
+        else if (!tower && y >= 72 && Math.abs(v) < 8 && (y < 84 || r2 < 8 ** 2) && e < 2) c = trim(false, mod(y, 4) < 2 ? 2.75 : 2.25);
         else if (y === top - 1) c = whole ? "lime:2.25" : "stone:1.75"; // 上の通路の敷石
         else c = fix && y > 50 ? `stone:${q(2.1 + hash(u >> 3, y >> 3, 8) * 0.5)}` : ashlar(u + e * 3, y, old(y), i & 7);
       }
@@ -295,7 +295,8 @@ function arcadeBay(i: number, end: number): Grid {
 function scaena(): Grid {
   const Z0 = Math.floor(O - IN), g = new Grid(DECK.x0, 0, Z0, DECK.x1 - 1, TOP + 18, BACK + 8);
   for (let z = Z0; z <= BACK; z++) for (let x = DECK.x0; x < DECK.x1; x++) {
-    if (dist(x, z) >= IN) continue;
+    const d = dist(x, z);
+    if (d >= IN) continue;
     const u = x - CX;
     for (let y = 0; y < TOP; y++) {
       const door = (c: number, w: number, h: number) => Math.abs(u - c + 0.5) < w / 2 && y >= DECK.h && (y < DECK.h + h - w / 2 || Math.hypot(u - c + 0.5, y - (DECK.h + h - w / 2)) < w / 2);
@@ -308,7 +309,7 @@ function scaena(): Grid {
       else if (y >= TOP - 6) c = y === TOP - 1 ? "cream:2.75" : "cream:2.25";
       else if (y >= 56 && y < 64) c = y === 63 ? "cream:2.75" : y < 58 ? "cream:2.25" : "red:1.75"; // 1 段目の上の帯（赤い小壁）
       else if (y < DECK.h + 4) c = y === DECK.h + 3 ? "cream:2.5" : "lime:1.75";
-      else c = dist(x, z) >= IN - 1.5 ? "lime:1.5" : ashlar(u + 300, y, false, 6);
+      else c = d >= IN - 1.5 ? "lime:1.5" : ashlar(u + 300, y, false, 6);
       g.set(x, y, z, c);
     }
   }
@@ -341,11 +342,27 @@ function scaena(): Grid {
 function wing(s: number): Grid {
   const r = Math.ceil(IN), X0 = s < 0 ? CX - r : DECK.x1, X1 = s < 0 ? DECK.x0 - 1 : CX + r, Z0 = Math.floor(O - IN), f = DECK.z1 - 1, H = 66;
   const g = new Grid(X0, 0, Z0, X1, 116, DECK.z1 + 8);
-  for (let z = Z0; z < DECK.z1; z++) for (let x = X0; x <= X1; x++) {
-    if (dist(x, z) >= IN) continue;
-    const u = z >= f ? x : z, old = (y: number) => hash(Math.floor(u / 20), y >> 4, 97 + s) > 0.7;
-    const buried = dist(x, z) >= IN - 1.5; // 外の壁に埋まる背の面。見えないので 1 色にして、四角形をまとめる
-    for (let y = 0; y < H; y++) g.set(x, y, z, y === H - 1 ? pave(x, z) : y >= H - 4 ? "cream:2.25" : buried ? "lime:1.5" : y >= 30 && y < 33 ? trim(false, y === 32 ? 2.75 : 2) : ashlar(u + (s > 0 ? 500 : 0), y, old(y), 7));
+  // 塔の横の壁は同じ奥行きなら石の積み方も同じ。高さごとの色を一度だけ求める。
+  for (let z = Z0; z < DECK.z1; z++) {
+    const stones: string[] = [];
+    for (let x = X0; x <= X1; x++) {
+      const d = dist(x, z);
+      if (d >= IN) continue;
+      const u = z >= f ? x : z;
+      for (let y = 0; y < H; y++) {
+        let c;
+        if (y === H - 1) c = pave(x, z);
+        else if (y >= H - 4) c = "cream:2.25";
+        else if (d >= IN - 1.5) c = "lime:1.5";
+        else if (y >= 30 && y < 33) c = trim(false, y === 32 ? 2.75 : 2);
+        else if (z < f && stones[y]) c = stones[y];
+        else {
+          const old = hash(Math.floor(u / 20), y >> 4, 97 + s) > 0.7;
+          c = stones[y] = ashlar(u + (s > 0 ? 500 : 0), y, old, 7);
+        }
+        g.set(x, y, z, c);
+      }
+    }
   }
   // 正面のアーチ。前は客席に向いた出入り口だったが、今は古い石で塞いである（客席の段が前をふさぐため）
   const c = s < 0 ? 116 : W * T - 117;
@@ -430,10 +447,16 @@ export function arena(): RoomPlan {
   }
   // 床と段の小物・手すりの灯りをまとめる。塔の旗は塔と一緒に消す。
   const brz: Spot[] = [[GATE[0] - 2, O + RT - 10], [GATE[1] + 2, O + RT - 10]];
-  type Prop = [Grid, number, number, number, number];
-  const props: Prop[] = [...foot.map(([x, z, b]): Prop => [propsOf.oil(), x, RISE, z, b]), ...brz.map(([x, z]): Prop => [propsOf.brazier(), x, N * RISE + 5, z, 0]), ...rail.map(([x, z, a]): Prop => [lantern(), x + 0.5, LIP + 1, z + 0.5, -a])];
-  props.push([propsOf.stones(), O + 70, 0, O - 18, 0.5], [propsOf.timbers(), O + 62, 0, O + 18, 1.2], [propsOf.coil(), O + 80, 0, O + 4, 0], [propsOf.bucket(), O - 32, 0, O + 72, 0], [propsOf.bucket(), O - 40, 0, O + 64, 0], [propsOf.rake(), O - 52, 0, O + 52, 0.9], [propsOf.cushions(), O + 50, 0, DECK.z1 + 36, -0.3], [propsOf.ladder(), O - 76, 0, O + 12, 1.3]);
-  props.push([propsOf.roll("red"), O - 40, 0, DECK.z1 + 44, 0.25], [propsOf.crate(), O - 22, 0, DECK.z1 + 30, -0.2], [propsOf.coil(), O + 64, DECK.h, DECK.z0 + 30, 0], [propsOf.cushions(), O - 76, DECK.h, DECK.z0 + 24, 0.2], [propsOf.roll("sea"), O + 20, DECK.h, DECK.z0 + 12, 0]);
+  room.pieces.push(
+    { grid: propsOf.oil(), at: foot.map(([x, z, b]) => [x, RISE, z, b]), cull: below },
+    { grid: propsOf.brazier(), at: brz.map(([x, z]) => [x, N * RISE + 5, z]), cull: below },
+    { grid: lantern(), at: rail.map(([x, z, a]) => [x + 0.5, LIP + 1, z + 0.5, -a]), cull: below },
+    { grid: propsOf.bucket(), at: [[O - 32, 0, O + 72], [O - 40, 0, O + 64]], cull: below },
+    { grid: propsOf.coil(), at: [[O + 80, 0, O + 4], [O + 64, DECK.h, DECK.z0 + 30]], cull: below },
+    { grid: propsOf.cushions(), at: [[O + 50, 0, DECK.z1 + 36, -0.3], [O - 76, DECK.h, DECK.z0 + 24, 0.2]], cull: below },
+  );
+  const props: [Grid, number, number, number, number][] = [[propsOf.stones(), O + 70, 0, O - 18, 0.5], [propsOf.timbers(), O + 62, 0, O + 18, 1.2], [propsOf.rake(), O - 52, 0, O + 52, 0.9], [propsOf.ladder(), O - 76, 0, O + 12, 1.3],
+    [propsOf.roll("red"), O - 40, 0, DECK.z1 + 44, 0.25], [propsOf.crate(), O - 22, 0, DECK.z1 + 30, -0.2], [propsOf.roll("sea"), O + 20, DECK.h, DECK.z0 + 12, 0]];
   for (const [grid, x, y, z, turn] of props) room.pieces.push({ grid, at: [[x, y, z, turn]], cull: below });
   doorway(room, 10.5, D - 0.6, false);
 

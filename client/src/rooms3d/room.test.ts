@@ -110,3 +110,16 @@ test("闘技場で使う窓の灯りも、使わない硝子も 1 回ずつ片�
   room.dispose();
   expect(calls.map(call => call.mock.calls.length)).toEqual([1, 1, 1, 1]);
 });
+
+test("部屋の法線と色を整数で送り、描くときに正規化する", () => {
+  const packed = packRoom("office"), room = new Room(packed);
+  for (const { skins } of packed.parts) for (const skin of skins) {
+    expect(skin.normal).toBeInstanceOf(Int8Array);
+    expect(skin.color).toBeInstanceOf(Uint16Array);
+  }
+  room.group.traverse(o => {
+    if (!(o instanceof Mesh) || !o.geometry.hasAttribute("color")) return;
+    for (const name of ["normal", "color"]) expect(o.geometry.getAttribute(name).normalized).toBe(true);
+  });
+  room.dispose();
+});

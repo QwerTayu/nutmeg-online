@@ -154,7 +154,7 @@ export class Room {
 
 function unpack({ position, normal, color: tone, index, sphere: { center, radius } }: PackedSkin): BufferGeometry {
   const geometry = new BufferGeometry();
-  for (const [name, array] of [["position", position], ["normal", normal], ["color", tone]] as const) geometry.setAttribute(name, new BufferAttribute(array, 3));
+  for (const [name, array] of [["position", position], ["normal", normal], ["color", tone]] as const) geometry.setAttribute(name, new BufferAttribute(array, 3, name !== "position"));
   geometry.setIndex(new BufferAttribute(index, 1));
   geometry.boundingSphere = new Sphere(new Vector3(...center), radius);
   return geometry;

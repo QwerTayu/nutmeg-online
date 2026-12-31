@@ -58,6 +58,12 @@ describe.each(cases)("%s", (_, plan, map) => {
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
 
+  if (ring) test("手すりの灯りは 1 つの格子を回して並べる", () => {
+    const lights = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.size.join() === "5,8,5");
+    expect(lights).toHaveLength(1);
+    expect(lights[0]!.at.length).toBeGreaterThan(1);
+  });
+
   if (ring) test("歩けるマスの中央で、床と段の上面が arenaLevel に合う", () => {
     // 床・舞台・段は地面の下から積む。上に載せた小物と戸口は除く。
     const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2);

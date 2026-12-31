@@ -12,10 +12,10 @@ import "./indoors.css";
 // 先に組み立てる部屋の数。自分の行き先に近い扉から数える。
 const AHEAD = 2;
 // 組み立てた頂点を覚えておく部屋の数。AHEAD より多くして、同じ部屋を何度も組み立て直さないようにする。GPU には、今いる部屋だけを載せる。
-// 頂点は、いちばん大きい酒場で 6.7 MB。
+// 頂点は、いちばん大きい闘技場で 9.4 MB、次の酒場で 4.5 MB。
 const KEPT = 4;
-// 部屋ができるのを暗いまま待つ、いちばん長い時間（ms）。過ぎたら、画面が止まっても、画面の側で組み立てる。
-const PATIENCE = 4000;
+// 入ってからの上限（ms）。重い部屋を Worker と画面の両方で組み立てないよう、返事は長めに待つ。
+const BUILD_LIMIT = 30_000, SHADER_LIMIT = 4000;
 
 // どの部屋か。key は形の印で、同じなら形も同じ。
 type Order = { readonly key: string; readonly room: RoomOrder };
@@ -28,11 +28,12 @@ function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
 }
 
 // 頼んだ部屋。packed は届いた頂点。lost は、Worker で組み立てられなかった。
-type Kept = { packed?: PackedRoom; lost?: true };
+type Kept = { readonly room: RoomOrder; packed?: PackedRoom; lost?: true };
 
 export class Rooms {
   // 町を組み立てる Worker とは分ける。町に入ってすぐは、そちらに仕事がたまっていて、部屋の番がなかなか来ない。
   private readonly builder = makeBuilder(1);
+  private busy = false;
   private readonly shaders: RoomShaders;
   private readonly shade = document.createElement("div");
   // 新しく使ったものほど後ろ。
@@ -112,7 +113,7 @@ export class Rooms {
 
   // 部屋の頂点を覚えておく。まだなければ Worker に頼む。前にできなかったものは、画面の側でも組み立てていなければ、頼み直す。
   private keep({ key, room }: Order): void {
-    const old = this.kept.get(key), entry: Kept = old === undefined || (old.lost && old.packed === undefined) ? {} : old;
+    const old = this.kept.get(key), entry: Kept = old === undefined || (old.lost && old.packed === undefined) ? { room } : old;
     this.kept.delete(key);
     this.kept.set(key, entry);
     for (const oldest of this.kept.keys()) {
@@ -124,12 +125,26 @@ export class Rooms {
       if (entry.packed !== undefined) this.shaders.ready(entry.packed.glows.length);
       return;
     }
-    this.builder("room", room).then(packed => {
+    this.startNext();
+  }
+
+  // Worker に渡すのは 1 件ずつ。まだ渡していない先読みは、今いる部屋の後に回す。
+  private startNext(): void {
+    if (this.busy) return;
+    const current = this.wanted && this.kept.get(this.wanted.key);
+    const pending = (entry: Kept) => !entry.packed && !entry.lost;
+    const entry = current && pending(current) ? current : [...this.kept.values()].find(pending);
+    if (!entry) return;
+    this.busy = true;
+    this.builder("room", entry.room).then(packed => {
       entry.packed ??= packed;
       this.shaders.ready(packed.glows.length);
     }, (error: unknown) => {
       console.error(error);
       entry.lost = true;
+    }).finally(() => {
+      this.busy = false;
+      this.startNext();
     });
   }
 
@@ -137,10 +152,10 @@ export class Rooms {
   private settle(): void {
     const { wanted, shown } = this;
     if (wanted === undefined || wanted.key === shown?.key) return;
-    const waited = performance.now() - wanted.since, late = waited > PATIENCE, entry = this.kept.get(wanted.key)!;
+    const waited = performance.now() - wanted.since, entry = this.kept.get(wanted.key)!;
     // Worker でできなかったか、返事が来ない。
-    if (entry.lost || late) entry.packed ??= packRoom(wanted.room);
-    if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || late)) return;
+    if (entry.lost || waited >= BUILD_LIMIT) entry.packed ??= packRoom(wanted.room);
+    if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || waited >= SHADER_LIMIT)) return;
     this.clear();
     this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed), waited };
     this.scene.add(this.shown.room.group);
