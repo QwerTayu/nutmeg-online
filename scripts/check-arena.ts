@@ -107,7 +107,7 @@ async function screen(port: number, friend: Peer): Promise<void> {
   check(await page.atTile(me, front), "門の前に戻る");
 }
 
-const friend = await ahead("案内人", other, true);
+const friend = (await ahead("案内人", other, true)).stay();
 await (await ahead("旅人", me, false)).close();
 try {
   await withTownChrome("check-arena", (port) => screen(port, friend));
