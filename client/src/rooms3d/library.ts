@@ -91,7 +91,7 @@ export function library(): RoomPlan {
   const n = wall("N", 0, T, W * T, skin, { height });
   const e = wall("E", W * T, T, (D - 1) * T, skin, { height, windows });
   const w = wall("W", 0, D * T, (D - 1) * T, skin, { height, windows });
-  const s = front(W * T, D * T, W * T, 8.5 * T, skin, []);
+  const s = front(W * T, D * T, W * T, 8.5 * T, skin, [], height);
   const parts = [room, n, e, w, s];
   [0.35, 5.35, 10.65].forEach((x, i) => put(n, F.shelf(115, 5, "book", { seed: i * 7 + 2, step: 15, y0: 2 }), Math.round(x * T), 0, 1));
   n.pieces.push({ grid: ladder(66), at: [3.6, 12.9].map(x => [x * T, 0, 0.48 * T]) });

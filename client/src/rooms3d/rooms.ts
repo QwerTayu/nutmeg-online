@@ -116,8 +116,8 @@ export function wall(dir: keyof typeof SIDES, x: number, z: number, length: numb
 }
 
 // 手前の壁。right は右（東）の端、z は床の縁、exit は戸口の真ん中。戸口はマスの真ん中にあるので、ボクセルが柱とそろうように半分ずらす。
-export const front = (right: number, z: number, length: number, exit: number, skin: Skin, windows: NonNullable<WallOptions["windows"]>): Part =>
-  wall("S", right + 0.5, z, length, skin, { windows, door: right + 0.5 - exit });
+export const front = (right: number, z: number, length: number, exit: number, skin: Skin, windows: NonNullable<WallOptions["windows"]>, height = WALL): Part =>
+  wall("S", right + 0.5, z, length, skin, { windows, height, door: right + 0.5 - exit });
 
 // 低く切った仕切り。奥の部屋まで見通せるようにする
 function divider(x: number, z0: number, z1: number, skin: Skin): Part {

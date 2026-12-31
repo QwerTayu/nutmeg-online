@@ -62,6 +62,12 @@ describe.each(cases)("%s", (_, plan, map) => {
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
 
+  if (!ring) test("四方に壁があり、高さがそろう", () => {
+    const walls = built.parts.flatMap(({ screens = [] }) => screens).flatMap(({ inward, height }) => (inward === undefined ? [] : [{ inward, height }]));
+    expect(new Set(walls.map(({ inward }) => inward.join())).size).toBe(4);
+    expect(new Set(walls.map(({ height }) => height)).size).toBe(1);
+  });
+
   if (ring) test("手すりの灯りは 1 つの格子を回して並べる", () => {
     const lights = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.size.join() === "5,8,5");
     expect(lights).toHaveLength(1);
