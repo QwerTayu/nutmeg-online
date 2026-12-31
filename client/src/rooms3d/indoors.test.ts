@@ -98,6 +98,16 @@ describe("先に組み立てる", () => {
     expect(asked()).toEqual(["tavern"]);
   });
 
+  test("行き先を変えたら、前の行き先の部屋より、いまの行き先の部屋を先に渡す", async () => {
+    const { outside, queue, asked } = visit();
+    outside(DOOR[TAVERN]);
+    outside(DOOR[OFFICE]);
+    expect(asked()).toEqual(["tavern"]);
+    queue.shift()!.finish();
+    await settled();
+    expect(asked()).toEqual(["office"]);
+  });
+
   test("行き先に近い扉の部屋から 2 つを Worker に頼み、入ったその場で出す。同じ部屋は頼み直さない", async () => {
     const { rooms, shade, queue, outside, inside, finishAll, asked, standing } = visit();
     expect(outside(DOOR[TAVERN])).toBe(false);
