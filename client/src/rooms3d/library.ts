@@ -104,7 +104,6 @@ export function library(): RoomPlan {
     const covered = x > 8 && y > 7;
     put(shelf, covered ? veiled(72, 2, 4) : near, x * T, 0, y * T);
     put(shelf, far, x * T + 72, 0, y * T, Math.PI);
-    if (covered) shelf.sign = { text: "小ネタ", w: 20, h: 7, x: x * T + 36, y: 45, z: y * T + 5 };
     parts.push(shelf);
   }
   put(room, F.rug(76, 62, "green"), 8 * T, 0, 7 * T);
