@@ -12,7 +12,7 @@ import "./indoors.css";
 // 先に組み立てる部屋の数。自分の行き先に近い扉から数える。
 const AHEAD = 2;
 // 組み立てた頂点を覚えておく部屋の数。AHEAD より多くして、同じ部屋を何度も組み立て直さないようにする。GPU には、今いる部屋だけを載せる。
-// 頂点は、いちばん大きい闘技場で 9.4 MB、次の酒場で 4.5 MB。
+// 頂点は、いちばん大きい闘技場で 10.4 MB、次の酒場で 5.1 MB。
 const KEPT = 4;
 // 入ってからの上限（ms）。重い部屋を Worker と画面の両方で組み立てないよう、返事は長めに待つ。
 const BUILD_LIMIT = 30_000, SHADER_LIMIT = 4000;
@@ -73,6 +73,7 @@ export class Rooms {
     const moved = goal?.x !== this.goal?.x || goal?.y !== this.goal?.y;
     if (map !== this.map) this.enter(map, workshops);
     if (map !== this.map || moved) this.prepare(map, goal, workshops);
+    this.startNext();
     this.map = map;
     this.goal = goal;
     this.shaders.warm();
@@ -107,13 +108,14 @@ export class Rooms {
     if (this.shown?.id !== map.id) this.clear();
   }
 
+  // 近い部屋ほど後に覚えて、先に組み立てる。
   private prepare(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): void {
     if (goal === undefined) return;
     const doors = map.doors.map(({ tile, to }) => ({ order: orderOf(to.map, workshops), far: Math.hypot(tile.x - goal.x, tile.y - goal.y) }));
-    for (const { order } of doors.filter(({ order }) => order !== undefined).sort((a, b) => a.far - b.far).slice(0, AHEAD)) this.keep(order!);
+    for (const { order } of doors.filter(({ order }) => order !== undefined).sort((a, b) => a.far - b.far).slice(0, AHEAD).reverse()) this.keep(order!);
   }
 
-  // 部屋の頂点を覚えておく。まだなければ Worker に頼む。前にできなかったものは、画面の側でも組み立てていなければ、頼み直す。
+  // 部屋の頂点を覚えておく。まだなければ startNext が Worker に頼む。前にできなかったものは、画面の側でも組み立てていなければ、頼み直す。
   private keep({ key, room }: Order): void {
     const old = this.kept.get(key), entry: Kept = old === undefined || (old.lost && old.packed === undefined) ? { room } : old;
     this.kept.delete(key);
@@ -122,20 +124,16 @@ export class Rooms {
       if (this.kept.size <= KEPT) break;
       this.kept.delete(oldest);
     }
-    if (entry === old) {
-      // 形は覚えていても、描画がいったん止まって戻ると、シェーダーは消えている。
-      if (entry.packed !== undefined) this.shaders.ready(entry.packed.glows.length);
-      return;
-    }
-    this.startNext();
+    // 形は覚えていても、描画がいったん止まって戻ると、シェーダーは消えている。
+    if (entry.packed !== undefined) this.shaders.ready(entry.packed.glows.length);
   }
 
-  // Worker に渡すのは 1 件ずつ。まだ渡していない先読みは、今いる部屋の後に回す。
+  // Worker に渡すのは 1 件ずつ。今いる部屋、いまの行き先に近い部屋の順にする。
   private startNext(): void {
     if (this.busy) return;
     const current = this.wanted && this.kept.get(this.wanted.key);
     const pending = (entry: Kept) => !entry.packed && !entry.lost;
-    const entry = current && pending(current) ? current : [...this.kept.values()].find(pending);
+    const entry = current && pending(current) ? current : [...this.kept.values()].reverse().find(pending);
     if (!entry) return;
     this.busy = true;
     this.builder("room", entry.room).then(packed => {
