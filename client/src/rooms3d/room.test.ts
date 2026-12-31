@@ -116,6 +116,8 @@ test("部屋の法線と色を整数で送り、描くときに正規化する",
   for (const { skins } of packed.parts) for (const skin of skins) {
     expect(skin.normal).toBeInstanceOf(Int8Array);
     expect(skin.color).toBeInstanceOf(Uint16Array);
+    // 色の 4 つ目は不透明度。0 だと、透かした物が消える。
+    expect(new Set(skin.color.filter((_, i) => i % 4 === 3))).toEqual(new Set([65535]));
   }
   room.group.traverse(o => {
     if (!(o instanceof Mesh) || !o.geometry.hasAttribute("color")) return;

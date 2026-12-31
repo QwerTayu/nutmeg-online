@@ -52,8 +52,9 @@ function skinsOf(pieces: Part["pieces"]): PackedSkin[] {
     const merged = mergeGeometries(list);
     merged.computeBoundingSphere();
     const { center, radius } = merged.boundingSphere!, floats = (name: string) => merged.getAttribute(name).array as Float32Array<ArrayBuffer>;
-    // 回した後の位置は小数のまま残す。法線と色は、町の建物（town3d-world/shape.ts）と同じ精度で、4 つ組にそろえる（4 つ目は使わない）。
+    // 回した後の位置は小数のまま残す。法線と色は、町の建物（town3d-world/shape.ts）と同じ精度で、4 つ組にそろえる。色の 4 つ目は、three.js が不透明度として使う。
     const n = floats("normal"), c = floats("color"), count = n.length / 3, normal = new Int8Array(count * 4), color = new Uint16Array(count * 4);
+    for (let i = 3; i < color.length; i += 4) color[i] = 65535;
     for (let i = 0; i < count; i++) for (let k = 0; k < 3; k++) {
       normal[i * 4 + k] = Math.round(n[i * 3 + k]! * 127);
       color[i * 4 + k] = Math.round(Math.min(1, c[i * 3 + k]!) * 65535);
