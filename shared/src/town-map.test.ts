@@ -104,9 +104,9 @@ describe("the town (assets/maps)", () => {
   });
 
   test("has the harbour office built, and reserves workshop sites", () => {
-    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(expect.arrayContaining(["港の案内所", "酒場", "図書館", "円形闘技場"]));
+    expect(OUTDOOR.lots.filter((lot) => lot.built).map((lot) => lot.name)).toEqual(expect.arrayContaining(["港の案内所", "酒場", "円形闘技場", "図書館", "市場・商館"]));
     expect(OUTDOOR.lots.filter((lot) => !lot.built).map((lot) => lot.name)).toEqual(
-      expect.arrayContaining(["市場・商館", "灯台", "学舎", "住宅街", "評議会の館・石碑", "総督府", "星見の塔"]),
+      expect.arrayContaining(["灯台", "学舎", "住宅街", "評議会の館・石碑", "総督府", "星見の塔"]),
     );
     expect(OUTDOOR.lots.filter((lot) => /^工房 \d$/.test(lot.name))).toHaveLength(9);
     for (const lot of OUTDOOR.lots.filter(l => !l.built)) {
@@ -137,6 +137,16 @@ describe("the town (assets/maps)", () => {
       for (const d of STEPS) expect(steps.has(`${x+d.x},${y+d.y}`)).toBe(true);
     }
     expect(steps.has("15,5")).toBe(true);
+  });
+
+  test("桟橋から市場の扉の前へ行け、中のすべての床から外に戻れる", () => {
+    const door = OUTDOOR.doors.find(d => d.to.map === "market")!;
+    expect(door.tile).toEqual({ x: 28, y: 42 });
+    expect(stepsFrom(OUTDOOR, TOWN.spawn.tile).has("28,43")).toBe(true);
+    const room = mapOf(TOWN, door.to.map);
+    expect(regionAt(room, door.to.tile)).toMatchObject({ name: "市場・商館", bgm: "market" });
+    expect(room.doors).toEqual([{ tile: { x: 8, y: 8 }, to: { map: OUTDOOR.id, tile: { x: 28, y: 43 } } }]);
+    expect(stepsFrom(room, door.to.tile).size).toBe(walkableTiles(room).length);
   });
 
   test("円形闘技場の門の前から石段へ行け、門をくぐると中のどの床にも行ける", () => {
@@ -170,7 +180,7 @@ describe("the town (assets/maps)", () => {
   test("leads through the harbour office door inside, and back out to the tile in front of the door", () => {
     const office = OUTDOOR.lots.find((lot) => lot.name === "港の案内所");
     const [door] = OUTDOOR.doors;
-    expect(OUTDOOR.doors).toHaveLength(4);
+    expect(OUTDOOR.doors).toHaveLength(5);
     expect(office !== undefined && door !== undefined && holds(office, door.tile)).toBe(true);
     expect(door?.to.map).toBe(OFFICE.id);
     const [exit] = OFFICE.doors;

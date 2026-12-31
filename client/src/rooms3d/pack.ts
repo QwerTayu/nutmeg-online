@@ -3,6 +3,7 @@ import type { Workshop } from "@nutmeg/shared";
 import { type BufferGeometry, Matrix4, Mesh, Quaternion, Vector3 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { type VoxelMaterials, createMaterials, solidify } from "../voxel/grid";
+import { market } from "./market";
 import { arena } from "./arena";
 import { type Part, type RoomPlan, office, tavern, workshop } from "./rooms";
 
@@ -10,7 +11,7 @@ import { type Part, type RoomPlan, office, tavern, workshop } from "./rooms";
 // （client/src/town3d-world/shapes.ts の仕事 "room"）。three.js の部品にするのは、画面の側の room.ts。
 
 // どの部屋か。工房は、ギルドの色・人数・段などで形が変わる。
-export type RoomOrder = "office" | "tavern" | "arena" | "library" | Workshop;
+export type RoomOrder = "office" | "tavern" | "arena" | "library" | "market" | Workshop;
 
 // ひとまとまりの物のうち、同じ塗り方の面をまとめたもの。
 export type PackedSkin = {
@@ -27,7 +28,8 @@ export type PackedRoom = { readonly parts: readonly PackedPart[]; readonly glows
 
 const UP = new Vector3(0, 1, 0), KINDS = ["solid", "glow", "pane"] as const;
 
-export const packRoom = (order: RoomOrder): PackedRoom => pack(order === "library" ? library() : order === "arena" ? arena() : order === "office" ? office() : order === "tavern" ? tavern() : workshop(order));
+const plans = { office, tavern, arena, library, market };
+export const packRoom = (order: RoomOrder): PackedRoom => pack(typeof order === "string" ? plans[order]() : workshop(order));
 
 export const pack = ({ parts, glows }: RoomPlan): PackedRoom => ({
   parts: parts.map(({ pieces, ...part }) => ({ ...part, skins: skinsOf(pieces) })),

@@ -25,7 +25,7 @@ function nearestGround(town: Town, point: Tile, id = town.spawn.map): Tile {
 
 export function outsideBuilding(town: Town, tile: Tile): Tile {
   const lots = mapOf(town, town.spawn.map).lots;
-  return lots.some(l => l.built && (l.name.startsWith("工房 ") || l.name === "図書館") && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
+  return lots.some(l => l.built && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
 }
 
 export function clearRoute(town: Town, built: readonly Lot[], person: Presence, now: number): Presence {

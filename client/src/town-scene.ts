@@ -1,5 +1,6 @@
 import { drawLibrary } from "./library";
 import type { TownScreen } from "./town-screen";
+import { drawMarket } from "./market";
 import { drawArena } from "./arena";
 import { drawTavern } from "./tavern";
 import { avatarIcon } from "./avatar";
@@ -421,9 +422,10 @@ export class TownScene extends Phaser.Scene {
     if (tileset === null) throw new Error(`町の地図 ${map.id} に、タイルセット placeholder がない`);
     tilemap.createLayer("ground", tileset, origin.x, origin.y);
 
-    if (map.id === "library") return drawLibrary(this, origin.x, origin.y, true);
     if (map.id === "arena") return drawArena(this, origin.x, origin.y, true);
     if (map.id === "tavern") return drawTavern(this, origin.x, origin.y, true);
+    if (map.id === "library") return drawLibrary(this, origin.x, origin.y, true);
+    if (map.id === "market") return drawMarket(this, origin.x, origin.y, true);
     const named = new Set<string>();
     for (const region of map.regions) {
       if (named.has(region.name)) continue;
@@ -446,13 +448,17 @@ export class TownScene extends Phaser.Scene {
         this.drawBuildingName({ ...box, top: box.top + TILE_PX }, lot);
         continue;
       }
+      if (lot.name === "酒場") {
+        const box = this.boxOf(map, lot);
+        drawTavern(this, box.left, box.top - 64, false);
+      }
       if (lot.name === "図書館") {
         const box = this.boxOf(map, lot);
         drawLibrary(this, box.left, box.top, false);
       }
-      if (lot.name === "酒場") {
+      if (lot.name === "市場・商館") {
         const box = this.boxOf(map, lot);
-        drawTavern(this, box.left, box.top - 64, false);
+        drawMarket(this, box.left, box.top, false);
       }
       if (lot.built) this.drawBuildingName(this.boxOf(map, lot), lot);
       else if (!lot.name.startsWith("工房 ")) this.drawSite(this.boxOf(map, lot), lot.name);

@@ -21,9 +21,10 @@ const PATIENCE = 4000;
 type Order = { readonly key: string; readonly room: RoomOrder };
 function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
   if (id === "harbor-office") return { key: id, room: "office" };
-  if (id === "library") return { key: id, room: "library" };
   if (id === "arena") return { key: id, room: "arena" };
   if (id === "tavern") return { key: id, room: "tavern" };
+  if (id === "library") return { key: id, room: "library" };
+  if (id === "market") return { key: id, room: "market" };
   const shop = workshops.find(({ plot }) => workshopId(plot) === id);
   return shop && { key: [id, shop.name, shop.kind, shop.color, shop.members, shop.stage].join("\n"), room: shop };
 }

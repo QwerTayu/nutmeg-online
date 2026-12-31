@@ -321,3 +321,17 @@ export function roomDoor(c = "timber"): Grid {
   }
   return g.box(6, 17, 2, 7, 19, 3, "gold:2.25");
 }
+
+// 見本（PR #11 の fittings.js）の石柱と掲示板。
+export function column(h: number): Grid {
+  const g = new Grid(-9, 0, -9, 8, h, 8);
+  g.box(-8, 0, -8, 7, 3, 7, (_, y) => `lime:${y === 3 ? 2.75 : 1.5}`); disc(g, 0, 0, 7, 4, 6, "lime:2.25");
+  for (let y = 7; y < h - 8; y++) for (let x = -6; x < 6; x++) for (let z = -6; z < 6; z++) if (Math.hypot(x + 0.5, z + 0.5) < 5.4) g.set(x, y, z, `lime:${mod(Math.floor(Math.atan2(z + 0.5, x + 0.5) * 5), 3) === 0 ? 1.5 : 2.4}`);
+  disc(g, 0, 0, 7, h - 8, h - 6, "gold:1.75"); return g.box(-8, h - 5, -8, 7, h, 7, (_, y) => `lime:${y > h - 2 ? 2.75 : 1.75}`);
+}
+export function boardFrame(w: number, h: number): Grid {
+  const g = new Grid(-w - 3, 0, -1, w + 3, h + 8, 4);
+  g.box(-w - 2, 0, 0, w + 1, h + 3, 2, (x, y) => (Math.min(x + w + 2, w + 1 - x, y, h + 3 - y) < 3 ? (y > h ? "timber:2.5" : "timber:1.75") : "board:0.75"));
+  for (let x = -w; x < w; x++) if (Math.abs(mod(x, 14) - 7) < 4) g.box(x, h + 4, 1, x, h + 7 - Math.abs(mod(x, 14) - 7), 2, "gold:2");
+  return g;
+}

@@ -99,6 +99,20 @@ describe("扉のマスの真ん前に、扉がある", () => {
   });
 });
 
+test("市場の扉のマスには売り台がなく、正面の扉の取っ手がある", () => {
+  const lot = OUTDOOR.lots.find(l => l.name === "市場・商館")!;
+  const door = OUTDOOR.doors.find(d => d.to.map === "market")!;
+  const grid = gridOf(BUILDINGS[lot.name]!);
+  const left = (door.tile.x - lot.x - lot.width / 2) * TILE;
+  const front = lot.height * TILE / 2;
+  let handles = 0;
+  for (let x = left; x < left + TILE; x++) {
+    for (let z = 0; z < front; z++) if (grid.names[grid.get(x, 15, z)] === "gold:2") handles++;
+    for (let z = front - 12; z < front; z++) expect(grid.get(x, 9, z)).toBe(0);
+  }
+  expect(handles).toBe(2);
+});
+
 describe("円形闘技場", () => {
   const lot = OUTDOOR.lots.find(l => l.name === "円形闘技場")!;
   const recipe = BUILDINGS[lot.name]!, [cx, cz] = centerOf(lot);

@@ -79,9 +79,12 @@ export function advance(bot: Bot, now: number, random: Random, town: Town = TOWN
   const { memberId, map } = presence;
   const messages: ServerMessage[] = [];
   const here = mapOf(town, map);
-  // 地図が変わって、いるマスが歩けなくなっていたら、歩けるマスに移す。そこからは道を作れない。
-  if (!here.walkable(tileOf(positionAt(presence.motion, now)))) {
-    const free = openTiles(here), motion = standingAt(free[Math.floor(random() * free.length)]!, now);
+  // 建物の扉は歩けても、そこからボットの道は作れない。
+  const tile = tileOf(positionAt(presence.motion, now));
+  if (!standable(here)(tile)) {
+    const outside = map === town.spawn.map ? outsideBuilding(town, tile) : tile;
+    const free = same(tile, outside) ? openTiles(here) : [outside];
+    const motion = standingAt(free[Math.floor(random() * free.length)]!, now);
     presence = { ...presence, motion };
     messages.push({ t: "moved", memberId, map, motion });
   } else if (now >= moveAt) {

@@ -1,4 +1,5 @@
 import { workshopAt, withWorkshops, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
+import { advance, arrive, botTiles } from "./bots";
 import { describe, expect, test } from "vitest";
 import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
 
@@ -47,6 +48,32 @@ function aWall(): Tile {
 }
 
 describe("arrivalOf", () => {
+  test.each(OUTDOOR.doors)("$to.map の扉に残った人とボットを扉の前へ戻す", ({ tile }) => {
+    const front = { x: tile.x, y: tile.y + 1 };
+    expect(arrivalOf(TOWN, stored(OUTDOOR.id, tile))).toEqual({
+      spot: { map: OUTDOOR.id, tile: front }, byShip: false,
+    });
+    const bots = arrive(1, 0, () => 0, [tile], TOWN);
+    expect(botTiles(bots, 0)).toEqual([front]);
+    const bot = bots[0]!;
+    const stuck = { ...bot, presence: { ...bot.presence, motion: standingAt(tile, 0) } };
+    const next = advance(stuck, 0, () => 0, TOWN);
+    expect(botTiles([next.bot], 0)).toEqual([front]);
+    expect(next.messages).toContainEqual(expect.objectContaining({ t: "moved" }));
+  });
+
+  test("市場が建つ前の区画（扉を含む）にいた人とボットを外の道に戻す", () => {
+    for (let x = 24; x <= 33; x++) for (let y = 39; y <= 42; y++) {
+      const { spot } = arrivalOf(TOWN, stored("town", { x, y }));
+      expect(spot.map).toBe(OUTDOOR.id);
+      const bots = arrive(1, 0, () => 0, [{ x, y }], TOWN);
+      for (const tile of [spot.tile, botTiles(bots, 0)[0]!]) {
+        expect(OUTDOOR.walkable(tile)).toBe(true);
+        expect(OUTDOOR.doors.map(d => d.tile)).not.toContainEqual(tile);
+      }
+    }
+  });
+
   test("闘技場の北に増えた1行の保存位置を歩けるマスに戻す", () => {
     for (let x = 14; x <= 22; x++) {
       const tile = { x, y: 1 };
