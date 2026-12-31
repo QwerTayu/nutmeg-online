@@ -50,6 +50,8 @@ function floor(): Grid {
     if (d >= RF + 2) {
       // 外の壁より外は、町へ出る扉の 1 マスだけ敷く
       if (inGate(x, z) && (z < (D - 1) * T || (x >= 10 * T && x < 11 * T))) g.set(x, -1, z, gatePave(x, z, d)).set(x, -2, z, "lime:1");
+      // 舞台のすぐ前の 1 列は、斜めの客席との間が 1 ボクセルより細く空くので、下に石を敷く
+      else if (z === DECK.z1 && x >= DECK.x0 && x < DECK.x1) g.set(x, -1, z, "lime:1.5").set(x, -2, z, "lime:1");
       continue;
     }
     g.set(x, -2, z, "lime:1");
