@@ -1,3 +1,4 @@
+import { library } from "./library";
 import { arenaLevel, TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
@@ -45,6 +46,7 @@ const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({
 const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
 const cases: [string, () => RoomPlan, TownMap][] = [
   ["案内所", office, indoor("harbor-office")],
+  ["図書館", library, indoor("library")],
   ["闘技場", arena, indoor("arena")],
   ["酒場", tavern, indoor("tavern")],
   // 机 4・8・12 台は縦の島 1 つ、16 台からは横の島 2 つ（shared の workshopLayout）。

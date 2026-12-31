@@ -1,3 +1,4 @@
+import { library } from "./library";
 import { arena } from "./arena";
 import { Color } from "three";
 import { type Ramp, colorHex } from "@nutmeg/shared";
@@ -13,6 +14,7 @@ import { type GridPiece, type PackedShape, packPieces, type Tint, joinShapes, pa
 
 // 置く物の名前ごとの、格子の作り方。
 export const GRIDS = {
+  library,
   arena, tavern, office, board, belfry, tree, cypress, lamp, sign, flowers,
   caravel, boat, pole, cargo, gull, bunting, crag, farHouse, farTree, quay, beach, pierEdge, jetty, hillWall, stairs, hedge,
 } satisfies Record<string, (...args: never[]) => Grid | GridPiece[]>;

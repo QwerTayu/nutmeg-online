@@ -8,7 +8,7 @@ test("屋外の地面は、右下の地図と同じ色", () => {
 });
 
 test("建物の中は、地図のファイルのタイルの種類から色を引き、知らない種類の灰色を使わない", () => {
-  for (const id of ["tavern", "harbor-office", "arena"] as const) {
+  for (const id of ["tavern", "harbor-office", "arena", "library"] as const) {
     const map = mapOf(TOWN, mapIdIn(TOWN, id)!);
     const colors = groundColors(map);
     expect(colors).toHaveLength(map.width * map.height);

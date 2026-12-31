@@ -11,7 +11,7 @@ export const disc = (g: Grid, cx: number, cz: number, r: number, y0: number, y1:
   g.box(Math.floor(cx - r), y0, Math.floor(cz - r), Math.ceil(cx + r), y1, Math.ceil(cz + r), (x, y, z) =>
     inDisc(x - cx, z - cz, r) ? (typeof c === "function" ? c(x, y, z) : c) : null);
 // 横に張った板の色。
-const plank = (x: number, z: number, base = 2, seed = 0): string =>
+export const plank = (x: number, z: number, base = 2, seed = 0): string =>
   `timber:${mod(z, 5) === 0 ? base - 0.75 : q(base + (hash(Math.floor(z / 5), x >> 4, seed) - 0.5) * 0.5)}`;
 
 const mug = (g: Grid, x: number, y: number, z: number): Grid =>

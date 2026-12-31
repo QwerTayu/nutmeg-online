@@ -2,6 +2,15 @@ import { TOWN, workshopAt, withWorkshops, mapOf, standingAt, walkEndsAt } from "
 import { expect, test } from "vitest";
 import { advance, arrive, botTiles, botCount } from "./bots";
 
+test("図書館が建つ前の区画の全マス（扉を含む）からボットを屋外の地面に戻す", () => {
+  const map = mapOf(TOWN, TOWN.spawn.map);
+  for (let y = 16; y <= 21; y++) for (let x = 35; x <= 40; x++) {
+    const tile = botTiles(arrive(1, 0, () => 0, [{ x, y }], TOWN), 0)[0]!;
+    expect(map.walkable(tile)).toBe(true);
+    expect(map.doors.map(d => d.tile)).not.toContainEqual(tile);
+  }
+});
+
 test("保存したマスに工房が建ったら、扉を避けて近くから歩き出す", () => {
   const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
   const bots = arrive(1, 0, () => 0, [{ x: 46, y: 32 }], town);
