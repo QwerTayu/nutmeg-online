@@ -80,10 +80,11 @@ export class BellTower {
     if (grewTo !== null) this.flash(grewTo - 1);
   }
 
-  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（屋根から棒まで）の四角。札を出していなければ null。
-  drawn(): { label: string; bar: number; box: Box } | null {
+  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（屋根から棒まで）の四角。まだ描いていなければ undefined、建ち終わった段を描いて札を出していなければ null。
+  drawn(): { label: string; bar: number; box: Box } | null | undefined {
     const facility = this.drawnFor;
-    if (facility === undefined || !this.label.visible) return null;
+    if (facility === undefined) return undefined;
+    if (!this.label.visible) return null;
     const top = this.baseY - 100;
     return {
       label: this.label.text,

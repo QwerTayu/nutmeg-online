@@ -183,6 +183,7 @@ async function screen(port: number) {
   await step(1, 5, "belfry");
   await step(1, 8, "belfry");
   await step(4, 9, "town", front);
+  // 2D で null になるのは、5 段の鐘楼を描いたあとだけ。描く前は undefined。
   check(await page.waitFor("window.plazaOnScreen()?.facility === null"), "建ち終わった鐘楼には、段の札を出さない");
   await photo("done");
   if (is3D) check(await outside() === original, "町の霧・画角・回した数が戻る");
