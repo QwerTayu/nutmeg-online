@@ -100,6 +100,26 @@ test("左右の矢印を押したまま見え方を切り替えると、新し�
   stop();
 });
 
+test("マイクの設定を開いている間は、上からの見え方では歩け、自分の目線では歩かず回らない", () => {
+  const page = new EventTarget(), doc = new EventTarget();
+  const part = () => Object.assign(new EventTarget(), { hidden: true, style: {}, querySelector: () => ({ style: {} }), hasPointerCapture: () => false });
+  const parts: Record<string, unknown> = { "#game canvas": part(), "#stick": part(), "#stick-hint": part() };
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("document", Object.assign(doc, { body: {}, querySelector: (selector: string) => parts[selector] ?? (selector.includes(".audio-panel") ? {} : null) }));
+  let on = false;
+  const told: unknown[] = [], { stop } = listenForWalk(step => { told.push(step ?? "止まる"); }, () => false, () => false, { on: () => on, spin: by => { told.push(by); } });
+  const press = (type: string, code: string) => { page.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, repeat: false })); };
+  press("keydown", "ArrowRight");
+  press("keyup", "ArrowRight");
+  expect(told.splice(0)).toEqual([{ x: 1, y: 0 }, "止まる"]);
+  on = true;
+  for (const code of ["ArrowRight", "KeyW"]) press("keydown", code);
+  expect(told).toEqual([]);
+  stop();
+});
+
 test("船の画面（client/loading/）が町を隠している間は、キーで歩いたり話したりできない", () => {
   let shown = true;
   vi.stubGlobal("document", { querySelector: (selector: string) => (shown && selector.includes("#loading:not([hidden], .gone)") ? {} : null) });

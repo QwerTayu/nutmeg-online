@@ -77,6 +77,8 @@ export function keyPath(map: Pick<TownMap, "walkable" | "doors">, start: Point, 
 export const keysBlocked = () => document.querySelector(
   "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden]), #loading:not([hidden], .gone)",
 );
+// 自分の目線と見晴らし台で、見回しと歩きを止める所。スピーカーとマイクの設定を開いている間も止める。上からの見え方では、設定を開いたまま歩ける。
+export const lookBlocked = () => keysBlocked() ?? document.querySelector(".audio-panel:not([hidden])");
 
 // 自分の目線での操作。on の間は、左右の矢印キーで歩かずに向きを変える（spin。右が 1、左が -1、離したら 0）。ジョイスティックは左半分だけにする。
 export type EyesKeys = { readonly on: () => boolean; readonly spin: (by: number) => void };
@@ -95,7 +97,7 @@ export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: Po
     owner = step ? source : undefined;
     turn(step);
   };
-  const blocked = () => paused() || keysBlocked();
+  const blocked = () => paused() || (eyes.on() ? lookBlocked() : keysBlocked());
   const resetStick = listenForStick(step => update("stick", step), blocked, onMonitor, controller.signal, eyes.on);
   let keys: readonly string[] = [];
   // 最後に伝えた、歩く向きと、回る向き。

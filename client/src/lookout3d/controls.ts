@@ -1,7 +1,7 @@
 import type { TownConnection } from "../connection";
 import { settle, type MemberId, type Presence, SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS } from "@nutmeg/shared";
 import type { Said, Stamped } from "../connection";
-import { keysBlocked } from "../keys";
+import { lookBlocked } from "../keys";
 import { stampUrl } from "../stamps";
 import { fade } from "../talk-time";
 import { Turning, turn } from "./turn";
@@ -84,7 +84,7 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
   const events = new AbortController(),
     options = { signal: events.signal };
   // ジョイスティック（client/src/stick.ts）と同じく、ほかの欄を開いている間は、なぞってもキーを押しても動かさない。
-  const blocked = () => !ready() || keysBlocked() || document.querySelector(".audio-panel:not([hidden])");
+  const blocked = () => !ready() || lookBlocked();
   window.addEventListener(
     "keydown",
     (e) => {

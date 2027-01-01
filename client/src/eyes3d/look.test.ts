@@ -60,6 +60,23 @@ test("マウスは全面でなぞって見回し、動かさずに離すと歩�
   expect(onSomeone.tap).not.toHaveBeenCalled();
 });
 
+test.each(["#menu", "#online-list", "#palette", ".audio-panel"])("%s を開いている間は、見回しも歩きもしない", panel => {
+  const { sweep, tap, point } = screen();
+  let open = true;
+  vi.stubGlobal("document", { querySelector: (selector: string) => (open && selector.includes(panel) ? {} : null) });
+  const both = () => {
+    point("pointerdown", 300, 400, "mouse");
+    point("pointerup", 300, 400, "mouse");
+    point("pointerdown", 300, 400);
+    point("pointermove", 340, 400);
+    point("pointerup", 340, 400);
+    return [tap.mock.calls.length, sweep.mock.calls.length];
+  };
+  expect(both()).toEqual([0, 0]);
+  open = false;
+  expect(both()).toEqual([1, 1]);
+});
+
 test("上からの見え方では何もしない。なぞっている間に使えなくなったら、そこでやめる", () => {
   const { state, sweep, tap, point } = screen();
   state.active = false;
