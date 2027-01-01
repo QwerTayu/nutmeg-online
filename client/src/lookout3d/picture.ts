@@ -1,0 +1,28 @@
+import { controls } from "./controls";
+import { fov } from "./turn";
+
+// 絵の左端が北。高さに対して 6 倍の幅で、横にも縦にも 1 度あたり同じ長さ。
+export function picture(parent: HTMLElement, down: () => void) {
+  const surface = document.createElement("div");
+  surface.style.cssText =
+    "position:absolute;inset:0;background-image:url(/lookout.webp);background-repeat:repeat-x;background-position:center";
+  parent.append(surface);
+  const degrees = () => fov(surface.clientWidth / surface.clientHeight) / surface.clientHeight;
+  const ui = controls(surface, degrees, down);
+  function frame(ms: number) {
+    if (!surface.clientHeight) return;
+    const { yaw } = ui.frame(ms);
+    const width = 360 / degrees();
+    surface.style.backgroundSize = width + "px auto";
+    surface.style.backgroundPosition = surface.clientWidth / 2 - (width * yaw) / 360 + "px center";
+  }
+  frame(0);
+  return {
+    frame,
+    talk: ui.talk,
+    dispose() {
+      ui.dispose();
+      surface.remove();
+    },
+  };
+}

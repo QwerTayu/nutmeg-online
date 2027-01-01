@@ -1,0 +1,113 @@
+import { type MemberId, type Presence, SAY_SHOWN_MS } from "@nutmeg/shared";
+import type { Said } from "../connection";
+import { keysBlocked } from "../keys";
+import { fade } from "../talk-time";
+import { Turning, turn } from "./turn";
+import "../town3d.css";
+import "./controls.css";
+
+// 渡すのはこの地図にいる人だけ。新しい 3 件を下から並べる。
+export function recent(people: Iterable<Pick<Presence, "memberId" | "name">>, said: ReadonlyMap<MemberId, Said>, now: number) {
+  return Array.from(people)
+    .flatMap(({ memberId, name }) => {
+      const line = said.get(memberId);
+      if (!line) return [];
+      const opacity = fade(now - line.at, SAY_SHOWN_MS);
+      return opacity > 0 ? [{ name, line, opacity }] : [];
+    })
+    .sort((a, b) => b.line.at - a.line.at)
+    .slice(0, 3);
+}
+
+export function controls(surface: HTMLElement, degrees: () => number, down: () => void) {
+  const motion = new Turning(),
+    calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const bar = document.createElement("div"),
+    messages = document.createElement("div");
+  bar.className = "lookout-controls";
+  messages.className = "lookout-lines";
+  messages.setAttribute("aria-live", "polite");
+  const rows = Array.from({ length: 3 }, () => Object.assign(document.createElement("div"), { hidden: true }));
+  messages.append(...rows);
+  function talk(...args: Parameters<typeof recent>) {
+    const lines = recent(...args);
+    rows.forEach((row, i) => {
+      const entry = lines[i];
+      row.hidden = !entry;
+      if (!entry) return;
+      const text = entry.name + "　" + entry.line.text;
+      if (row.textContent !== text) row.textContent = text;
+      row.style.opacity = String(entry.opacity);
+    });
+  }
+  function rotate(by: number) {
+    motion.stop();
+    motion.view = turn(motion.view, by, 0);
+  }
+  function button(label: string, press: () => void) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.onclick = press;
+    bar.append(b);
+    return b;
+  }
+  const back = button("階段を降りる", down);
+  back.className = "lookout-back";
+  back.insertAdjacentHTML("afterbegin", '<svg aria-hidden="true" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>');
+  button("左", () => rotate(-45)).setAttribute("aria-label", "左へ45度");
+  button("右", () => rotate(45)).setAttribute("aria-label", "右へ45度");
+  document.body.append(bar, messages);
+  const events = new AbortController(),
+    options = { signal: events.signal };
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.altKey || e.ctrlKey || e.metaKey || keysBlocked() || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      if (!e.repeat) rotate(e.key === "ArrowLeft" ? -45 : 45);
+    },
+    options,
+  );
+  let last: PointerEvent | undefined;
+  surface.classList.add("lookout-drag");
+  surface.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (last || e.button !== 0) return;
+      surface.setPointerCapture(e.pointerId);
+      motion.stop();
+      last = e;
+    },
+    options,
+  );
+  surface.addEventListener(
+    "pointermove",
+    (e) => {
+      if (last?.pointerId !== e.pointerId) return;
+      motion.drag(e.clientX - last.clientX, e.clientY - last.clientY, e.timeStamp - last.timeStamp, degrees());
+      last = e;
+    },
+    options,
+  );
+  function end(e: PointerEvent) {
+    if (last?.pointerId !== e.pointerId) return;
+    if (e.type !== "pointerup" || e.timeStamp - last.timeStamp > 80 || calm.matches) motion.stop();
+    last = undefined;
+  }
+  for (const name of ["pointerup", "pointercancel", "lostpointercapture"] as const) surface.addEventListener(name, end, options);
+  return {
+    talk,
+    frame(ms: number) {
+      if (!last) motion.slide(ms, calm.matches);
+      return motion.view;
+    },
+    dispose() {
+      events.abort();
+      if (last && surface.hasPointerCapture(last.pointerId)) surface.releasePointerCapture(last.pointerId);
+      surface.classList.remove("lookout-drag");
+      bar.remove();
+      messages.remove();
+    },
+  };
+}

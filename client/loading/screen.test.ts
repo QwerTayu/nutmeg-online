@@ -98,7 +98,8 @@ test("動きを減らす設定では、進み具合で灯りだけを変える",
 });
 
 test("index.html に船の画面を入れられなければ、組み立てを止める", () => {
-  const { transformIndexHtml } = inlineLoading() as unknown as { transformIndexHtml: { handler: (html: string) => string } };
-  expect(transformIndexHtml.handler("<body><p></p></body>")).toContain("window.loading");
-  expect(() => transformIndexHtml.handler('<body class="town"></body>')).toThrow("<body>");
+  const { transformIndexHtml } = inlineLoading() as unknown as { transformIndexHtml: { handler: (html: string, context: { path: string }) => string } };
+  expect(transformIndexHtml.handler("<body></body>", { path: "/lookout.html" })).toBe("<body></body>");
+  expect(transformIndexHtml.handler("<body><p></p></body>", { path: "/index.html" })).toContain("window.loading");
+  expect(() => transformIndexHtml.handler('<body class="town"></body>', { path: "/index.html" })).toThrow("<body>");
 });

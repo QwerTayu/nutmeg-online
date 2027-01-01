@@ -1,3 +1,5 @@
+import { EYE } from "../lookout3d/turn";
+import { scenery } from "../lookout3d/scenery";
 import { library } from "./library";
 import { market } from "./market";
 import { arena } from "./arena";
@@ -39,7 +41,11 @@ export const JOBS = {
   // 掲示板は、押すとカメラが正面から寄る（client/src/display3d/board-pose.ts）ので、下を向いた面も残す。
   shape: (recipe: Recipe): PackedShape => {
     const grids = gridsOf(recipe);
-    return Array.isArray(grids) ? packPieces(grids) : packShape(grids, {}, recipe[0] === "board");
+    if (Array.isArray(grids)) return packPieces(grids);
+    // 鴎は飛ぶ高さによって見上げる。案内所は旗の下端だけ。図書館のドームの下面は内側に隠れる。
+    const [kind] = recipe;
+    const whole = kind === "office" ? EYE : kind === "board" || kind === "gull";
+    return packShape(grids, {}, whole);
   },
   // west なら左右を裏返す（扉のマスが右に寄る工房）。
   workshop: (style: WorkshopStyle, guild: string, west: boolean): PackedShape => {
@@ -48,7 +54,7 @@ export const JOBS = {
   },
   // 建設予定地。幅と奥行きはマスの数。
   site: (width: number, depth: number): PackedShape => joinShapes(packShape(siteBoard(width, depth)), packShape(site(width, depth))),
-  carpet, turf, shoreline, outskirts,
+  scenery, carpet, turf, shoreline, outskirts,
   // 建物の中（client/src/rooms3d/）。
   room: packRoom,
 };

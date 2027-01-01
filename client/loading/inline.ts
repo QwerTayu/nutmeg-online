@@ -93,7 +93,8 @@ export function inlineLoading(): Plugin {
   return {
     name: "inline-loading",
     // Vite がほかの <style> と <script> をまとめたあとに入れる。
-    transformIndexHtml: { order: "post", handler: html => {
+    transformIndexHtml: { order: "post", handler: (html, context) => {
+      if (context.path === "/lookout.html") return html;
       if (!html.includes("<body>")) throw new Error("index.html に <body> がなく、船の画面を入れられない");
       return html.replace("<body>", () => `<body>${loadingScreen()}`);
     } },

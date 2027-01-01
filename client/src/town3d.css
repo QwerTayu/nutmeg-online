@@ -13,7 +13,7 @@
 }
 /* 続けて押しても、ブラウザに画面を拡大させない。 */
 #turn button { width: var(--nm-size-touch); padding: 0; justify-content: center; touch-action: manipulation; }
-#turn button, #board-back {
+#turn button, #board-back, .lookout-controls button {
   height: var(--nm-size-touch);
   box-sizing: border-box;
   display: flex;
@@ -29,13 +29,15 @@
    開いている間は歩けもしない（client/src/keys.ts の keysBlocked）ので、回す用もない。閉じると戻る。
    スピーカー・マイクの設定（.audio-panel）も、同じ下の欄の左下から開いて回すボタンの上に重なるので、開いている間は隠す。 */
 body:has(:is(#palette, .audio-panel):not([hidden])) #turn { display: none; }
-:is(#turn, #board-back) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+:is(#turn, #board-back, .lookout-controls) svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 /* 広場の掲示板に寄っている間（client/src/display3d/close-up.ts）の「戻る」。回すボタンと小さい地図は隠し、同じ左下に出す。 */
 #board-back {
   position: fixed;
   left: calc(10px + env(safe-area-inset-left));
   bottom: calc(70px + env(safe-area-inset-bottom));
+}
+#board-back, .lookout-back {
   gap: var(--nm-space-1);
   padding: 0 var(--nm-space-4) 0 var(--nm-space-2);
   font: 600 var(--nm-font-label)/1.2 var(--nm-font-family);
