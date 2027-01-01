@@ -1,8 +1,11 @@
 import type { TownScreen } from "../town-screen";
 import { OUTDOOR, type PaletteName, TOWN, type Workshop, colorHex, withBuildings } from "@nutmeg/shared";
-import { type BufferGeometry, CanvasTexture, Color, DirectionalLight, InstancedMesh, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
+import { type BufferGeometry, CanvasTexture, Color, DirectionalLight, Frustum, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NOON, daylight } from "../daylight";
+import { EYE_HEIGHT, eyesFov, sharpness } from "../eyes3d/eyes";
+import { backdrop } from "../lookout3d/backdrop";
+import { scenery } from "../lookout3d/scenery";
 import { cameraOffset, worldOf } from "../view3d";
 import { NEWS_GLOW, newsFace } from "../voxel/news";
 import { BOARD, centerOf } from "./places";
@@ -572,6 +575,55 @@ describe("港の船", () => {
 });
 
 describe("自分の目線で足す、省いた面", () => {
+  test("港の横画面は 99 万三角形まで。ほかの場所でも描画回数と三角形の最大を増やさない", async () => {
+    const { world, scene, shadowMap, build, finishAll } = town();
+    world.showBelfry(0);
+    build({ ...shop, members: 12 }, { ...shop, plot: 8, kind: "TM", members: 7 });
+    await finishAll();
+    world.fillIn();
+    await finishAll();
+    expect(world.filledIn).toBe(true);
+    const far = backdrop();
+    far.add(scenery());
+    scene.add(...far.parts);
+    expect(shadowMap.autoUpdate).toBe(false);
+    shadowMap.needsUpdate = false;
+
+    // check-eyes.ts と同じ入口・画角・順番。町と遠景を数え、住人と影の更新は含めない。
+    // [描画回数, 三角形] は変更前の 8 方向の最大。港の横だけ 1,102,382 から下げる。
+    for (const [name, x, y, tall, wide] of [
+      ["広場", 30, 27, [61, 429566], [83, 650310]],
+      ["港", 28, 43, [75, 720790], [101, 990000]],
+      ["酒場", 10, 27, [78, 585068], [109, 854954]],
+      ["図書館", 36, 23, [61, 563380], [89, 851960]],
+    ] as const) for (const [w, h, [calls, triangles]] of [[390, 844, tall], [844, 390, wide]] as const) {
+      const camera = new PerspectiveCamera(eyesFov(w / h), w / h, 2, 9000);
+      camera.layers.enable(EYES_LAYER);
+      camera.position.copy(feetAt(OUTDOOR.id, { x, y }));
+      camera.position.y += EYE_HEIGHT;
+      far.sky.position.copy(camera.position);
+      for (let i = 0; i < 8; i++) {
+        camera.lookAt(camera.position.clone().sub(cameraOffset(i * Math.PI / 4, 46, 0.04)));
+        camera.updateMatrixWorld();
+        world.frame(camera, undefined, 0, sharpness(camera.fov, h));
+        scene.updateMatrixWorld(true);
+        const frustum = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+        let draws = 0, faces = 0;
+        scene.traverseVisible(o => {
+          if (!(o instanceof Mesh) || !o.layers.test(camera.layers) || !o.material.visible || (o.frustumCulled && !frustum.intersectsObject(o))) return;
+          const g = o.geometry;
+          draws++;
+          faces += Math.min(g.drawRange.count, g.index?.count ?? g.getAttribute("position").count) / 3 * (o instanceof InstancedMesh ? o.count : 1);
+        });
+        const label = `${name} ${w}×${h} ${i * 45}度`;
+        expect(draws, label).toBeLessThanOrEqual(calls);
+        expect(faces, label).toBeLessThanOrEqual(triangles);
+        expect(shadowMap.needsUpdate).toBe(false);
+      }
+    }
+    far.dispose();
+  });
+
   const isRest = ({ job }: Queued) => job[0] === "around" || (job.at(-1) === true && ["shape", "workshop", "site"].includes(job[0]));
   const rests = (root: Object3D) => meshes(root).filter(({ layers }) => layers.mask === 1 << EYES_LAYER);
   // 名前の区画に建っている物の、省いた面。
