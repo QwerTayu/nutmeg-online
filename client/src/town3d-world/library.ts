@@ -24,7 +24,17 @@ export function library(): Grid {
   for (let i = 0; i < 9; i++) for (let j = 0; j < 7; j++) P.put(7 + i, 52 + j, 1, i === 4 ? "leather:1" : j === 0 || j === 6 ? "leather:2" : "cream:3");
   for (const s of ["S", "N", "E", "W"] as const) {
     const f = side(g, b, s);
-    for (const u of s === "S" ? [-43, 48] : [-42, -14, 14, 42]) win(f, u + (s === "E" || s === "W" ? -5 : 0), 24, { w: 14, h: 38, kind: "point" });
+    if (s === "E") {
+      door(f, -12, { w: 22, h: 42, kind: "point", steps: 2 });
+      for (const u of [-30, 6]) lantern(f, u, 24);
+      for (let d = 1; d <= 9; d++) {
+        const y = 53 - (d >> 1);
+        f.box(-33, y, d, 8, y + 1, d, d === 9 ? "gold:2" : "sea:2");
+      }
+      for (const u of [-46, 20, 39]) win(f, u, 24, { w: 14, h: 38, kind: "point" });
+      continue;
+    }
+    for (const u of s === "S" ? [-43, 48] : [-42, -14, 14, 42]) win(f, u + (s === "W" ? -5 : 0), 24, { w: 14, h: 38, kind: "point" });
   }
   pot(g, -40, 58, "violet:2");
   pot(g, 48, 58, "violet:2");

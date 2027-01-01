@@ -198,6 +198,7 @@ function onCape({ x, y }: Tile): boolean {
 }
 
 const LIBRARY_DOOR = { x: 38, y: 21 };
+const LIBRARY_EAST = { x: 40, y: 18 };
 const MARKET_DOOR = { x: 28, y: 42 };
 const ARENA_DOOR = { x: 18, y: 9 };
 
@@ -230,6 +231,8 @@ function paintTown(): Ground {
     ground.fill({ x, y: y + height - 1, width, height: 1 }, "facade");
   }
   ground.put({ x: 10, y: 25 }, "door");
+  ground.fill({ x: 41, y: LIBRARY_EAST.y, width: 2, height: 1 }, "road");
+  ground.put(LIBRARY_EAST, "door");
   ground.put(LIBRARY_DOOR, "door");
   ground.put(MARKET_DOOR, "door");
   ground.put(ARENA_DOOR, "door");
@@ -264,6 +267,7 @@ function paintLibrary(): Ground {
   for (const [x, y] of [[3, 2], [12, 2], [5, 3], [10, 3], [7, 3], [8, 3], [0, 10], [15, 10]] as const)
     ground.put({ x, y }, "counter");
   ground.put({ x: 8, y: 10 }, "door");
+  ground.put({ x: 15, y: 6 }, "door");
   return ground;
 }
 
@@ -502,6 +506,7 @@ const MAPS: readonly MapSpec[] = [
       { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } },
       { name: "円形闘技場", tile: ARENA_DOOR, map: "arena", to: { x: 10, y: 19 } },
       { name: "図書館", tile: LIBRARY_DOOR, map: "library", to: { x: 8, y: 9 } },
+      { name: "図書館東口", tile: LIBRARY_EAST, map: "library", to: { x: 14, y: 6 } },
       { name: "市場・商館", tile: MARKET_DOOR, map: "market", to: { x: 8, y: 7 } }],
     lots: LOTS,
     harbor: { spawn: SPAWN, berth: BERTH, structures: STRUCTURES },
@@ -563,7 +568,8 @@ const MAPS: readonly MapSpec[] = [
     id: "library",
     width: 16, height: 11, ground: paintLibrary().cells,
     regions: [{ name: "図書館", bgm: "library", rects: [{ x: 0, y: 0, width: 16, height: 11 }] }],
-    doors: [{ name: "外へ", tile: { x: 8, y: 10 }, map: "town", to: { x: LIBRARY_DOOR.x, y: LIBRARY_DOOR.y + 1 } }],
+    doors: [{ name: "外へ", tile: { x: 8, y: 10 }, map: "town", to: { x: LIBRARY_DOOR.x, y: LIBRARY_DOOR.y + 1 } },
+      { name: "東へ", tile: { x: 15, y: 6 }, map: "town", to: { x: LIBRARY_EAST.x + 1, y: LIBRARY_EAST.y } }],
     lots: [],
   },
   {

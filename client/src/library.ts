@@ -41,6 +41,13 @@ export function drawLibrary(scene: Phaser.Scene, x: number, y: number, inside: b
     rect(55, 74, 2, 20, dark);
     for (const u of [42, 52, 58, 68]) rect(u, 81, 2, 3, gold);
     rect(44, 94, 24, 2, color("lime", 2));
+    // 東口。庇の下の扉と、工房通りへ続く敷居。
+    rect(76, 29, 20, 22, paper);
+    rect(75, 27, 21, 4, color("sea", 2));
+    rect(80, 32, 14, 16, wood);
+    rect(86, 32, 2, 16, dark);
+    for (const u of [83, 89]) rect(u, 40, 2, 2, gold);
+    rect(94, 32, 2, 16, color("lime", 2));
     return;
   }
 
@@ -93,4 +100,6 @@ export function drawLibrary(scene: Phaser.Scene, x: number, y: number, inside: b
   }
   rect(127, 163, 18, 13, color("red", 2));
   rect(127, 173, 18, 2, gold);
+  rect(243, 95, 13, 18, color("red", 2));
+  rect(253, 95, 2, 18, gold);
 }
