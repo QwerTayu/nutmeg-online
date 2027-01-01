@@ -26,7 +26,7 @@ import {
   type Guild,
   growTown,
   parseClientMessage,
-  mapOf, standingAt,
+  mapOf, restingSpot, standingAt,
   receivedWalk,
 } from "@nutmeg/shared";
 import { type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
@@ -290,6 +290,7 @@ export class Town extends DurableObject<Env> {
   private stage: number;
 
   private updateBuildings(shops: Workshop[]) {
+    const before = this.layout;
     const previous = storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops"));
     const stage = facilityAt(this.built()).stage;
     const changed = JSON.stringify(previous) !== JSON.stringify(shops);
@@ -305,7 +306,7 @@ export class Town extends DurableObject<Env> {
       l.built && l.name.startsWith("工房 ") && !previous.some(s => l.name === `工房 ${s.plot}`));
     const now = Date.now();
     const move = (person: Presence) => {
-      const next = clearRoute(this.layout, built, person, now);
+      const next = clearRoute(before, this.layout, built, person, now);
       if (next !== person) {
         const { memberId, map, motion } = next;
         this.broadcast({ t: "moved", memberId, map, motion });
@@ -315,9 +316,12 @@ export class Town extends DurableObject<Env> {
     for (const ws of this.openSockets()) {
       const attachment = ws.deserializeAttachment() as Attachment;
       const presence = move(attachment.presence);
-      if (presence === attachment.presence) continue;
+      const { map, motion } = presence;
+      const end = { map, tile: motion.path.at(-1) ?? motion.path[0] };
+      // 動かさなかった人でも、なくなった建物の扉へ歩いている途中なら、行き先の中をもう保存している。外の行き先で書き直す。
+      if (presence === attachment.presence && this.layout.maps.has(restingSpot(before, end).map)) continue;
       ws.serializeAttachment({ ...attachment, presence, unsaved: undefined } satisfies Attachment);
-      this.storeSpot(presence.memberId, { map: presence.map, tile: presence.motion.path[0] });
+      this.storeSpot(presence.memberId, restingSpot(this.layout, end));
     }
     const bots = this.bots();
     const moved = bots.map(bot => ({ ...bot, presence: move(bot.presence) }));

@@ -1,4 +1,4 @@
-import { workshopAt, withBuildings, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
+import { workshopAt, withBuildings, standingAt, type MemberId, type MapId, type Motion, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
 import { advance, arrive, botTiles } from "./bots";
 import { describe, expect, test, vi } from "vitest";
 import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
@@ -23,9 +23,9 @@ test("工房が建つと、区画内の人と保存位置、区画を通る道�
   const tile = { x: 45, y: 30 };
   const outside = { x: 45, y: 29 };
   const person = { memberId: "1" as MemberId, name: "例", map: OUTDOOR.id, motion: standingAt(tile, 0) };
-  expect(clearRoute(town, [site], person, 100).motion.path).toEqual([outside]);
+  expect(clearRoute(TOWN, town, [site], person, 100).motion.path).toEqual([outside]);
   expect(arrivalOf(town, stored(OUTDOOR.id, tile))).toEqual({ spot: { map: OUTDOOR.id, tile: outside }, byShip: false });
-  expect(clearRoute(town, [site], { ...person, motion: { ...person.motion, path: [outside, tile] } }, 50).motion.path).toEqual([outside]);
+  expect(clearRoute(TOWN, town, [site], { ...person, motion: { ...person.motion, path: [outside, tile] } }, 50).motion.path).toEqual([outside]);
 });
 
 test("曲がり続けている間は間を空けて保存し、止まったときは必ず保存する", () => {
@@ -154,14 +154,9 @@ test.each([["belfry", { x: 4, y: 8 }], ["belfry-top", { x: 0, y: 0 }]] as const)
   expect(arrivalOf(withBuildings(TOWN, 4, []), stored(map, tile))).toEqual({ spot: { map, tile }, byShip: false });
 });
 
-test.each([
-  ["鐘楼の階段", inside("belfry", { x: 4, y: 8 }), { x: 17, y: 19 }],
-  ["見晴らし台", inside("belfry-top", { x: 0, y: 0 }), { x: 17, y: 19 }],
-  ["鐘楼の扉", inside(OUTDOOR.id, { x: 17, y: 18 }), { x: 17, y: 19 }],
-  ["工房", inside("workshop-4", { x: 4, y: 4 }), { x: 47, y: 33 }],
-] as const)("なくなった%sにいる人を、つないだまま外の歩けるマスに出して知らせる", (_, person, tile) => {
-  // 町の Durable Object のうち、建物を替えるところだけを動かす。
-  let attachment: unknown = { presence: person, acceptedAt: 0, talk: [] };
+// 町の Durable Object のうち、建物を替えるところだけを動かす。工房 4 のある 4 段の町から、どちらもない町に替える。
+function demolish(person: object, unsaved?: object) {
+  let attachment: unknown = { presence: person, acceptedAt: 0, talk: [], unsaved };
   const sent: unknown[] = [], spots: unknown[] = [], kv = new Map<string, unknown>([["workshops", [shop]]]);
   const ws = { deserializeAttachment: () => attachment, serializeAttachment: (next: unknown) => { attachment = next; } };
   const town = Object.assign(Object.create(Town.prototype), {
@@ -172,13 +167,42 @@ test.each([
     storeSpot: (_id: unknown, spot: unknown) => spots.push(spot),
   }) as { updateBuildings(shops: unknown[]): void };
   town.updateBuildings([]);
+  return { town, sent, spots, attachment: () => attachment };
+}
+const walked = (map: string, path: Motion["path"], startedAt = 0) => ({ ...inside(map, path[0]), motion: { path, startedAt, speed: 4 } });
+
+test.each([
+  ["鐘楼の階段", inside("belfry", { x: 4, y: 8 }), { x: 17, y: 19 }],
+  ["見晴らし台", inside("belfry-top", { x: 0, y: 0 }), { x: 17, y: 19 }],
+  ["鐘楼の扉", inside(OUTDOOR.id, { x: 17, y: 18 }), { x: 17, y: 19 }],
+  ["工房", inside("workshop-4", { x: 4, y: 4 }), { x: 47, y: 33 }],
+  ["工房（入ってから歩いていない）", walked(OUTDOOR.id, [{ x: 46, y: 33 }, { x: 46, y: 32 }]), { x: 47, y: 33 }],
+  ["鐘楼（入ってから歩いていない）", walked(OUTDOOR.id, [{ x: 17, y: 19 }, { x: 17, y: 18 }]), { x: 17, y: 19 }],
+] as const)("なくなった%sにいる人を、つないだまま外の歩けるマスに出して知らせる", (_, person, tile) => {
+  const { town, sent, spots, attachment } = demolish(person);
   const moved = { t: "moved", memberId: "1", map: OUTDOOR.id, motion: expect.objectContaining({ path: [tile] }) };
   expect(sent).toContainEqual(moved);
   expect(spots).toEqual([{ map: OUTDOOR.id, tile }]);
-  expect(attachment).toMatchObject({ presence: { map: OUTDOOR.id, motion: { path: [tile] } } });
+  expect(attachment()).toMatchObject({ presence: { map: OUTDOOR.id, motion: { path: [tile] } } });
   expect(OUTDOOR.walkable(tile)).toBe(true);
   // 2 回目は、もう動かさない。
   sent.length = 0;
   town.updateBuildings([]);
   expect(sent).toEqual([]);
+});
+
+test("なくなった工房から出て、まだ歩いていない人は、出たところに立たせて知らせる", () => {
+  const exit = mapOf(withBuildings(TOWN, 4, [shop]), "workshop-4" as MapId).doors[0]!;
+  const { sent, spots, attachment } = demolish(walked("workshop-4", [{ x: exit.tile.x, y: exit.tile.y - 1 }, exit.tile]));
+  expect(sent).toContainEqual(expect.objectContaining({ t: "moved", map: OUTDOOR.id, motion: expect.objectContaining({ path: [exit.to.tile] }) }));
+  expect(spots).toEqual([exit.to]);
+  expect(attachment()).toMatchObject({ presence: { map: OUTDOOR.id } });
+});
+
+test("なくなる工房の扉へ歩いている途中の人は、そのまま歩かせ、保存する行き先だけを外にする", () => {
+  const person = walked(OUTDOOR.id, [{ x: 46, y: 36 }, { x: 46, y: 32 }], Date.now());
+  const { sent, spots, attachment } = demolish(person, { map: "workshop-4", tile: { x: 9, y: 6 } });
+  expect(sent).toEqual([{ t: "workshops", workshops: [] }]);
+  expect(spots).toEqual([{ map: OUTDOOR.id, tile: { x: 46, y: 32 } }]);
+  expect(attachment()).toMatchObject({ presence: person, unsaved: undefined });
 });
