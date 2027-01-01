@@ -135,9 +135,9 @@ export class Rooms {
     return this.shown?.room.extended ?? false;
   }
 
-  // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・入ってから出すまでにかかった時間（ms）・塗ってある光。屋外と、出せるのを待っている間は null。
-  drawn(eye: Vector3, me: Vector3): { readonly looks: readonly Look[]; readonly seen: number; readonly waited: number; readonly light: ReturnType<Room["painted"]> } | null {
-    return this.shown === undefined ? null : { looks: this.shown.room.looks(), seen: this.shown.room.seen(eye, me), waited: this.shown.waited, light: this.shown.room.painted() };
+  // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・天井・入ってから出すまでにかかった時間（ms）・塗ってある光。屋外と、出せるのを待っている間は null。
+  drawn(eye: Vector3, me: Vector3): { readonly looks: readonly Look[]; readonly seen: number; readonly lid: Room["lid"]; readonly waited: number; readonly light: ReturnType<Room["painted"]> } | null {
+    return this.shown === undefined ? null : { looks: this.shown.room.looks(), seen: this.shown.room.seen(eye, me), lid: this.shown.room.lid, waited: this.shown.waited, light: this.shown.room.painted() };
   }
 
   // 確かめるときに読む。id の部屋に入ったら、その場で出せるか。

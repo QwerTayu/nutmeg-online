@@ -136,6 +136,31 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
     await page.click("#eyes");
     check(await page.waitFor("town3d.eyes().share === 1", 15_000), "自分の目線になる", await eyes());
   };
+  // 部屋の中で見え方を切り替え、その間の毎フレームの、カメラの高さと天井の出し入れを見る。天井がカメラの下に出ると、部屋がふたで隠れる。
+  const switchInside = async (name: string, to: "look" | "above") => {
+    await page.evaluate<boolean>(`(() => {
+      const seen = window.switching = [];
+      const watch = () => {
+        if (window.switching !== seen) return;
+        const { at, share } = town3d.eyes(), { lid } = town3d.room();
+        seen.push([at[1], lid.shown, share]);
+        requestAnimationFrame(watch);
+      };
+      watch();
+      return true;
+    })()`);
+    await page.click("#eyes");
+    // 途中のコマ。
+    if (shots) for (let i = 0; i < 4; i++) await photo(`${name}-${to}-${i}`);
+    check(await page.waitFor(`town3d.eyes().share === ${to === "look" ? 1 : 0}`, 15_000), to === "look" ? "部屋の中で、自分の目線になる" : "部屋の中で、上からの見え方に戻る");
+    const { seen, height } = await page.evaluate<{ seen: [y: number, lid: boolean, share: number][]; height: number }>(`(() => {
+      const seen = window.switching;
+      window.switching = undefined;
+      return { seen, height: town3d.room().lid.height };
+    })()`);
+    const covered = seen.filter(([y, lid]) => lid && y >= height);
+    check(covered.length === 0 && seen.some(([, lid]) => lid) && seen.some(([, lid]) => !lid) && seen.some(([, , share]) => share > 0 && share < 1), `${name} で切り替える途中、カメラが天井より上にある間は、天井を出さない`, { covered, frames: seen.length, height });
+  };
   // マウスでなぞって、yaw の向きを向く。1 px で 0.32 度。
   const face = async (goal: number) => {
     const y = (await page.evaluate<number>("innerHeight")) * 0.5, middle = (await page.evaluate<number>("innerWidth")) / 2;
@@ -371,9 +396,10 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
     await stopped();
     await photo(`${hall}-walked`);
     // 部屋の中で切り替えても、壊れない。
+    await switchInside(hall, "above");
     await above();
     check((await page.evaluate<{ looks: string[] }>("town3d.room()")).looks.some(l => l !== "shown"), "上から見ると、手前の壁を消す");
-    await look();
+    await switchInside(hall, "look");
     const inner = TOWN.maps.get(hall as MapId)!, exit = inner.doors.find(({ to }) => to.map === OUTDOOR.id && to.tile.x === outside.x)!;
     const back = { x: exit.tile.x, y: exit.tile.y - 1 };
     await above();

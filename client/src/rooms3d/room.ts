@@ -125,6 +125,11 @@ export class Room {
     for (const { light, power, always } of this.glows) light.intensity = power * (always ? 30 + lamp * 90 : 12 + lamp * 150);
   }
 
+  // 確かめるときに読む。天井の高さ（なければ null）と、天井と下向きの面を出しているか。
+  get lid(): { readonly height: number | null; readonly shown: boolean } {
+    return { height: this.ceiling ?? null, shown: this.extras?.visible ?? false };
+  }
+
   // カメラ（eye）が天井より下にあるか。見え方を切り替える途中で、上から天井を出すと、部屋がふたで隠れる。
   under(eye: Vector3): boolean {
     return this.ceiling === undefined || eye.y < this.ceiling - UNDER_CEILING;
