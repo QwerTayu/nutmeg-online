@@ -290,6 +290,7 @@ export class Town3D {
   private turn(by: number): void {
     if (this.top || this.eyes.on) return;
     this.turns += by;
+    this.parked = false;
     if (this.held !== undefined) this.walkByKey(turnStep(this.held, this.turns));
   }
 
@@ -307,7 +308,8 @@ export class Town3D {
       if (this.calm.matches) this.yaw = this.turns * TURN;
       this.hideEyesHint?.();
       eyes.on = false;
-      if (this.held !== undefined) this.walkHeld();
+      // 扉に背を向けて出てきたところなら、向きを変えるまで歩かせない（parked）。
+      if (this.held !== undefined && !this.parked) this.walkHeld();
     }
   }
   // 船の画面が開いて、船から降りたか。
@@ -317,8 +319,9 @@ export class Town3D {
   private push(step: Tile | undefined): void {
     const turning = this.held !== undefined && step !== undefined;
     this.held = step;
-    if (step === undefined) this.parked = false;
-    else this.hideEyesHint?.();
+    // 上からの見え方では扉が見えているので、離さなくても、向きを変えれば歩かせる。
+    if (step === undefined || !this.eyes.on) this.parked = false;
+    if (step !== undefined) this.hideEyesHint?.();
     if (this.parked || (turning && this.eyes.on)) return;
     this.walkHeld();
   }
