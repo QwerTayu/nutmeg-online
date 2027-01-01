@@ -298,6 +298,68 @@ test("下面を待たずに入れ、退室後に届いた下面は次の目線�
   expect(gone).toHaveBeenCalledTimes(count);
 });
 
+describe("自分の目線で扉をくぐるとき", () => {
+  const entered = () => {
+    const made = visit(), { rooms, queue } = made, map = (id: TownMap["id"]) => mapOf(TOWN, id);
+    const extras = () => queue.filter(({ job }) => job[0] === "roomExtras").map(({ job }) => job[1]);
+    const go = (id: TownMap["id"], goal: Tile | undefined, whole: boolean) => rooms.show(map(id), goal, [], false, whole);
+    // 本体だけを届ける。
+    const finishBodies = async () => {
+      for (let i; (i = queue.findIndex(({ job }) => job[0] === "room")) >= 0;) {
+        queue.splice(i, 1)[0]!.finish();
+        await settled();
+      }
+    };
+    return { ...made, extras, go, finishBodies, look: () => rooms.look(new Vector3(0, 24, 100), new Vector3(), true) };
+  };
+
+  test("行き先の部屋の天井と下向きの面を、本体と一緒に 1 件ずつ頼み、そろっていれば、入ったフレームで出す。上からの見え方では頼まない", async () => {
+    const { rooms, extras, go, look, finishAll, asked } = entered();
+    go(OUTDOOR.id, DOOR[OFFICE], false);
+    expect(extras()).toEqual([]);
+    go(OUTDOOR.id, DOOR[OFFICE], true);
+    expect([asked().length > 0, extras()]).toEqual([true, ["office"]]);
+    go(OUTDOOR.id, DOOR[OFFICE], true);
+    expect(extras()).toHaveLength(1);
+    await finishAll();
+    go(OUTDOOR.id, DOOR[OFFICE], true);
+    expect(extras()).toHaveLength(1);
+    await finishAll();
+    go(OUTDOOR.id, DOOR[OFFICE], true);
+    expect(extras()).toEqual([]);
+    go(OFFICE, undefined, true);
+    look();
+    expect([rooms.waiting, rooms.extrasReady]).toEqual([false, true]);
+  });
+
+  test("届いていなければ 1 秒まで待って出す。届けばすぐ出す。上からの見え方と、組み立てられなかったときは待たない", async () => {
+    for (const how of ["遅い", "届く", "上から", "失敗"] as const) {
+      const { rooms, queue, go, look, finishBodies } = entered(), whole = how !== "上から";
+      go(OFFICE, undefined, whole);
+      await finishBodies();
+      go(OFFICE, undefined, whole);
+      expect(rooms.waiting, how).toBe(whole);
+      if (how === "上から") continue;
+      vi.advanceTimersByTime(999);
+      go(OFFICE, undefined, true);
+      expect(rooms.waiting, how).toBe(true);
+      if (how === "遅い") vi.advanceTimersByTime(1);
+      else {
+        const [job] = queue.splice(0, 1);
+        if (how === "届く") job!.finish();
+        else {
+          vi.spyOn(console, "error").mockImplementation(() => {});
+          job!.fail();
+        }
+        await settled();
+      }
+      go(OFFICE, undefined, true);
+      look();
+      expect([rooms.waiting, rooms.extrasReady], how).toEqual([false, how === "届く"]);
+    }
+  });
+});
+
 test("見え方を切り替える途中で、カメラが天井より上にある間は、天井も手前の壁も出さない。目の高さでは、どこに立っても出す", async () => {
   const shown = (rooms: Rooms) => rooms["shown"]!.room;
   for (const id of ["tavern", "library", "market", "belfry", "arena"] as TownMap["id"][]) {

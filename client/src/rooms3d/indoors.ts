@@ -19,6 +19,8 @@ const KEPT = 4;
 // 入ってからの上限（ms）。重い部屋を Worker と画面の両方で組み立てないよう、返事は長めに待つ。
 export const BUILD_LIMIT = 30_000;
 const SHADER_LIMIT = 4000;
+// 自分の目線で入るとき、部屋を出せるようになってから、天井と下向きの面を待つ上限（ms）。
+const EXTRAS_LIMIT = 1000;
 
 // どの部屋か。key は形の印で、同じなら形も同じ。
 type Order = { readonly key: string; readonly room: RoomOrder };
@@ -34,7 +36,8 @@ function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
 }
 
 // 頼んだ部屋。packed は届いた頂点。lost は、Worker で組み立てられなかった。
-type Kept = { readonly room: RoomOrder; packed?: PackedRoom; lost?: true; extras?: PackedPart[]; fetching?: boolean };
+// extras は、自分の目線で足す天井と下向きの面。refused は、それを組み立てられなかった（上からの見え方に戻すまで、頼み直さない）。
+type Kept = { readonly room: RoomOrder; packed?: PackedRoom; lost?: true; extras?: PackedPart[]; fetching?: boolean; refused?: boolean };
 
 export class Rooms {
   // 町を組み立てる Worker とは分ける。町に入ってすぐは、そちらに仕事がたまっていて、部屋の番がなかなか来ない。
@@ -50,10 +53,10 @@ export class Rooms {
   // 今いるマップと行き先（show に前に渡されたもの）。
   private map: TownMap | undefined;
   private goal: Tile | undefined;
-  // 自分のいる部屋と、入った時刻。屋外では undefined。
-  private wanted: (Order & { readonly id: MapId; readonly since: number }) | undefined;
+  // 自分のいる部屋と、入った時刻。ready は、天井と下向きの面のほかがそろった時刻。屋外では undefined。
+  private wanted: (Order & { readonly id: MapId; readonly since: number; ready?: number | undefined }) | undefined;
   // 今出している部屋。waited は、入ってから出すまでにかかった時間（ms）。
-  private shown: { readonly id: MapId; readonly key: string; readonly room: Room; readonly waited: number; readonly entry: Kept; failed?: boolean } | undefined;
+  private shown: { readonly id: MapId; readonly key: string; readonly room: Room; readonly waited: number; readonly entry: Kept } | undefined;
 
   // others は、部屋の中でも描く物（住人）。parent には、扉の幕より後に作って、幕の上に重ねる。
   constructor(parent: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera, private readonly scene: Scene, others: Object3D) {
@@ -76,16 +79,18 @@ export class Rooms {
 
   // 毎フレーム、カメラを置く前に呼ぶ。map は自分のいるマップ（町の地図が替わったら新しいもの）、goal は自分の道の終わりのマス
   // （undefined の間は、行き先の部屋を先に組み立てない）。
+  // whole は、自分の目線で見ているか。天井と下向きの面も先に組み立て、そろうのを少しだけ待って出す。
   // 部屋のないマップ（屋外）なら false を返す。
-  show(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[], waitingOutside = false): boolean {
+  show(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[], waitingOutside = false, whole = false): boolean {
     const moved = goal?.x !== this.goal?.x || goal?.y !== this.goal?.y;
     if (map !== this.map) this.enter(map, workshops);
     if (map !== this.map || moved) this.prepare(map, goal, workshops);
     this.startNext();
+    if (whole) this.fetchNext();
     this.map = map;
     this.goal = goal;
     this.shaders.warm();
-    this.settle();
+    this.settle(whole);
     this.shade.hidden = !this.waiting && !waitingOutside;
     return this.wanted !== undefined;
   }
@@ -99,24 +104,31 @@ export class Rooms {
   // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。whole は、自分の目線で見ているか。カメラが天井より下にある間は、壁を消さず、天井を出す。
   look(eye: Vector3, me: Vector3, whole = false): void {
     if (!this.shown) return;
-    const shown = this.shown, { entry, room } = shown;
-    if (!whole) shown.failed = false;
+    const { entry, room } = this.shown;
+    if (!whole) entry.refused = false;
     if (whole && !room.extended) {
       // 返事は頼んだ形のキャッシュにだけ保存する。退室・建て替えの後に古い部品を載せない。
       if (entry.extras) room.extend(entry.extras);
-      else if (!entry.fetching && !shown.failed) {
-        entry.fetching = true;
-        this.extraBuilder("roomExtras", entry.room).then(parts => {
-          entry.extras = parts;
-          entry.fetching = false;
-        }, (error: unknown) => {
-          console.error(error);
-          shown.failed = true;
-          entry.fetching = false;
-        });
-      }
+      else this.fetch(entry);
     }
     room.look(eye, me, whole && room.under(eye));
+  }
+
+  // 天井と下向きの面を、まだなければ頼む。
+  private fetch(entry: Kept): void {
+    if (entry.extras || entry.fetching || entry.refused) return;
+    entry.fetching = true;
+    this.extraBuilder("roomExtras", entry.room).then(parts => { entry.extras = parts; }, (error: unknown) => {
+      console.error(error);
+      entry.refused = true;
+    }).finally(() => { entry.fetching = false; });
+  }
+  // 本体と同じ順（今いる部屋、行き先に近い部屋）に、1 件ずつ頼む。
+  private fetchNext(): void {
+    const kept = [...this.kept.values()], current = this.wanted && this.kept.get(this.wanted.key);
+    if (kept.some(({ fetching }) => fetching)) return;
+    const next = [...(current ? [current] : []), ...kept.reverse().slice(0, AHEAD)].find(({ extras, refused }) => !extras && !refused);
+    if (next) this.fetch(next);
   }
 
   get extrasReady(): boolean {
@@ -138,7 +150,8 @@ export class Rooms {
     const order = orderOf(map.id, workshops), { wanted } = this;
     // 暗いまま待っている間に町の地図が替わっても、待つ時間は入ったときから数える。
     const since = this.waiting && wanted?.id === map.id ? wanted.since : performance.now();
-    this.wanted = order && { ...order, id: map.id, since };
+    const ready = wanted?.key === order?.key ? wanted?.ready : undefined;
+    this.wanted = order && { ...order, id: map.id, since, ready };
     if (order !== undefined) this.keep(order);
     // 中にいる間に形が変わった（工房の段が上がった）ときは、新しい形ができるまで、前の形を出しておく。
     if (this.shown?.id !== map.id) this.clear();
@@ -190,13 +203,15 @@ export class Rooms {
   }
 
   // 自分のいる部屋を、できていれば出す。
-  private settle(): void {
+  private settle(whole: boolean): void {
     const { wanted, shown } = this;
     if (wanted === undefined || wanted.key === shown?.key) return;
     const waited = performance.now() - wanted.since, entry = this.kept.get(wanted.key)!;
     // Worker でできなかったか、返事が来ない。
     if (entry.lost || waited >= BUILD_LIMIT) entry.packed ??= packRoom(wanted.room);
     if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || waited >= SHADER_LIMIT)) return;
+    wanted.ready ??= performance.now();
+    if (whole && !entry.extras && !entry.refused && performance.now() - wanted.ready < EXTRAS_LIMIT) return;
     this.clear();
     this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed, this.light), waited, entry };
     this.scene.add(this.shown.room.group);

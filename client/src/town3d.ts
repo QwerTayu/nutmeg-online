@@ -378,7 +378,7 @@ export class Town3D {
       return;
     }
     // 部屋を先に組み立てるのは、町を建て終えてから。重ねると、町が出るのが遅れる。
-    const roomed = this.rooms.show(this.here, this.world.built ? me?.motion.path.at(-1) : undefined, this.town.workshops);
+    const roomed = this.rooms.show(this.here, this.world.built ? me?.motion.path.at(-1) : undefined, this.town.workshops, false, this.eyes.on);
     if (this.entering && !this.rooms.waiting) {
       this.entering = false;
       // 船の画面が開く前なら、扉をくぐったのではなく、建物の中から始まった。
