@@ -73,6 +73,19 @@ describe("Room", () => {
     room.dispose();
   });
 
+  test("自分の目線では、壁を消さず、何も透かさない。上から見ると、また消して透かす", () => {
+    const room = new Room(packRoom("tavern")), me = new Vector3(8.5 * 23, 6, 8.5 * 23), eye = cameraOffset(0, 556).add(me);
+    room.look(eye, me);
+    const above = room.looks();
+    expect(above).toContain("hidden");
+    room.look(eye, me, true);
+    expect(new Set(room.looks())).toEqual(new Set(["shown"]));
+    room.group.traverse(o => { expect(o.visible && !(o instanceof Mesh && (o.material as Material).transparent)).toBe(true); });
+    room.look(eye, me);
+    expect(room.looks()).toEqual(above);
+    room.dispose();
+  });
+
   test("片付けると、形・材質・看板の絵を全部捨てる。透かした材質も残さない", () => {
     const shop: Workshop = { plot: 4, name: "見本", kind: "PJ", stage: 2, members: 5, color: "#c25547", built: 0, progress: 0 };
     const room = new Room(packRoom(shop)), plain = track(room);

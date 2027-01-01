@@ -94,9 +94,9 @@ export class Rooms {
     this.shown?.room.shine(light);
   }
 
-  // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。
-  look(eye: Vector3, me: Vector3): void {
-    this.shown?.room.look(eye, me);
+  // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。whole は、自分の目線で見ているか（壁を消さない）。
+  look(eye: Vector3, me: Vector3, whole = false): void {
+    this.shown?.room.look(eye, me, whole);
   }
 
   // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・入ってから出すまでにかかった時間（ms）・塗ってある光。屋外と、出せるのを待っている間は null。

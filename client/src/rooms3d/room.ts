@@ -102,9 +102,10 @@ export class Room {
   }
 
   // カメラ（eye）から見て、部屋の中をふさぐ壁を消し、自分（me）を隠す物を透かす。
-  look(eye: Vector3, me: Vector3): void {
+  // whole なら（自分の目線）、どの壁も消さず、何も透かさない。
+  look(eye: Vector3, me: Vector3, whole = false): void {
     for (const cover of this.covers) {
-      const looks = cover.screens.map(screen => lookOf(screen, eye, me));
+      const looks = whole ? [] : cover.screens.map(screen => lookOf(screen, eye, me));
       const look = looks.includes("hidden") ? "hidden" : looks.includes("faded") ? "faded" : "shown";
       if (look === cover.look) continue;
       cover.look = look;
