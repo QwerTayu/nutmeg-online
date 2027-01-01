@@ -7,6 +7,8 @@ import { type PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 // 地図の x は 3D の x、地図の y は 3D の z にそのまま置き、マップの左上の角を 3D の原点にする。上は 3D の y。
 
 export const VOXELS = WORLD_SCALE.voxelsPerTile;
+// 目の高さ（足元からのボクセル）。部屋の下面を組み立てる Worker でも使う。
+export const EYE_HEIGHT = 24;
 // カメラの縦の画角（度）。強めの遠近にする。見本の「町の距離」（docs/design/voxel/src/main.js）と同じ値。
 export const FOV = 40;
 // 見下ろす角度（ラジアン、水平から）。見本の「町の距離」と同じ値。

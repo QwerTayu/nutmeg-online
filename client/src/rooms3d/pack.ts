@@ -3,10 +3,11 @@ import { library } from "./library";
 import type { Workshop } from "@nutmeg/shared";
 import { type BufferGeometry, Matrix4, Mesh, Quaternion, Vector3 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { type VoxelMaterials, createMaterials, solidify } from "../voxel/grid";
+import { type Placement, type VoxelMaterials, createMaterials, solidify } from "../voxel/grid";
+import { EYE_HEIGHT } from "../view3d";
 import { market } from "./market";
 import { arena } from "./arena";
-import { type Part, type RoomPlan, office, tavern, workshop } from "./rooms";
+import { type Part, type Piece, type RoomPlan, office, tavern, workshop } from "./rooms";
 
 // 部屋の組み立て図（rooms.ts）から、GPU に渡す頂点を作る。速い機械でも、案内所で 0.1 秒、闘技場で 1 秒かかるので、Worker の中でする
 // （client/src/town3d-world/shapes.ts の仕事 "room"）。three.js の部品にするのは、画面の側の room.ts。
@@ -31,6 +32,37 @@ const UP = new Vector3(0, 1, 0), KINDS = ["solid", "glow", "pane"] as const;
 
 const plans = { belfry, office, tavern, arena, library, market };
 export const packRoom = (order: RoomOrder): PackedRoom => pack(typeof order === "string" ? plans[order]() : workshop(order));
+
+// 案内所・酒場・工房は、もともと下面まで組み立てている。
+export function needsExtras(order: RoomOrder): boolean {
+  return order === "library" || order === "market" || order === "arena" || order === "belfry";
+}
+
+// 自分の目線だけで足す部品。壁と同じ場所に置くが、硝子・看板・光は本体にある。
+// 闘技場の柱間の継ぎ目と舞台裏は、目の高さでも見えないので戻さない。
+export function roomExtras(order: RoomOrder): PackedPart[] {
+  if (typeof order !== "string" || !needsExtras(order)) return [];
+  return plans[order]().parts.map(({ at, pieces }) => ({
+    at, glass: [], screens: [],
+    skins: skinsOf(pieces.flatMap(undersides)),
+  }));
+}
+
+function undersides({ grid, at, cull }: Piece): Piece[] {
+  if (!cull) return [];
+  // どの部屋も一番低い床は高さ 0。置き方ごとに、目より上に来る下面だけを残す。
+  const levels = new Map<number, Placement[]>();
+  for (const placement of at) {
+    const [, y, , , scale = 1] = placement, eye = (EYE_HEIGHT - y) / scale;
+    if (grid.min[1] + grid.size[1] - 1 <= eye) continue;
+    const copies = levels.get(eye) ?? [];
+    copies.push(placement);
+    levels.set(eye, copies);
+  }
+  return [...levels].map(([eye, at]) => ({
+    grid, at, cull: (x, z, nx, ny, nz, y) => ny >= 0 || y <= eye || !cull(x, z, nx, ny, nz, y),
+  }));
+}
 
 export const pack = ({ parts, glows }: RoomPlan): PackedRoom => ({
   parts: parts.map(({ pieces, ...part }) => ({ ...part, skins: skinsOf(pieces) })),

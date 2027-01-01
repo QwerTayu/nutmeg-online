@@ -154,7 +154,7 @@ function occupancy({ size: [w, h, d], data, names }: Grid): Occupancy {
 }
 
 // 回転前の 1 ボクセルの面の始点と法線から、描かない面を決める。
-export type Cull = (x: number, z: number, nx: number, ny: number, nz: number) => boolean;
+export type Cull = (x: number, z: number, nx: number, ny: number, nz: number, y: number) => boolean;
 
 // 1 つの種類の、見える面だけの形。同じ色と陰の面は 1 枚の四角にまとめる。その種類がなければ null。
 function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy, cull: Cull | undefined, share: boolean): BufferGeometry | null {
@@ -187,7 +187,8 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
           if (cull) {
             const edge = s + (dir > 0 ? 1 : 0);
             const x = ax === 0 ? edge : u === 0 ? i : j, z = ax === 2 ? edge : u === 2 ? i : j;
-            if (cull(x + min[0], z + min[2], ax === 0 ? dir : 0, ax === 1 ? dir : 0, ax === 2 ? dir : 0)) continue;
+            const y = ax === 1 ? edge : u === 1 ? i : j;
+            if (cull(x + min[0], z + min[2], ax === 0 ? dir : 0, ax === 1 ? dir : 0, ax === 2 ? dir : 0, y + min[1])) continue;
           }
           any = true;
           if (glow) { mask[k] = (id << 8) | 255; continue; }

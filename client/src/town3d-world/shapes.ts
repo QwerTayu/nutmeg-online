@@ -5,7 +5,7 @@ import { market } from "./market";
 import { arena } from "./arena";
 import { Color } from "three";
 import { type Ramp, colorHex } from "@nutmeg/shared";
-import { packRoom } from "../rooms3d/pack";
+import { packRoom, roomExtras } from "../rooms3d/pack";
 import type { Grid } from "../voxel/grid";
 import { belfry, board, cypress, flowers, hedge, lamp, sign, tree } from "../voxel/pieces";
 import { GUILD_PAINT, type WorkshopStyle, mirrored, office, site, siteBoard, tavern, workshop } from "./buildings";
@@ -70,6 +70,7 @@ export const JOBS = {
   scenery, carpet, turf, shoreline, outskirts,
   // 建物の中（client/src/rooms3d/）。
   room: packRoom,
+  roomExtras,
 };
 export type Jobs = typeof JOBS;
 export type JobName = keyof Jobs;

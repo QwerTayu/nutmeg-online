@@ -2,11 +2,33 @@ import type { Workshop } from "@nutmeg/shared";
 import { type BufferGeometry, type Material, Raycaster, Mesh, type MeshBasicMaterial, MeshLambertMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Light, NOON, daylight } from "../daylight";
-import { cameraOffset } from "../view3d";
+import { EYE_HEIGHT, cameraOffset } from "../view3d";
 import { accentOf } from "./accent";
-import { packRoom } from "./pack";
+import { type PackedPart, packRoom, roomExtras } from "./pack";
 import { Room, lookOf } from "./room";
 import type { Screen } from "./rooms";
+
+// 変更前の本体の描画数と三角形（硝子・看板も含む）。追加分は下面だけで、柱間の継ぎ目も含まない。
+test.each([
+  ["library", 14, 93230, 6514],
+  ["market", 22, 60798, 5434],
+  ["belfry", 12, 43094, 3792],
+  ["arena", 31, 226338, 24874],
+] as const)("%s の本体の形を保ち、自分の目線にだけ下面を足す", (order, calls, triangles, below) => {
+  const count = (parts: readonly PackedPart[]) => parts.reduce((n, p) =>
+    n + 2 * (p.glass.length + Number(!!p.sign)) + p.skins.reduce((sum, s) => sum + s.index.length / 3, 0), 0);
+  const { parts } = packRoom(order), extras = roomExtras(order);
+  expect(parts.reduce((n, p) => n + p.skins.length + Number(!!p.glass.length) + Number(!!p.sign), 0)).toBe(calls);
+  expect(count(parts)).toBe(triangles);
+  expect(count(extras)).toBe(below);
+  for (const [i, part] of extras.entries()) {
+    expect(part.at).toEqual(parts[i]!.at);
+    for (const skin of part.skins) {
+      expect(skin.normal.every((v, k) => k % 4 !== 1 || v === -127)).toBe(true);
+      expect(skin.position.every((v, k) => k % 3 !== 1 || v > EYE_HEIGHT)).toBe(true);
+    }
+  }
+}, 60000);
 
 describe("lookOf", () => {
   const me = new Vector3(100, 0, 100), from = (turns: number) => cameraOffset((turns * Math.PI) / 4, 500).add(me);

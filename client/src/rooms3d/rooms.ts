@@ -132,7 +132,7 @@ function divider(x: number, z0: number, z1: number, skin: Skin): Part {
   return part;
 }
 
-// カメラは常に上にあるので、棚板や家具の下面は描かない。
+// 斜め上から見えない棚板や家具の下面は、自分の目線でだけ roomExtras が足す。
 export const seenFromAbove = (parts: readonly Part[]): Part[] =>
   parts.map(part => ({ ...part, pieces: part.pieces.map(piece => ({ ...piece, cull: (_x: number, _z: number, _nx: number, ny: number) => ny < 0 })) }));
 

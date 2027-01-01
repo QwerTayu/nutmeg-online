@@ -1,13 +1,12 @@
 import { type Point, type TownMap, distance } from "@nutmeg/shared";
 import { MathUtils, Vector3 } from "three";
 import { ease } from "../display3d/board-pose";
-import { FOV, type Pose, VOXELS, cameraOffset } from "../view3d";
+import { EYE_HEIGHT, FOV, type Pose, VOXELS, cameraOffset } from "../view3d";
 
 // 自分の目線（自分の目の高さから町と部屋を見る見え方）にしているかと、斜め上からの見え方との間の移り方。
 // DOM と three.js の物は触らない。入力は look.ts・keys.ts・stick.ts、ボタンは switch.ts、空と遠景は horizon.ts、つなぐのは client/src/town3d.ts。
 
-// 目の高さ（足元からのボクセル）。住人の目のあたり。
-export const EYE_HEIGHT = 24;
+export { EYE_HEIGHT };
 // 入ったときの、見下ろす角度（ラジアン）。
 const LEVEL = 0.04;
 // 見上げる限度と、見下ろす限度。
