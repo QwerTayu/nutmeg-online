@@ -1,5 +1,5 @@
 import { type Facility, type TileRect, colorHex, roleHex } from "@nutmeg/shared";
-import { BoxGeometry, type Camera, CanvasTexture, Mesh, MeshBasicMaterial, type Scene, SRGBColorSpace, Sprite, SpriteMaterial } from "three";
+import { BoxGeometry, type Camera, CanvasTexture, MathUtils, Mesh, MeshBasicMaterial, type PerspectiveCamera, type Scene, SRGBColorSpace, Sprite, SpriteMaterial } from "three";
 import { facilityDone, facilityFraction, facilityLabel } from "../plaza";
 import { TILE_CSS_PX, VOXELS } from "../view3d";
 import { font } from "../voxel/news";
@@ -20,6 +20,13 @@ export const TOPS = [0, 40, 66, 90, 122, 172] as const;
 const FLASH_MS = 800;
 const FLASH_WIDTH = 60;
 
+// 札を何倍に縮めるか。自分の目線では札のすぐ前まで行けるので、画面の上で SIGN より大きくならないようにする。
+// share は目線に寄った割合（0〜1）、away はカメラから札までの距離、height は画面の高さ（CSS px）。
+export function shrunk(share: number, away: number, fov: number, height: number): number {
+  const full = (height * PER_VOXEL) / (2 * Math.tan(MathUtils.degToRad(fov / 2)));
+  return 1 - share * (1 - Math.min(1, away / full));
+}
+
 export class BelfrySign {
   private readonly canvas = document.createElement("canvas");
   private readonly map: CanvasTexture;
@@ -38,13 +45,12 @@ export class BelfrySign {
     this.map.colorSpace = SRGBColorSpace;
     // 角の透明なところが、後ろの半透明の物（段の光・人を隠す建物）を切り抜かないように、奥行きは書かない。
     this.sign = new Sprite(new SpriteMaterial({ map: this.map, fog: false, depthWrite: false }));
-    this.sign.scale.set(SIGN.width / PER_VOXEL, SIGN.height / PER_VOXEL, 1);
     this.sign.visible = false;
     scene.add(this.sign);
   }
 
-  // facility は、町に入るまで undefined。
-  show(facility: Facility | undefined, outdoor: boolean, camera: Camera): void {
+  // facility は、町に入るまで undefined。share と height は shrunk を見る。
+  show(facility: Facility | undefined, outdoor: boolean, camera: PerspectiveCamera, share = 0, height = 1): void {
     this.sign.visible = outdoor && facility !== undefined && !facilityDone(facility);
     if (facility !== undefined && facility !== this.drawnFor) {
       if (this.drawnFor !== undefined && facility.stage > this.drawnFor.stage) this.light(facility.stage);
@@ -55,6 +61,8 @@ export class BelfrySign {
     const dx = camera.position.x - this.center.x, dz = camera.position.z - this.center.z, away = Math.hypot(dx, dz) || 1;
     const out = (Math.abs(dx) * this.half.x + Math.abs(dz) * this.half.z) / away + APART;
     this.sign.position.set(this.center.x + (dx / away) * out, HEIGHT, this.center.z + (dz / away) * out);
+    const size = shrunk(share, camera.position.distanceTo(this.sign.position), camera.fov, height);
+    this.sign.scale.set((SIGN.width / PER_VOXEL) * size, (SIGN.height / PER_VOXEL) * size, 1);
     if (this.flash === undefined) return;
     const left = 1 - (performance.now() - this.flash.startedAt) / FLASH_MS;
     this.flash.mesh.visible = outdoor;

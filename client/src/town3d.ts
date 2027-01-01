@@ -388,6 +388,7 @@ export class Town3D {
       if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
     }
     this.display.eyes = eyes.on;
+    this.display.eyesShare = eyes.share;
     this.people.within = eyes.inside ? this.feet : undefined;
     this.people.show(this.here, now, riders);
     this.aim(size, seconds);

@@ -48,6 +48,8 @@ export class Display3D {
   private aloft = false;
   // 自分の目線で見ているか。板が画面いっぱいに見えることがあるので、板の上をなぞっても、歩くか見回すかにする。短く押したときだけ寄る。
   eyes = false;
+  // 自分の目線に寄った割合（0〜1）。鐘楼の札の大きさに使う。
+  eyesShare = 0;
   // 掲示板に寄った割合（view が決める）。
   approach = 0;
   // 自分のいるところを描き始めたか。
@@ -141,7 +143,7 @@ export class Display3D {
     this.aloft = false;
     this.board.visible = outdoor;
     this.news.show(this.town.news);
-    this.sign.show(this.started ? this.town.facility : undefined, outdoor, this.camera);
+    this.sign.show(this.started ? this.town.facility : undefined, outdoor, this.camera, this.eyesShare, size.height);
     this.talk.show(size, covered, now);
   }
 

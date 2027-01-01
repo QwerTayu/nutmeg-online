@@ -399,6 +399,9 @@ async function screen(port: number): Promise<void> {
   check(grown.on && grown.share === 1 && !grown.waiting, "町が育っても、目線のまま", grown);
   await walkOnMap({ x: 17, y: 19 });
   await face(0);
+  // 札のすぐ前に立っても、札が画面を覆わない（104×46 CSS px のまま）。
+  const sign = await page.evaluate<{ left: number; right: number } | null>("plazaOnScreen()?.facility ?? null");
+  check(sign !== null && sign.right - sign.left < 130, "鐘楼の扉の前でも、札が大きくなりすぎない", sign);
   await photo("belfry-front");
   await through("belfry", "鐘楼に入る");
   await stopped();
