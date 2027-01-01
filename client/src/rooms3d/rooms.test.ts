@@ -246,6 +246,24 @@ test.each(cases)("%s の吊りランタンは、家具・柱・壁にめり込�
   expect(buried).toEqual(lanterns.map(() => 0));
 });
 
+test.each(cases.filter(([, order]) => typeof order !== "string"))("%s で、入口から歩いて近づく間、看板が天井の梁とランタンに隠れない", (_, order, map) => {
+  const plan = planOf(order), at = occupancy({ parts: [ceiling(order, plan)!], glows: [] }, map, { seats: true });
+  const wall = plan.parts.find(({ sign }) => sign !== undefined)!, sign = wall.sign!, door = map.doors[0]!.tile, hidden: string[] = [];
+  let looked = 0;
+  for (let y = door.y; y * VOXELS > wall.at.z + VOXELS; y--) for (let x = door.x - 1; x <= door.x + 1; x++) {
+    if (!map.walkable({ x, y })) continue;
+    const eye = new Vector3((x + 0.5) * VOXELS, EYE_HEIGHT, (y + 0.5) * VOXELS);
+    for (const u of [-0.45, -0.25, 0, 0.25, 0.45]) for (const v of [-0.4, 0, 0.4]) {
+      const to = new Vector3(wall.at.x + sign.x + sign.w * u, sign.y + sign.h * v, wall.at.z + sign.z), way = to.clone().sub(eye), far = way.length();
+      way.normalize();
+      looked++;
+      for (let t = 2; t < far - 0.5; t += 0.5) if (at(eye.x + way.x * t, eye.y + way.y * t, eye.z + way.z * t)) { hidden.push(`${x},${y} から (${u}, ${v})`); break; }
+    }
+  }
+  expect(looked).toBeGreaterThan(50);
+  expect(hidden).toEqual([]);
+});
+
 test("壁を透かしたり消したりしなければ、体が見えないマスがある（上の確かめが、隠れるのを見つけられる）", () => {
   const map = indoor("tavern"), at = occupancy(tavern(), map, { seats: true });
   // 酒場の奥の壁の前に立って、北から見る。

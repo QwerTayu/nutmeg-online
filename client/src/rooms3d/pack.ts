@@ -38,6 +38,10 @@ export function packRoom(order: RoomOrder): PackedRoom {
   return { ...pack(plan), ceiling: ceilingHeight(order, plan) };
 }
 
+// 下向きの面を下げる幅と、その段の数。めり込んで置いた物（闘技場の客席、鐘楼の歯車）の底が同じ高さにあると、
+// 見上げたときに、色の違う面がちらつく。置いた物ごとに、目に見えないほどの幅で高さを違える。
+const APART = 0.01, STEPS = 8;
+
 // 自分の目線だけで足す部品。壁と同じ場所に置くが、硝子・看板・光は本体にある。
 // 闘技場の柱間の継ぎ目と舞台裏は、目の高さでも見えないので戻さない。
 export function roomExtras(order: RoomOrder): PackedPart[] {
@@ -47,8 +51,11 @@ export function roomExtras(order: RoomOrder): PackedPart[] {
 
 export function packExtras(plan: RoomPlan, top?: Part): PackedPart[] {
   const extras: PackedPart[] = [];
+  let placed = 0;
   for (const { at, pieces } of plan.parts) {
-    const below = pieces.flatMap(piece => raised(piece, false));
+    const below = pieces.flatMap(piece => raised(piece, false)).map(layer => ({
+      ...layer, at: layer.at.map(([x, y, z, turn = 0, scale = 1]) => [x, y - (placed++ % STEPS) * APART, z, turn, scale] as const),
+    }));
     if (!below.length) continue;
     const skins = skinsOf(below);
     if (skins.length) extras.push({ at, glass: [], screens: [], skins });

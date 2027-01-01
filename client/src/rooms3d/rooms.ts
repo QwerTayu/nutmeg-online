@@ -167,7 +167,8 @@ export function office(): RoomPlan {
   put(room, F.rug(24, 56, "sea"), 3.5 * T, 0, 6.8 * T);
   doorway(room, 3.5, 10, false);
   const s = front(6 * T, 10 * T, 5 * T, 3.5 * T, skin, [[18, 28, 14, 22], [98, 28, 14, 22]]);
-  return { parts: [room, n, e, w, s], glows: [{ at: [3.5 * T, 50, 3 * T], power: 1 }, { at: [3.5 * T, 50, 7.5 * T], power: 0.7 }] };
+  // 奥のランタンは、吊り元の横の面が梁の横の面と重ならないよう、1 ボクセルずらして梁の中に収める。
+  return { parts: [room, n, e, w, s], glows: [{ at: [3.5 * T, 50, 3 * T], power: 1 }, { at: [3.5 * T, 50, 7.5 * T], power: 0.7, hanger: [3.5 * T, 7.5 * T + 1] }] };
 }
 
 // 酒場（assets/maps/tavern.json）。上の 2 マスが壁

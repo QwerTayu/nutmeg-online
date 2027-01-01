@@ -45,7 +45,11 @@ function closeWorkshop(part: Part, edge: Rect | undefined, walls: Screen[], heig
   }
 }
 
-function boards({ x0, x1, z0, z1 }: Rect, height: number, board: string, beam: string): Grid {
+// 工房の店先で、奥の壁から、奥へ渡す梁の端までの幅。入口から見上げたときに、壁の上の看板と、棚のくぼみの天井に、梁がかからない。
+const SIGN_CLEAR = 24;
+
+// clear は、奥へ渡す梁を、奥の壁の手前で止める幅。止めた所に、横向きの梁を 1 本渡して受ける。
+function boards({ x0, x1, z0, z1 }: Rect, height: number, board: string, beam: string, clear = 0): Grid {
   const g = new Grid(x0, height - 7, z0, x1 - 1, height + 1, z1 - 1);
   // 壁の最上段に板の下端を重ねる。板は目地を含めて 8 幅。
   g.box(x0, height, z0, x1 - 1, height + 1, z1 - 1, (x, _, z) => {
@@ -55,10 +59,12 @@ function boards({ x0, x1, z0, z1 }: Rect, height: number, board: string, beam: s
   // 張り出した敷居や床の縁には梁を渡さない。
   const width = x1 - x0, depth = z1 - z0;
   if (Math.min(width, depth) <= WORLD_SCALE.voxelsPerTile) return g;
+  if (clear > 0) g.box(x0, height - 7, z0 + clear, x1 - 1, height - 1, z0 + clear + 6, beam);
   const length = Math.max(width, depth), count = Math.max(2, Math.round(length / 58));
   for (let i = 0; i <= count; i++) {
-    const offset = Math.round(i * (length - 7) / count), bottom = height - (i === 0 || i === count ? 3 : 7);
-    if (width >= depth) g.box(x0 + offset, bottom, z0, x0 + offset + 6, height - 1, z1 - 1, beam);
+    // 切り上げて置く。四捨五入だと、酒場の梁の横の面が、暖炉の煙突の面と同じ所に来て、ちらつく。
+    const offset = Math.ceil(i * (length - 7) / count), bottom = height - (i === 0 || i === count ? 3 : 7);
+    if (width >= depth) g.box(x0 + offset, bottom, z0 + clear, x0 + offset + 6, height - 1, z1 - 1, beam);
     else g.box(x0, bottom, z0 + offset, x1 - 1, height - 1, z0 + offset + 6, beam);
   }
   return g;
@@ -83,11 +89,13 @@ export function ceiling(order: RoomOrder, plan: RoomPlan): Part | undefined {
   const [board, beam] = shop || order === "belfry" || order === "tavern" ? finishes.wood : finishes[order];
   const walls = plan.parts.flatMap(p => p.screens).filter(s => s.inward);
   const rects = spans(plan, shop);
-  for (const rect of rects) put(part, boards(rect, height, board, beam), 0, 0, 0);
+  // 工房では、2 つ目の床が店先と展示室。
+  for (const [i, rect] of rects.entries()) put(part, boards(rect, height, board, beam, shop && i === 1 ? SIGN_CLEAR : 0), 0, 0, 0);
   if (shop) closeWorkshop(part, rects[2], walls, height);
   for (const { at: [x, y, z], always, hanger = [x, z] } of plan.glows) {
     if (always || y >= height - 10) continue;
-    const top = Math.max(y, 56);
+    // 上の笠の下の面が、梁の下の面（height - 7）と同じ高さに来ると、ちらつく。笠を梁の下に出す。
+    const top = Math.min(Math.max(y, 56), height - 8);
     put(part, lantern(height - top), Math.round(hanger[0]), top, Math.round(hanger[1]));
   }
   return part;
