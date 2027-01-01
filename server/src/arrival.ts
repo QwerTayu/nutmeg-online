@@ -1,4 +1,4 @@
-import { type Path, clear, locate, onGrid, settle, type Presence, type Lot, holds, standingAt, tileOf, tilesIn, workshopId, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
+import { type Path, type Point, clear, locate, onGrid, settle, type Presence, type Lot, holds, standingAt, tilesIn, workshopId, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
 
 const NEAR_SPAWN = 2;
 
@@ -43,13 +43,10 @@ export function clearRoute(before: Town, town: Town, built: readonly Lot[], pers
   if (here.map !== outside.id) return kept;
   const { motion } = here;
   const { point, next } = locate(motion, now);
-  const map = { walkable: (p: Tile) => !built.some(l => holds(l, p)) };
-  let prev = point;
-  if (outside.walkable(tileOf(motion.path.at(-1) ?? point)) && clear(map, point) && motion.path.slice(next).every(p => {
-    const safe = clear(map, prev, p);
-    prev = p;
-    return safe;
-  })) return kept;
+  const map = { walkable: (p: Tile) => outside.walkable(p) && !built.some(l => holds(l, p)) };
+  const passes = (path: readonly Point[]) => path.every((p, i) => clear(map, path[i - 1] ?? p, p));
+  // 途中の点は格子に乗らず、壁ぎわでは誤差でぶつかったと見ることがあるので、先に道の全部を見る。
+  if (passes(motion.path) || passes([point, ...motion.path.slice(next)])) return kept;
   const tile = nearestGround(town, point);
   return { ...person, map: outside.id, motion: standingAt(tile, now) };
 }

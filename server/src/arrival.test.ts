@@ -175,6 +175,7 @@ test.each([
   ["鐘楼の階段", inside("belfry", { x: 4, y: 8 }), { x: 17, y: 19 }],
   ["見晴らし台", inside("belfry-top", { x: 0, y: 0 }), { x: 17, y: 19 }],
   ["鐘楼の扉", inside(OUTDOOR.id, { x: 17, y: 18 }), { x: 17, y: 19 }],
+  ["鐘楼の扉に体がかかるところ", inside(OUTDOOR.id, { x: 17, y: 18.625 }), { x: 17, y: 19 }],
   ["工房", inside("workshop-4", { x: 4, y: 4 }), { x: 47, y: 33 }],
   ["工房（入ってから歩いていない）", walked(OUTDOOR.id, [{ x: 46, y: 33 }, { x: 46, y: 32 }]), { x: 47, y: 33 }],
   ["鐘楼（入ってから歩いていない）", walked(OUTDOOR.id, [{ x: 17, y: 19 }, { x: 17, y: 18 }]), { x: 17, y: 19 }],
