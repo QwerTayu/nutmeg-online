@@ -63,7 +63,18 @@ test("色は、どの素材のどの段も見本と同じ", () => {
 });
 
 describe("pieces", () => {
-  test.each([0, 1, 2, 3, 4, 5])("鐘楼の %i 段", stage => expectSame(p => p.pieces.belfry(stage)));
+  test.each([0, 4, 5])("鐘楼の %i 段", stage => expectSame(p => p.pieces.belfry(stage)));
+  test.each([1, 2, 3])("鐘楼の %i 段は南の扉だけが見本と違う", stage => {
+    const a = pieces.belfry(stage), b = sample.pieces.belfry(stage);
+    expect(a.names[a.get(0, 15, 22)]).toMatch(/^stone:/);
+    // 見本の扉と枠を除いたすべてのボクセルを色で比べる。扉の有無で色の登録順が違う。
+    for (let i = 0; i < a.data.length; i++) {
+      if (a.names[a.data[i]!] === b.names[b.data[i]!]) continue;
+      const x = i % a.size[0] + a.min[0], z = Math.floor(i / a.size[0]) % a.size[2] + a.min[2];
+      const y = Math.floor(i / (a.size[0] * a.size[2])) + a.min[1];
+      if (x < -10 || x >= 10 || y < 8 || y > 35 || z < 19 || z > 23) expect.fail(`扉の外が違う: ${x},${y},${z}`);
+    }
+  });
   test("掲示板", () => expectSame(p => p.pieces.board()));
   test.each([0, 1, 4])("木 %i", seed => expectSame(p => p.pieces.tree(seed)));
   test("糸杉", () => expectSame(p => p.pieces.cypress()));

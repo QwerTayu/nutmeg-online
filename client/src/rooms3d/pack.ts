@@ -1,3 +1,4 @@
+import { belfry } from "./belfry";
 import { library } from "./library";
 import type { Workshop } from "@nutmeg/shared";
 import { type BufferGeometry, Matrix4, Mesh, Quaternion, Vector3 } from "three";
@@ -11,7 +12,7 @@ import { type Part, type RoomPlan, office, tavern, workshop } from "./rooms";
 // （client/src/town3d-world/shapes.ts の仕事 "room"）。three.js の部品にするのは、画面の側の room.ts。
 
 // どの部屋か。工房は、ギルドの色・人数・段などで形が変わる。
-export type RoomOrder = "office" | "tavern" | "arena" | "library" | "market" | Workshop;
+export type RoomOrder = "belfry" | "office" | "tavern" | "arena" | "library" | "market" | Workshop;
 
 // ひとまとまりの物のうち、同じ塗り方の面をまとめたもの。
 export type PackedSkin = {
@@ -28,7 +29,7 @@ export type PackedRoom = { readonly parts: readonly PackedPart[]; readonly glows
 
 const UP = new Vector3(0, 1, 0), KINDS = ["solid", "glow", "pane"] as const;
 
-const plans = { office, tavern, arena, library, market };
+const plans = { belfry, office, tavern, arena, library, market };
 export const packRoom = (order: RoomOrder): PackedRoom => pack(typeof order === "string" ? plans[order]() : workshop(order));
 
 export const pack = ({ parts, glows }: RoomPlan): PackedRoom => ({

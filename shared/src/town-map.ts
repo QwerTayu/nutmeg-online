@@ -341,7 +341,7 @@ export function isWestWorkshop(lot: Lot): boolean {
   return lot.x < 43;
 }
 
-export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
+export function withBuildings(base: Town, stage: number, shops: readonly Workshop[]): Town {
   const outside = mapOf(base, base.spawn.map);
   const maps = new Map(base.maps);
   const doors = [...outside.doors];
@@ -361,6 +361,17 @@ export function withWorkshops(base: Town, shops: readonly Workshop[]): Town {
     });
     return { ...lot, built: true };
   });
+  if (stage >= 4) {
+    const tower = base.structures.tower;
+    lots.push({ ...tower, name: "鐘楼", built: true });
+    doors.push({
+      tile: { x: tower.x + Math.floor(tower.width / 2), y: tower.y + tower.height - 1 },
+      to: { map: "belfry" as MapId, tile: { x: 4, y: 8 } },
+    });
+  } else {
+    // 入れない間は、中の地図もない。段が戻っても、中に人を残さない。
+    for (const id of ["belfry", "belfry-top"]) maps.delete(id as MapId);
+  }
   const buildings = lots.filter(l => l.built && l.name.startsWith("工房 "));
   maps.set(outside.id, { ...outside, lots, doors,
     walkable: p => (outside.walkable(p) && !buildings.some(l => holds(l, p))) || doors.some(d => d.tile.x === p.x && d.tile.y === p.y),

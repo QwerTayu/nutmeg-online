@@ -5,7 +5,7 @@ import { findPath } from "../path";
 import { FOCUS_HEIGHT, FOV, TURN, cameraDistance, cameraOffset, tileAtScreen } from "../view3d";
 import { Cutaway, buried } from "./cutaway";
 import { hillEdges, stairs } from "./land";
-import { ARENA_RELIEF, HILL, HILL_ROWS, RELIEF, STAIRS, TILES, feetAt, floorAt, kindAt } from "./relief";
+import { roomRelief, HILL, HILL_ROWS, RELIEF, STAIRS, TILES, feetAt, floorAt, kindAt } from "./relief";
 
 const TILE = WORLD_SCALE.voxelsPerTile;
 const tiles = Array.from({ length: TILES * TILES }, (_, i): Tile => ({ x: i % TILES, y: Math.floor(i / TILES) }));
@@ -17,6 +17,19 @@ function seenFrom(tile: Tile, turns: number, height = 844): { camera: Perspectiv
   camera.updateMatrixWorld();
   return { camera, feet };
 }
+
+test("鐘楼の左の階段と奥の階段、踊り場で足元を押せる", () => {
+  const map = "belfry" as MapId;
+  for (const [x, y, h] of [[1, 8, 0], [1, 5, 15], [1, 2, 30], [4, 2, 45], [8, 1, 60]] as const) {
+    const feet = feetAt(map, { x, y });
+    expect(feet.y).toBe(h);
+    const camera = new PerspectiveCamera(FOV, 1, 4, 9000);
+    camera.position.copy(feet).add(cameraOffset(0, cameraDistance(844)));
+    camera.lookAt(feet);
+    camera.updateMatrixWorld();
+    expect(tileAtScreen(camera, 0, 0, roomRelief(map))).toEqual({ x, y });
+  }
+});
 
 describe("円形闘技場", () => {
   const arena = "arena" as MapId;
@@ -38,7 +51,7 @@ describe("円形闘技場", () => {
     camera.updateMatrixWorld();
     for (const point of [stage.clone(), stage.clone().add(new Vector3(0, -5, TILE / 2))]) {
       const at = point.project(camera);
-      expect(tileAtScreen(camera, at.x, at.y, ARENA_RELIEF)).toEqual(tile);
+      expect(tileAtScreen(camera, at.x, at.y, roomRelief(arena))).toEqual(tile);
     }
   });
 });

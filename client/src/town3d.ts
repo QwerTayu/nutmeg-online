@@ -43,11 +43,14 @@ import { type Loading, PROGRESS } from "./loading";
 import { Minimap } from "./minimap-view";
 import { MOVING, Pace, STILL } from "./pace";
 import { People } from "./people3d/people";
-import { Rooms } from "./rooms3d/indoors";
+import { controls, upstairs } from "./lookout3d/controls";
+import { lookout, prepareScenery } from "./lookout3d/lookout";
+import { type View } from "./lookout3d/turn";
+import { BUILD_LIMIT, Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
 import { type Groundwork, TownWorld } from "./town3d-world/world";
 import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep } from "./view3d";
-import { ARENA_RELIEF, feetAt } from "./town3d-world/relief";
+import { roomRelief, feetAt } from "./town3d-world/relief";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面。WebGL を作れない端末と、メニューで 2D を選んだ端末、URL に ?town3d=0 を付けたときは、代わりに Phaser の 2D の町を出す（client/src/main.ts）。
@@ -100,6 +103,14 @@ export class Town3D {
   private here: TownMap = OUTDOOR;
   // 扉をくぐったあと、まだ明るくしていないか。部屋ができていなければ、できるまで暗いまま待つ（client/src/rooms3d/indoors.ts）。
   private entering = false;
+  private readonly builder: Groundwork["builder"];
+  private scenery?: ReturnType<typeof prepareScenery>;
+  private top: {
+    since: number;
+    ui: ReturnType<typeof controls>;
+    view?: ReturnType<typeof lookout>;
+    direction?: View;
+  } | undefined;
   private drawnLayout: Town | undefined;
   // 回すボタンで決めた向き（45 度の何回分か）と、今見せている向き（ラジアン。決めた向きへ少しずつ近づける）。
   private turns = 0;
@@ -121,6 +132,7 @@ export class Town3D {
   });
 
   constructor(parent: HTMLElement, renderer: WebGLRenderer, town: TownConnection, onFrame: () => void, ground: Groundwork, private readonly loading: Loading) {
+    this.builder = ground.builder;
     this.parent = parent;
     this.town = town;
     this.onFrame = onFrame;
@@ -143,16 +155,16 @@ export class Town3D {
     listenForWalk(step => {
       this.held = step;
       this.walkByKey(step && turnStep(step, this.turns));
-    }, event => this.display.holds(event), () => this.display.reading);
+    }, event => this.display.holds(event), () => !!this.top || this.display.reading);
     // マウスのクリックで、そのマスへ歩く。ほかの人を押したときは歩かない。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
     this.renderer.domElement.addEventListener("pointerdown", event => {
-      if (event.pointerType === "touch" || event.button !== 0 || this.display.holds(event) || this.people.at(event) !== null) return;
+      if (this.top || event.pointerType === "touch" || event.button !== 0 || this.display.holds(event) || this.people.at(event) !== null) return;
       const rect = this.renderer.domElement.getBoundingClientRect();
       const tile = tileAtScreen(
         this.camera,
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
-        this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : this.here.id === "arena" ? ARENA_RELIEF : undefined,
+        this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : roomRelief(this.here.id),
       );
       if (tile !== null) this.walkTo(tile);
     });
@@ -189,8 +201,9 @@ export class Town3D {
         // 今の町の、自分のいるマップを描き終えて、カメラも止まっているか。扉をくぐった直後の、まだ前のマップを出している 1 コマは false。
         settled: () => {
           const me = this.me(this.town.serverNow());
-          return me !== undefined && mapOf(this.town.layout, me.map) === this.here && this.rooms.current && !this.display.moving;
+          return me !== undefined && mapOf(this.town.layout, me.map) === this.here && !this.entering && this.rooms.current && !this.display.moving;
         },
+        fov: () => this.camera.fov,
         turns: () => this.turns,
         yaw: () => this.yaw,
         // 動きがあって、多く描いているか。
@@ -213,7 +226,7 @@ export class Town3D {
           return { ...this.renderer.info.memory };
         },
       };
-      Object.assign(window, { tileOnScreen, whereAmI, town3d });
+      Object.assign(window, { tileOnScreen, whereAmI, town3d, lookoutYaw: () => this.top?.direction?.yaw });
     }
     const remeasure = () => { this.covered = undefined; };
     const bars = new ResizeObserver(remeasure);
@@ -227,6 +240,7 @@ export class Town3D {
 
   // カメラを 45 度の by 回分だけ回す。キーやジョイスティックを押したままなら、押している画面の向きに合わせて歩き直す。
   private turn(by: number): void {
+    if (this.top) return;
     this.turns += by;
     if (this.held !== undefined) this.walkByKey(turnStep(this.held, this.turns));
   }
@@ -243,14 +257,20 @@ export class Town3D {
     if (this.drawnLayout !== this.town.layout) {
       this.drawnLayout = this.town.layout;
       this.minimap.workshops(this.town.workshops, this.town.layout);
-      this.here = this.town.layout.maps.get(this.here.id) ?? OUTDOOR;
-      this.drawGround();
+      const here = this.town.layout.maps.get(this.here.id);
+      if (here === undefined) this.enter(mapOf(this.town.layout, OUTDOOR.id));
+      else {
+        this.here = here;
+        if (!this.top) this.drawGround();
+      }
     }
     const me = this.me(now);
-    if (me !== undefined && me.map !== this.here.id) {
-      this.here = mapOf(this.town.layout, me.map);
-      this.drawGround();
-      this.entering = true;
+    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(this.town.layout, me.map));
+    if (this.here.id === "belfry" || this.here.id === "belfry-top") this.scenery ??= prepareScenery(this.builder);
+    if (this.here.id === "belfry-top") {
+      this.overlook(time, seconds, size, now, me);
+      this.onFrame();
+      return;
     }
     // 部屋を先に組み立てるのは、町を建て終えてから。重ねると、町が出るのが遅れる。
     const roomed = this.rooms.show(this.here, this.world.built ? me?.motion.path.at(-1) : undefined, this.town.workshops);
@@ -296,6 +316,59 @@ export class Town3D {
     else if (placed !== undefined) this.loading.set(PROGRESS.entered + (1 - PROGRESS.entered) * placed);
     if (this.moving(now, goal)) this.busyUntil = time + SETTLE_MS;
     this.onFrame();
+  }
+
+  // ほかのマップを描き始める。見晴らし台にいたなら、そこの物を片付ける。
+  private enter(map: TownMap): void {
+    const previous = this.top;
+    previous?.ui.dispose();
+    previous?.view?.dispose();
+    this.top = undefined;
+    this.here = map;
+    this.drawGround();
+    // 塔を隠していた間の影を、次に屋外を描くときに作り直す。
+    if (previous?.view) this.world.reveal();
+    this.entering = true;
+  }
+
+  private overlook(time: number, seconds: number, size: Size, now: number, me: Placed | undefined): void {
+    const canvas = this.renderer.domElement;
+    if (!this.top) {
+      this.held = this.continueAt = undefined;
+      this.top = {
+        since: time,
+        ui: controls(canvas, () => this.camera.fov / Math.max(1, canvas.clientHeight), () => this.walkTo({ x: 0, y: 1 }), () => this.top?.view !== undefined),
+      };
+    }
+    const top = this.top;
+    this.display.overlook();
+    this.minimap.show(this.town.members, this.town.you, now);
+    this.display.sail(me, now, this.loading.over);
+    if (me) {
+      this.world.showBelfry(this.town.facility.stage);
+      this.world.sync(this.town.layout, this.town.workshops);
+    }
+    // 部屋と同じ時間だけ待ち、そのあとは町も遠景も、できた分だけで開く。
+    const late = time - top.since >= BUILD_LIMIT, packed = this.scenery?.(late);
+    // 一度見えたら、工房や鐘楼の建て替えで再び隠さない。
+    if (!top.view && packed && (this.world.built || late)) {
+      top.view = lookout(this.scene, this.camera, this.world, packed);
+      this.world.reveal();
+      this.entering = false;
+      if (this.loading.over) this.display.enter();
+    }
+    this.rooms.show(this.here, undefined, this.town.workshops, !top.view);
+    if (!top.view) return;
+    if (size.width && size.height) this.camera.aspect = size.width / size.height;
+    const direction = top.ui.frame(seconds * 1000);
+    if (direction !== top.direction) this.busyUntil = time + SETTLE_MS;
+    top.direction = direction;
+    top.ui.talk(upstairs(this.town, now), this.town, now);
+    top.view.frame(direction);
+    this.world.frame(this.camera, undefined, seconds);
+    this.renderer.render(this.scene, this.camera);
+    if (import.meta.env.DEV) Object.assign(window, { drawnAt: now });
+    if (!this.loading.over && me) this.loading.end();
   }
 
   // なめらかに見せたい動きがあるか。
@@ -348,6 +421,14 @@ export class Town3D {
       this.ground.material.map?.dispose();
       this.ground.material.dispose();
     }
+    const outdoor = this.here.id === OUTDOOR.id || this.here.id === "belfry-top";
+    this.world.show(outdoor);
+    this.scene.fog = outdoor ? this.fog : null;
+    (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
+    if (this.here.id === "belfry-top") {
+      this.ground = undefined;
+      return;
+    }
     const { width, height } = this.here;
     const texture = new DataTexture(groundPixels(groundColors(this.here), width, height), width, height);
     texture.colorSpace = SRGBColorSpace;
@@ -358,17 +439,13 @@ export class Town3D {
     this.ground = new Mesh(new PlaneGeometry(width * VOXELS, height * VOXELS).rotateX(-Math.PI / 2), new MeshBasicMaterial({ map: texture }));
     this.ground.position.set((width * VOXELS) / 2, 0, (height * VOXELS) / 2);
     this.scene.add(this.ground);
-    // 建物の中は、屋外の海と空の色の霧を外し、暗い背景にする。
-    const outdoor = this.here.id === OUTDOOR.id;
-    this.world.show(outdoor);
-    this.scene.fog = outdoor ? this.fog : null;
-    (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
   }
 
-  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
+  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。いた建物がなくなって、外に出た知らせを待つ間は undefined。
   private me(now: number): Placed | undefined {
     const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
-    return you && settle(this.town.layout, you, now);
+    const me = you && settle(this.town.layout, you, now);
+    return me && this.town.layout.maps.has(me.map) ? me : undefined;
   }
 
   // ここから下の 2 つは、Phaser の画面（client/src/town-scene.ts）の walkByKey・walkTo と同じ。step は地図の上の向き。
@@ -376,7 +453,7 @@ export class Town3D {
     this.continueAt = undefined;
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (!me || this.display.sailing) return;
+    if (!me || me.map === "belfry-top" || this.display.sailing) return;
     const map = mapOf(this.town.layout, me.map), start = routePoint(map, me.motion, now, step ? "nearest" : "ahead");
     const { path, more } = step ? keyPath(map, start, step) : { path: [start] as const, more: false };
     if (path.length === 1 && now >= walkEndsAt(me.motion)) return;
@@ -389,10 +466,10 @@ export class Town3D {
   private walkTo(tapped: Tile): void {
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (me === undefined || this.display.sailing) return;
+    if (me === undefined || me.map !== this.here.id || this.display.sailing) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped));
+    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped, this.town.layout));
     if (path === null) return;
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;

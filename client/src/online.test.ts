@@ -138,3 +138,8 @@ describe("membersKey", () => {
     expect(membersKey([row("a", "広場"), row("bot-1", "広場", true)])).toBe(membersKey([row("a", "広場")]));
   });
 });
+
+test("いた建物がなくなった人も、区画を空にして一覧に残す", () => {
+  const person: Presence = { memberId: "1" as MemberId, name: "旅人", map: "gone" as MapId, motion: standingAt({ x: 1, y: 1 }, 0) };
+  expect(onlineRows([person], null, 0, TOWN)).toMatchObject([{ name: "旅人", area: "" }]);
+});

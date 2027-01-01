@@ -1,9 +1,11 @@
+import { belfry } from "./belfry";
 import { library } from "./library";
-import { arenaLevel, TOWN, type TownMap, type Workshop, clear, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
+import { roomLevels, TOWN, type TownMap, type Workshop, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test, vi } from "vitest";
 import { feetAt } from "../town3d-world/relief";
 import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { library as libraryOutside } from "../town3d-world/library";
 import { market as marketOutside } from "../town3d-world/market";
 import { Grid } from "../voxel/grid";
 import { market } from "./market";
@@ -48,6 +50,7 @@ function occupancy({ parts }: RoomPlan, { width, height }: TownMap, { seats }: {
 const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({ plot: 4, name: "見本", kind, stage, members, color: "#2f8f83", built: 0, progress: 0 });
 const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
 const cases: [string, () => RoomPlan, TownMap][] = [
+  ["鐘楼", belfry, indoor("belfry")],
   ["案内所", office, indoor("harbor-office")],
   ["闘技場", arena, indoor("arena")],
   ["酒場", tavern, indoor("tavern")],
@@ -55,7 +58,7 @@ const cases: [string, () => RoomPlan, TownMap][] = [
   ["市場", market, indoor("market")],
   // 机 4・8・12 台は縦の島 1 つ、16 台からは横の島 2 つ（shared の workshopLayout）。
   ...[shop("PJ", 1, 2), shop("PJ", 2, 7), shop("TM", 1, 7), shop("PJ", 3, 11), shop("PJ", 1, 12), shop("PJ", 3, 15), shop("TM", 1, 27)].map(
-    (s): [string, () => RoomPlan, TownMap] => [`工房 ${s.kind} ${s.stage} 段 ${s.members} 人`, () => workshop(s), mapOf(withWorkshops(TOWN, [s]), workshopId(4))],
+    (s): [string, () => RoomPlan, TownMap] => [`工房 ${s.kind} ${s.stage} 段 ${s.members} 人`, () => workshop(s), mapOf(withBuildings(TOWN, 0, [s]), workshopId(4))],
   ),
 ];
 
@@ -71,14 +74,35 @@ function clipped(build: () => unknown): number {
   return out;
 }
 
+test("鐘楼の中の形が、格子の端で切れない", () => {
+  expect(clipped(belfry)).toBe(0);
+});
+
+test("図書館の中と外の形が、格子の端で切れない", () => {
+  expect([clipped(library), clipped(libraryOutside)]).toEqual([0, 0]);
+});
+
 test("市場の中と外の形が、格子の端で切れない", () => {
   expect([clipped(market), clipped(marketOutside)]).toEqual([0, 0]);
 });
 
 describe.each(cases)("%s", (_, plan, map) => {
   const built = plan(), ring = map.id === "arena";
+  const levelAt = roomLevels[map.id];
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
+
+  if (map.id === "library" || map.id === "market") test("全ての扉の正面で壁を人が通り抜けられる", () => {
+    const at = occupancy(built, map, { seats: true });
+    for (const { tile: { x, y } } of map.doors) {
+      const east = x === map.width - 1;
+      let blocked = 0;
+      for (let h = 3; h < 32; h++) for (let u = -6; u <= 6; u++) for (let d = -2; d <= 9; d++) {
+        if (east ? at(map.width * VOXELS + d, h, center(y) + u) : at(center(x) + u, h, map.height * VOXELS + d)) blocked++;
+      }
+      expect(blocked, `${x},${y}`).toBe(0);
+    }
+  });
 
   if (!ring) test("四方に壁があり、高さがそろう", () => {
     const walls = built.parts.flatMap(({ screens = [] }) => screens).flatMap(({ inward, height }) => (inward === undefined ? [] : [{ inward, height }]));
@@ -106,9 +130,9 @@ describe.each(cases)("%s", (_, plan, map) => {
     expect(holes).toEqual([]);
   });
 
-  if (ring) test("歩けるマスの中央で、床と段の上面が arenaLevel に合う", () => {
+  if (levelAt) test("歩けるマスの中央で、床と段の上面が地図の高さに合う", () => {
     // 床・舞台・段は地面の下から積む。上に載せた小物と戸口は除く。
-    const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2);
+    const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2 || grid.min[1] === -5);
     for (const { x, y } of tiles.filter(tile => map.walkable(tile))) {
       let top = -Infinity;
       for (const { grid, at } of ground) for (const [px, py, pz, turn = 0] of at) {
@@ -122,7 +146,7 @@ describe.each(cases)("%s", (_, plan, map) => {
           break;
         }
       }
-      expect(top, `${x},${y}`).toBe(arenaLevel(x, y));
+      expect(top, `${x},${y}`).toBe(levelAt(x, y));
     }
   });
 
@@ -131,7 +155,7 @@ describe.each(cases)("%s", (_, plan, map) => {
     // マスの真ん中に立った人の体（半径 6、背は 32）に当たる物があるか。低い敷物と暖炉の縁石（高さ 3 まで）は踏める。
     // 闘技場の修理資材や座布団は、見本と同じく足元から 12 まで。
     const blocked = (x: number, y: number) => {
-      const level = ring ? arenaLevel(x, y) : 0;
+      const level = levelAt?.(x, y) ?? 0;
       for (let h = level + (ring ? 12 : 3); h < level + 32; h++) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 36 && at(center(x) + a, h, center(y) + b)) return true;
       return false;
     };
@@ -152,7 +176,7 @@ describe.each(cases)("%s", (_, plan, map) => {
     const at = occupancy(built, map, { seats: true }), up = new Vector3(0, 1, 0), hidden: string[] = [];
     const spots = Array.from({ length: map.width * map.height * 16 }, (_, i) => ({ x: (i % (map.width * 4)) / 4, y: Math.floor(i / (map.width * 4)) / 4 }));
     for (const { x, y } of spots.filter(spot => clear(map, spot))) for (let k = 0; k < 8; k++) {
-      const level = ring ? feetAt(map.id, { x, y }).y : 0;
+      const level = levelAt ? feetAt(map.id, { x, y }).y : 0;
       const me = new Vector3(center(x), level + 6, center(y)), eye = cameraOffset((k * Math.PI) / 4, cameraDistance(844)).add(me);
       // 消した壁と、透かした物は、体を隠さない。
       const mask = built.parts.reduce((bits, { screens }, i) => (screens.every(s => lookOf(s, eye, me) === "shown") ? bits | (1 << i) : bits), 0);

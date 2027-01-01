@@ -195,7 +195,7 @@ export function shoreline(): Uint8Array<ArrayBuffer> {
 }
 
 // 町の外の丘。CELL ボクセル角の柱を段々に積み、斜面に家と木を散らす。
-const CELL = TILE * 2;
+export const CELL = TILE * 2;
 // 1920×1080 までの画面なら、町の端に立って外を見たときでも、映るのは端からこの距離まで（land.test.ts が、カメラの画角から確かめる）。
 // もっと大きな画面では、霧の奥に海が見える。
 export const OUTSKIRTS = 30 * CELL;
@@ -210,7 +210,7 @@ export function outside(x: number, z: number): boolean {
 }
 // 町の端からの距離。
 const away = (x: number, z: number) => Math.max(-z, Math.abs(x - SIZE / 2) - SIZE / 2, 0);
-function height(x: number, z: number): number {
+export function hillHeight(x: number, z: number): number {
   const s = Math.sin, a = x - SIZE / 2, b = z - SIZE / 2;
   const ridge = Math.max(0, s(a * 0.0021 + 1) * 0.5 + s(a * 0.0047 + b * 0.002) * 0.3 + s(b * 0.0035 + a * 0.0011) * 0.35 + 0.75);
   // 町の端に立つ人とカメラの間を、丘がさえぎらない高さまでにする（カメラは 35 度ほど見下ろす）。
@@ -250,10 +250,10 @@ export function outskirts(): Outskirts {
       const x = x0 + i * CELL, z = z0 + j * CELL, X = x + CELL, Z = z + CELL;
       if (!outside(x, z)) continue;
       // 町に続くところは、町の草と同じ色にする
-      const h = height(x, z), c = h === levelAt(Math.floor(z / TILE)) ? plain : tones[Math.floor(hash(Math.floor(x / 184), Math.floor(z / 138), 9) * 3.6) % 4]!;
+      const h = hillHeight(x, z), c = h === levelAt(Math.floor(z / TILE)) ? plain : tones[Math.floor(hash(Math.floor(x / 184), Math.floor(z / 138), 9) * 3.6) % 4]!;
       quad([[x, h, z], [x, h, Z], [X, h, Z], [X, h, z]], [0, 1, 0], c);
       // 隣より高いところだけ、横の面を作る。隣が海なら、海の面の下まで
-      const side = (a: number, b: number) => (outside(a, b) ? height(a, b) : a + CELL > 0 && a < SIZE && b + CELL > 0 && b < SIZE ? h : WATER - 6);
+      const side = (a: number, b: number) => (outside(a, b) ? hillHeight(a, b) : a + CELL > 0 && a < SIZE && b + CELL > 0 && b < SIZE ? h : WATER - 6);
       const e = side(X, z), w = side(x - CELL, z), s = side(x, Z), n = side(x, z - CELL);
       if (e < h) quad([[X, e, Z], [X, e, z], [X, h, z], [X, h, Z]], [1, 0, 0], c);
       if (w < h) quad([[x, w, z], [x, w, Z], [x, h, Z], [x, h, z]], [-1, 0, 0], c);

@@ -88,16 +88,16 @@ type WallOptions = {
   // 棚を収めるくぼみ。[左, 右, 下, 上]
   readonly niches?: readonly (readonly [a: number, b: number, y0: number, y1: number])[];
   // 戸口の真ん中。下の段は、doorway の石の柱が収まる幅に切る。
-  readonly door?: number;
+  readonly doors?: readonly number[];
 };
 // 壁 1 枚。原点は、その壁を中から見て左の床の角。u は、そこから右へ測る
-export function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, skin: Skin, { windows = [], niches = [], height = WALL, door }: WallOptions = {}): Part {
+export function wall(dir: keyof typeof SIDES, x: number, z: number, length: number, skin: Skin, { windows = [], niches = [], height = WALL, doors = [] }: WallOptions = {}): Part {
   const { turn, along, inward } = SIDES[dir], thick = 9;
   const g = new Grid(-1, 0, -thick, length, height + 1, 5), f = side(g, { x0: 0, x1: length - 1, z0: -thick + 1, z1: 0 }, "S");
   g.box(0, 0, -thick + 1, length - 1, height, 0, (u, y, d) => (y === height ? "lime:2.5" : d === 0 ? skin(u, y) : d === -thick + 1 ? "lime:1.5" : "lime:1"));
   g.box(0, 0, 1, length - 1, 3, 1, "timber:0.75");
   for (const [a, b, y0, y1] of niches) g.cut(a, y0, -thick + 1, b, y1, 1);
-  if (door !== undefined) {
+  for (const door of doors) {
     opening(f, door, 0, { w: 24, h: 42, kind: "round", depth: thick, rim: 4, inside: () => null });
     g.cut(door - 16, 0, -thick + 1, door + 15, 14, 1);
   }
@@ -115,9 +115,12 @@ export function wall(dir: keyof typeof SIDES, x: number, z: number, length: numb
   return part;
 }
 
-// 手前の壁。right は右（東）の端、z は床の縁、exit は戸口の真ん中。戸口はマスの真ん中にあるので、ボクセルが柱とそろうように半分ずらす。
-export const front = (right: number, z: number, length: number, exit: number, skin: Skin, windows: NonNullable<WallOptions["windows"]>, height = WALL): Part =>
-  wall("S", right + 0.5, z, length, skin, { windows, height, door: right + 0.5 - exit });
+// 南か東の壁。原点は中から見て左の床の角。exit は南なら x、東なら z。戸口はマスの真ん中にあるので、ボクセルが柱とそろうように半分ずらす。
+export const front = (x: number, z: number, length: number, exit: number | readonly number[], skin: Skin, windows: NonNullable<WallOptions["windows"]>, height = WALL, dir: "S" | "E" = "S"): Part => {
+  const exits = typeof exit === "number" ? [exit] : exit;
+  const doors = exits.map(at => (dir === "S" ? x - at : at - z) + 0.5);
+  return wall(dir, x + (dir === "S" ? 0.5 : 0), z - (dir === "E" ? 0.5 : 0), length, skin, { windows, height, doors });
+};
 
 // 低く切った仕切り。奥の部屋まで見通せるようにする
 function divider(x: number, z0: number, z1: number, skin: Skin): Part {
@@ -133,14 +136,15 @@ function divider(x: number, z0: number, z1: number, skin: Skin): Part {
 export const seenFromAbove = (parts: readonly Part[]): Part[] =>
   parts.map(part => ({ ...part, pieces: part.pieces.map(piece => ({ ...piece, cull: (_x: number, _z: number, _nx: number, ny: number) => ny < 0 })) }));
 
-// 手前の出口。手前の壁を消しているあいだも残る、敷居と短い石の柱、赤い敷物。x は出口のマスの真ん中、z は柱を立てる床の縁（どちらもマス）。
+// 壁を消しているあいだも残る、敷居と短い石の柱、赤い敷物。x, z は床の縁にある戸口の中心（マス）。
 // step は、縁の外に石段を付けるか（案内所は、出口のマスが石段の代わりに張り出している）。
-export function doorway(room: Part, x: number, z: number, step = true): void {
+export function doorway(room: Part, x: number, z: number, step = true, dir: "S" | "E" = "S"): void {
   const g = new Grid(-16, -4, -2, 16, 34, 12);
   if (step) g.box(-12, -4, 0, 11, -1, 11, (_, y) => `lime:${y === -1 ? 2.25 : 1.5}`);
   for (const s of [-16, 12]) g.box(s, -4, 0, s + 3, 14, 8, (_, y) => `lime:${y === 14 ? 2.75 : mod(y, 7) === 0 ? 1.25 : 2}`);
-  put(room, g, x * T, 0, z * T);
-  put(room, F.rug(13, 7, "red"), x * T, 0, z * T - 12);
+  const turn = dir === "E" ? Math.PI / 2 : 0, { inward } = SIDES[dir];
+  put(room, g, x * T, 0, z * T, turn);
+  put(room, F.rug(13, 7, "red"), x * T + inward[0] * 12, 0, z * T + inward[1] * 12, turn);
 }
 
 // 港の案内所（assets/maps/harbor-office.json）

@@ -17,7 +17,7 @@ function drawMap() {
   return canvas;
 }
 
-function marker(person: Presence, you: boolean, pick: () => void) {
+function marker(person: Presence, you: boolean, pick: (list: boolean) => void) {
   const dot = document.createElement("button");
   const row = document.createElement("button");
   const name = document.createElement("span");
@@ -27,9 +27,9 @@ function marker(person: Presence, you: boolean, pick: () => void) {
     button.dataset.memberId = person.memberId;
     button.style.setProperty("--color", `hsl(${avatarHue(person.memberId)} 65% 60%)`);
     button.classList.toggle("you", you);
-    button.onclick = pick;
+    button.onclick = () => pick(button === row);
   }
-  return { dot, row, name, area };
+  return { dot, row, name, area, point: undefined as ReturnType<typeof mapPoint> };
 }
 
 export class Minimap {
@@ -43,14 +43,15 @@ export class Minimap {
   private selected: MemberId | null = null;
 
   private town = TOWN;
+  private here: ReturnType<typeof mapPoint>;
 
-  constructor(walk: (tile: Tile) => boolean) {
+  constructor(private readonly walk: (tile: Tile) => boolean) {
     this.chart.onclick = event => {
       if (!this.dialog.open || !(event.target instanceof HTMLCanvasElement)) return;
       const rect = event.target.getBoundingClientRect();
       const x = Math.floor((event.clientX - rect.left) * OUTDOOR.width / rect.width);
       const y = Math.floor((event.clientY - rect.top) * OUTDOOR.height / rect.height);
-      if (walk(mapTarget({ x, y }, this.town))) this.dialog.close();
+      if (this.walk(mapTarget({ x, y }, this.town))) this.dialog.close();
     };
     this.chart.append(drawMap());
     const labels = new Map<string, [number, number]>([
@@ -94,7 +95,7 @@ export class Minimap {
   }
 
   show(members: ReadonlyMap<MemberId, Presence>, you: MemberId | null, now: number) {
-    let inside = false;
+    this.here = undefined;
     let changed = false;
     for (const [id, item] of this.markers) {
       if (members.has(id)) continue;
@@ -107,7 +108,12 @@ export class Minimap {
     for (const [id, person] of members) {
       let item = this.markers.get(id);
       if (!item) {
-        item = marker(person, id === you, () => { this.selected = id; });
+        item = marker(person, id === you, list => {
+          this.selected = id;
+          const point = this.markers.get(id)?.point;
+          if (!list || !point?.inside || !this.here || this.here.inside) return;
+          if (this.walk(mapTarget(point, this.town, this.here))) this.dialog.close();
+        });
         this.markers.set(id, item);
         this.chart.append(item.dot);
         changed = true;
@@ -119,10 +125,15 @@ export class Minimap {
         changed = true;
       }
       const point = mapPoint(person, now, this.town);
-      if (id === you) inside = point.inside;
-      dot.style.left = (point.x + 0.5) * 100 / OUTDOOR.width + "%";
-      dot.style.top = (point.y + 0.5) * 100 / OUTDOOR.height + "%";
-      if (area.textContent !== point.area) area.textContent = point.area;
+      item.point = point;
+      if (id === you) this.here = point;
+      dot.style.display = point ? "" : "none";
+      if (point) {
+        dot.style.left = (point.x + 0.5) * 100 / OUTDOOR.width + "%";
+        dot.style.top = (point.y + 0.5) * 100 / OUTDOOR.height + "%";
+      }
+      const place = point?.area ?? "";
+      if (area.textContent !== place) area.textContent = place;
       dot.classList.toggle("picked", this.selected === id);
       row.classList.toggle("picked", this.selected === id);
     }
@@ -133,7 +144,7 @@ export class Minimap {
     }
     const picked = this.selected && this.markers.get(this.selected);
     const line = picked ? picked.name.textContent + " ・ " + picked.area.textContent :
-      inside ? "点か名前で場所を確認。建物の中からは歩けません" : "点か名前で場所を確認。地面を押すと歩きます";
+      this.here?.inside ? "点か名前で場所を確認。建物の中からは歩けません" : "地面か建物の中にいる人の名前を押すと歩きます";
     if (this.picked.textContent !== line) this.picked.textContent = line;
   }
 }

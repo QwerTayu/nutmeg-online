@@ -22,11 +22,11 @@ import {
   type Voyage,
   admitTalk,
   facilityAt,
-  workshopAt, withWorkshops, type Workshop,
+  workshopAt, withBuildings, type Workshop,
   type Guild,
   growTown,
   parseClientMessage,
-  mapOf, standingAt,
+  mapOf, restingSpot, standingAt,
   receivedWalk,
 } from "@nutmeg/shared";
 import { type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
@@ -94,6 +94,8 @@ export class Town extends DurableObject<Env> {
     ctx.storage.sql.exec("DROP TABLE IF EXISTS last_tile");
     // 広場は plaza、工房は区画ごとに資源を積む。
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS facility (place TEXT PRIMARY KEY, built INTEGER NOT NULL)");
+    this.stage = facilityAt(this.built()).stage;
+    this.layout = withBuildings(TOWN, this.stage, storedWorkshops(ctx.storage.kv.get<Workshop[]>("workshops")));
     // 段階 4 の初めは、D1 の行の番号で活動を覚えていた。番号は振り直されうるので、その表は捨てる（本番には出していない）。
     ctx.storage.sql.exec("DROP TABLE IF EXISTS news");
     ctx.storage.sql.exec("DROP TABLE IF EXISTS counted_activity");
@@ -105,6 +107,8 @@ export class Town extends DurableObject<Env> {
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS counted_delivery (key TEXT PRIMARY KEY)");
     // 画面の生存確認の ping には、ランタイムが pong を返す。眠っている Durable Object を起こさず、webSocketMessage も呼ばない。
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
+    // 段が戻ったまま作り直されたときに、つないだまま鐘楼の中にいる人を外へ出す。
+    this.updateBuildings(storedWorkshops(ctx.storage.kv.get<Workshop[]>("workshops")));
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -128,7 +132,7 @@ export class Town extends DurableObject<Env> {
 
     // 保存したところに立てなければ、船で船着場に着かせ、そのマスで書き直す。
     const workshops = this.workshops(guilds);
-    this.setWorkshops(workshops);
+    this.updateBuildings(workshops);
     const { spot, byShip } = arrivalOf(this.layout, this.storedSpot(memberId));
     this.storeSpot(memberId, spot);
     const presence: Presence = { memberId, name, map: spot.map, motion: standingAt(spot.tile, now) };
@@ -277,25 +281,32 @@ export class Town extends DurableObject<Env> {
       return grew;
     });
     const last = grew.at(-1);
-    this.setWorkshops(last?.workshops ?? this.workshops(guilds));
+    this.updateBuildings(last?.workshops ?? this.workshops(guilds));
     for (const step of grew) this.broadcast({ t: "grew", ...step });
   }
 
   // 町が眠ったあとも、最初の移動を同期的に確かめられるようにする。
-  private layout = withWorkshops(TOWN, storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops")));
+  private layout: typeof TOWN;
+  private stage: number;
 
-  private setWorkshops(shops: Workshop[]) {
+  private updateBuildings(shops: Workshop[]) {
+    const before = this.layout;
     const previous = storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops"));
-    if (JSON.stringify(previous) === JSON.stringify(shops)) return;
-    this.ctx.storage.kv.put("workshops", shops);
-    this.layout = withWorkshops(TOWN, shops);
-    this.broadcast({ t: "workshops", workshops: shops });
+    const stage = facilityAt(this.built()).stage;
+    const changed = JSON.stringify(previous) !== JSON.stringify(shops);
+    if (changed || stage !== this.stage) {
+      this.stage = stage;
+      this.layout = withBuildings(TOWN, stage, shops);
+    }
+    if (changed) {
+      this.ctx.storage.kv.put("workshops", shops);
+      this.broadcast({ t: "workshops", workshops: shops });
+    }
     const built = mapOf(this.layout, TOWN.spawn.map).lots.filter(l =>
       l.built && l.name.startsWith("工房 ") && !previous.some(s => l.name === `工房 ${s.plot}`));
-    if (!built.length) return;
     const now = Date.now();
     const move = (person: Presence) => {
-      const next = clearRoute(this.layout, built, person, now);
+      const next = clearRoute(before, this.layout, built, person, now);
       if (next !== person) {
         const { memberId, map, motion } = next;
         this.broadcast({ t: "moved", memberId, map, motion });
@@ -305,12 +316,16 @@ export class Town extends DurableObject<Env> {
     for (const ws of this.openSockets()) {
       const attachment = ws.deserializeAttachment() as Attachment;
       const presence = move(attachment.presence);
-      if (presence === attachment.presence) continue;
+      const { map, motion } = presence;
+      const end = { map, tile: motion.path.at(-1) ?? motion.path[0] };
+      // 動かさなかった人でも、なくなった建物の扉へ歩いている途中なら、行き先の中をもう保存している。外の行き先で書き直す。
+      if (presence === attachment.presence && this.layout.maps.has(restingSpot(before, end).map)) continue;
       ws.serializeAttachment({ ...attachment, presence, unsaved: undefined } satisfies Attachment);
-      this.storeSpot(presence.memberId, { map: presence.map, tile: presence.motion.path[0] });
+      this.storeSpot(presence.memberId, restingSpot(this.layout, end));
     }
     const bots = this.bots();
-    if (bots.length) this.ctx.storage.kv.put("bots", bots.map(bot => ({ ...bot, presence: move(bot.presence) })));
+    const moved = bots.map(bot => ({ ...bot, presence: move(bot.presence) }));
+    if (moved.some(({ presence }, i) => presence !== bots[i]!.presence)) this.ctx.storage.kv.put("bots", moved);
   }
 
   private async guilds() {

@@ -39,21 +39,23 @@ function exterior(rect: Rect): void {
   rect(0, 18, 160, 2, lime);
   rect(0, 38, 160, 2, lime);
   for (let i = 0; i < 8; i++) {
-    const x = i === 3 ? 72 : 10 + 20 * i;
+    const x = 10 + 20 * i;
     rect(x - 7, 24, 14, 10, i % 2 ? green : sea);
     rect(x - 4, 22, 8, 13, dark);
     rect(x - 2, 24, 4, 9, color("sea", 3));
     rect(x - 6, 35, 12, 2, lime);
+  }
+  for (const [x, width, accent] of [[0, 16, red], [36, 24, sea], [84, 24, gold], [132, 28, green]] as const)
+    stall(rect, x, 43, width, accent);
+  for (const x of [24, 72, 120]) {
     rect(x - 6, 42, 12, 22, dark);
     rect(x - 8, 45, 16, 19, dark);
-    if (i % 2 === 0) stall(rect, x - 8, 43, 16, [red, sea, gold, green][i / 2]!);
+    for (const dx of [-8, 4]) {
+      rect(x + dx, 46, 4, 16, wood);
+      rect(x + dx + 1, 54, 2, 2, gold);
+    }
+    rect(x - 8, 62, 16, 2, cream);
   }
-  // 左から 4 番目のアーチ。扉の中心を区画の 5 マス目に合わせる。
-  rect(64, 42, 16, 22, dark);
-  rect(66, 44, 12, 19, wood);
-  rect(72, 44, 1, 19, dark);
-  rect(69, 54, 2, 2, gold);
-  rect(64, 62, 16, 2, cream);
   rect(67, 2, 26, 17, dark);
   scales(rect, 80, 3, 8);
 }
@@ -90,6 +92,8 @@ function interior(rect: Rect): void {
       rect(x - half + 10 + i * 11, y - 7 + i % 2, 2, 14, dark);
     }
   }
-  rect(128, 128, 16, 16, red);
-  rect(128, 142, 16, 2, gold);
+  for (const x of [64, 128, 176]) {
+    rect(x, 128, 16, 16, red);
+    rect(x, 142, 16, 2, gold);
+  }
 }

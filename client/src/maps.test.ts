@@ -1,4 +1,4 @@
-import { type MapId, OUTDOOR, TOWN, type Tile, holds, mapOf } from "@nutmeg/shared";
+import { type MapId, OUTDOOR, TOWN, type Tile, withBuildings, workshopAt, holds, mapOf } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
 import { mapOrigins, tapTarget } from "./maps";
 import { TILE_PX } from "./scale";
@@ -22,6 +22,12 @@ describe("mapOrigins", () => {
   });
 });
 
+test("鐘楼が建つ前も、工房の中を鐘楼の中の絵に重ねない", () => {
+  const shop = workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0);
+  const at = (stage: number) => mapOrigins(withBuildings(TOWN, stage, [shop])).get("workshop-4" as MapId);
+  expect(at(3)).toEqual(at(4));
+});
+
 describe("tapTarget", () => {
   const office = OUTDOOR.lots.find((lot) => lot.built);
   const [door] = OUTDOOR.doors;
@@ -32,6 +38,19 @@ describe("tapTarget", () => {
     const roof = { x: office.x + 1, y: office.y + 1 };
     expect(OUTDOOR.walkable(roof)).toBe(false);
     expect(tapTarget(OUTDOOR, roof)).toEqual(door?.tile);
+  });
+
+  test("4 段で鐘楼の敷地から南の扉を選べる", () => {
+    const tap = { x: 16, y: 15 };
+    expect(tapTarget(mapOf(withBuildings(TOWN, 3, []), OUTDOOR.id), tap)).toEqual(tap);
+    expect(tapTarget(mapOf(withBuildings(TOWN, 4, []), OUTDOOR.id), tap)).toEqual({ x: 17, y: 18 });
+  });
+
+  test("複数の入口がある建物では、押したところからいちばん近い扉から入る", () => {
+    expect(tapTarget(OUTDOOR, { x: 39, y: 18 })).toEqual({ x: 40, y: 18 });
+    expect(tapTarget(OUTDOOR, { x: 37, y: 20 })).toEqual({ x: 38, y: 21 });
+    expect(tapTarget(OUTDOOR, { x: 25, y: 40 })).toEqual({ x: 25, y: 42 });
+    for (const { tile } of OUTDOOR.doors) expect(tapTarget(OUTDOOR, tile)).toEqual(tile);
   });
 
   test("walks to the door itself", () => {

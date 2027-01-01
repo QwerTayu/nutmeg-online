@@ -15,12 +15,14 @@ const AHEAD = 2;
 // 頂点は、いちばん大きい闘技場で 10.4 MB、次の酒場で 5.1 MB。
 const KEPT = 4;
 // 入ってからの上限（ms）。重い部屋を Worker と画面の両方で組み立てないよう、返事は長めに待つ。
-const BUILD_LIMIT = 30_000, SHADER_LIMIT = 4000;
+export const BUILD_LIMIT = 30_000;
+const SHADER_LIMIT = 4000;
 
 // どの部屋か。key は形の印で、同じなら形も同じ。
 type Order = { readonly key: string; readonly room: RoomOrder };
 function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
   if (id === "harbor-office") return { key: id, room: "office" };
+  if (id === "belfry") return { key: id, room: "belfry" };
   if (id === "arena") return { key: id, room: "arena" };
   if (id === "tavern") return { key: id, room: "tavern" };
   if (id === "library") return { key: id, room: "library" };
@@ -69,7 +71,7 @@ export class Rooms {
   // 毎フレーム、カメラを置く前に呼ぶ。map は自分のいるマップ（町の地図が替わったら新しいもの）、goal は自分の道の終わりのマス
   // （undefined の間は、行き先の部屋を先に組み立てない）。
   // 部屋のないマップ（屋外）なら false を返す。
-  show(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): boolean {
+  show(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[], waitingOutside = false): boolean {
     const moved = goal?.x !== this.goal?.x || goal?.y !== this.goal?.y;
     if (map !== this.map) this.enter(map, workshops);
     if (map !== this.map || moved) this.prepare(map, goal, workshops);
@@ -78,7 +80,7 @@ export class Rooms {
     this.goal = goal;
     this.shaders.warm();
     this.settle();
-    this.shade.hidden = !this.waiting;
+    this.shade.hidden = !this.waiting && !waitingOutside;
     return this.wanted !== undefined;
   }
 
@@ -112,7 +114,12 @@ export class Rooms {
   private prepare(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): void {
     if (goal === undefined) return;
     const doors = map.doors.map(({ tile, to }) => ({ order: orderOf(to.map, workshops), far: Math.hypot(tile.x - goal.x, tile.y - goal.y) }));
-    for (const { order } of doors.filter(({ order }) => order !== undefined).sort((a, b) => a.far - b.far).slice(0, AHEAD).reverse()) this.keep(order!);
+    const nearest = new Map<string, Order>();
+    for (const { order } of doors.sort((a, b) => a.far - b.far)) {
+      if (order) nearest.set(order.key, order);
+      if (nearest.size === AHEAD) break;
+    }
+    for (const order of [...nearest.values()].reverse()) this.keep(order);
   }
 
   // 部屋の頂点を覚えておく。まだなければ startNext が Worker に頼む。前にできなかったものは、画面の側でも組み立てていなければ、頼み直す。

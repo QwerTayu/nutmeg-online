@@ -1,4 +1,4 @@
-import { type Lot, OUTDOOR, TOWN, type Tile, type TownMap, WORLD_SCALE, type Workshop, holds, isWestWorkshop, mapOf, withWorkshops } from "@nutmeg/shared";
+import { type Lot, OUTDOOR, TOWN, type Tile, type TownMap, WORLD_SCALE, type Workshop, holds, isWestWorkshop, mapOf, withBuildings } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import type { Grid, Placement } from "../voxel/grid";
@@ -56,7 +56,7 @@ const styleOf = (shop: Workshop): WorkshopStyle => ({ kind: shop.kind === "PJ" ?
 const workshopAt = (lot: Lot, style: WorkshopStyle): Grid => (isWestWorkshop(lot) ? mirrored(workshop(style)) : workshop(style));
 
 describe("町に置いた物", () => {
-  test.each([["工房の建つ前", TOWN], ["工房が 9 つ建ったあと", withWorkshops(TOWN, shops)]])("歩く道をふさがない: %s", (_, town) => {
+  test.each([["工房の建つ前", TOWN], ["工房が 9 つ建ったあと", withBuildings(TOWN, 0, shops)]])("歩く道をふさがない: %s", (_, town) => {
     const plan = new Plan(), map = mapOf(town, OUTDOOR.id);
     for (const { recipe, at } of scattered()) if (recipe[0] !== "flowers") plan.put(gridOf(recipe), at);
     for (const [recipe, [x, z]] of [[["board"], BOARD], [["belfry", 0], TOWER], [["belfry", 5], TOWER]] as const) plan.put(gridOf(recipe), [[x, 0, z]]);
@@ -90,8 +90,22 @@ describe("扉のマスの真ん前に、扉がある", () => {
     const lot = OUTDOOR.lots.find(l => l.name === name)!, door = OUTDOOR.doors.find(({ tile }) => holds(lot, tile))!;
     expectDoor(gridOf(BUILDINGS[name]!), lot, door.tile, front);
   });
+  test("図書館の東口は東の壁に取っ手があり、庇と石段が区画に収まる", () => {
+    const lot = OUTDOOR.lots.find(l => l.name === "図書館")!;
+    const grid = gridOf(BUILDINGS[lot.name]!);
+    const east = OUTDOOR.doors.find(d => d.to.map === "library" && d.tile.x === lot.x + lot.width - 1)!;
+    const z = (east.tile.y - lot.y - lot.height / 2) * TILE;
+    let handles = 0;
+    for (let u = z; u < z + TILE; u++) {
+      if (grid.names[grid.get(56, 15, u)] === "gold:2") handles++;
+      for (let x = lot.width * TILE / 2; x <= 74; x++) for (let h = 0; h <= 54; h++) {
+        if (grid.get(x, h, u)) throw new Error(`東口が区画の外にある: ${x},${h},${u}`);
+      }
+    }
+    expect(handles).toBe(2);
+  });
   test("工房（店と作業小屋、通りの西と東、どの段も）", () => {
-    const map = mapOf(withWorkshops(TOWN, shops), OUTDOOR.id), lots = map.lots.filter(lot => plotOf(lot) !== null);
+    const map = mapOf(withBuildings(TOWN, 0, shops), OUTDOOR.id), lots = map.lots.filter(lot => plotOf(lot) !== null);
     expect(new Set(lots.map(isWestWorkshop)).size).toBe(2);
     for (const lot of lots) for (const kind of ["shop", "shed"] as const) for (const level of [1, 2, 3]) {
       expectDoor(workshopAt(lot, { kind, level, mat: "ochre", seed: 1 }), lot, map.doors.find(({ tile }) => holds(lot, tile))!.tile, 26);
@@ -99,9 +113,8 @@ describe("扉のマスの真ん前に、扉がある", () => {
   });
 });
 
-test("市場の扉のマスには売り台がなく、正面の扉の取っ手がある", () => {
+test.each(OUTDOOR.doors.filter(d => d.to.map === "market"))("市場の扉のマスには売り台がなく、正面の扉の取っ手がある", door => {
   const lot = OUTDOOR.lots.find(l => l.name === "市場・商館")!;
-  const door = OUTDOOR.doors.find(d => d.to.map === "market")!;
   const grid = gridOf(BUILDINGS[lot.name]!);
   const left = (door.tile.x - lot.x - lot.width / 2) * TILE;
   const front = lot.height * TILE / 2;

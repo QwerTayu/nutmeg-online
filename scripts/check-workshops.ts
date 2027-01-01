@@ -7,7 +7,7 @@ import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSessio
 import { addMembers, localD1, removeMembers } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { fakeEvent, postWebhook } from "./webhook.ts";
-import { mapOf, withWorkshops, workshopId } from "../shared/src/town-map.ts";
+import { mapOf, withBuildings, workshopId } from "../shared/src/town-map.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
 
 const townPage = selectTown();
@@ -22,7 +22,7 @@ const shots = process.env.WORKSHOP_SHOTS;
 async function screen(port: number, x: number, y: number, member = m) {
   const peer = await Peer.connect(WS_URL, member.name, member.id, { town });
   const snapshot = await peer.next("snapshot");
-  const map = mapOf(withWorkshops(TOWN, snapshot.workshops), OUTDOOR.id);
+  const map = mapOf(withBuildings(TOWN, snapshot.facility.stage, snapshot.workshops), OUTDOOR.id);
   const from = snapshot.members.find((presence) => presence.memberId === member.id)?.motion.path[0];
   const path = from && findPath(map, from, {x,y});
   check(path != null, "撮影地点まで歩ける", { from });
@@ -92,7 +92,7 @@ async function run(port: number, second: number) {
   let page = await screen(port, 20, 20);
   const capture = async (stage: number) => {
     if (!shots) return;
-    assert(await page.waitFor(`window.plazaOnScreen()?.facility.label === "鐘楼 ${stage}/5"`));
+    assert(await page.waitFor(`window.plazaOnScreen()?.facility${stage === 5 ? " === null" : `?.label === "鐘楼 ${stage}/5"`}`));
     await sleep(1000);
     await page.screenshot(`${shots}/tower-${stage}.png`);
   };

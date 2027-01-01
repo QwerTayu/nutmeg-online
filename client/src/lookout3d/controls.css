@@ -1,0 +1,46 @@
+.lookout-drag { touch-action: none; user-select: none; cursor: grab; }
+.lookout-drag:active { cursor: grabbing; }
+.lookout-controls, .lookout-lines {
+  position: fixed;
+  left: calc(10px + env(safe-area-inset-left));
+  bottom: calc(70px + env(safe-area-inset-bottom));
+  display: flex;
+  gap: 8px;
+}
+.lookout-controls button {
+  min-width: var(--nm-size-touch);
+  justify-content: center;
+  touch-action: manipulation;
+  font: 600 var(--nm-font-label)/1.2 var(--nm-font-family);
+}
+.lookout-lines {
+  bottom: calc(80px + var(--nm-size-touch) + env(safe-area-inset-bottom));
+  right: calc(140px + env(safe-area-inset-right));
+  flex-direction: column-reverse;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.lookout-lines div {
+  max-width: min(32em, 100%);
+  box-sizing: border-box;
+  padding: var(--nm-space-2);
+  border-radius: var(--nm-radius-control);
+  background: var(--nm-role-surface-raised);
+  color: var(--nm-role-text);
+  font: 500 var(--nm-font-label)/1.4 var(--nm-font-family);
+  overflow-wrap: anywhere;
+}
+.lookout-lines img { height: 1.6em; vertical-align: middle; }
+body:has(.lookout-controls) :is(#turn, #stick, #stick-hint, .nameplates, .talks),
+body:has(:is(#palette, .audio-panel, #menu, #online-list):not([hidden])) :is(.lookout-controls, .lookout-lines),
+[data-keyboard] .lookout-controls { display: none; }
+
+@media (max-height: 500px) {
+  .lookout-lines { gap: 4px; }
+  .lookout-lines div {
+    padding-block: var(--nm-space-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}

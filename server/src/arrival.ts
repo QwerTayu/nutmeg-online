@@ -1,4 +1,4 @@
-import { type Path, clear, locate, onGrid, type Presence, type Lot, holds, standingAt, tilesIn, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
+import { type Path, type Point, clear, locate, onGrid, settle, type Presence, type Lot, holds, standingAt, tileOf, tilesIn, workshopId, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
 
 const NEAR_SPAWN = 2;
 
@@ -28,19 +28,27 @@ export function outsideBuilding(town: Town, tile: Tile): Tile {
   return lots.some(l => l.built && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
 }
 
-export function clearRoute(town: Town, built: readonly Lot[], person: Presence, now: number): Presence {
-  if (person.map !== town.spawn.map) return person;
-  const { motion } = person;
+// 新しく建った建物（built）を通る人と、行き先が歩けなくなった人（なくなった扉へ向かう人など）を、近くの歩けるマスに立たせる。中にいた建物がなくなった人は、その建物の前に立たせる。
+// 扉をくぐってからまだ歩いていない人は、person ではくぐる前の地図にいる。今いるところは、建物を替える前の町（before）で決める。
+export function clearRoute(before: Town, town: Town, built: readonly Lot[], person: Presence, now: number): Presence {
+  const outside = mapOf(town, town.spawn.map);
+  const here = settle(before, person, now);
+  if (!town.maps.has(here.map)) {
+    // なくなるのは、工房と鐘楼だけ。
+    const { x, y, width, height } = outside.lots.find(l => l.name.startsWith("工房 ") && workshopId(Number(l.name.slice(3))) === here.map) ?? town.structures.tower;
+    return { ...person, map: outside.id, motion: standingAt(nearestGround(town, { x: x + Math.floor(width / 2), y: y + height }), now) };
+  }
+  // なくなった建物から出たあとの人は、くぐった扉もないので、外にいることにし直す。
+  const kept = town.maps.has(person.map) ? person : { ...person, ...here };
+  if (here.map !== outside.id) return kept;
+  const { motion } = here;
   const { point, next } = locate(motion, now);
-  const map = { walkable: (p: Tile) => !built.some(l => holds(l, p)) };
-  let prev = point;
-  if (clear(map, point) && motion.path.slice(next).every(p => {
-    const safe = clear(map, prev, p);
-    prev = p;
-    return safe;
-  })) return person;
+  const map = { walkable: (p: Tile) => outside.walkable(p) && !built.some(l => holds(l, p)) };
+  const passes = (path: readonly Point[]) => path.every((p, i) => clear(map, path[i - 1] ?? p, p));
+  // 途中の点は格子に乗らず、壁ぎわでは誤差でぶつかったと見ることがあるので、先に道の全部を見る。
+  if (passes(motion.path) || passes([point, ...motion.path.slice(next)])) return kept;
   const tile = nearestGround(town, point);
-  return { ...person, motion: standingAt(tile, now) };
+  return { ...person, map: outside.id, motion: standingAt(tile, now) };
 }
 
 // 保存したところが今の地図の配置の版のもので、そのマスが歩けるなら、そこに立たせる。
@@ -50,7 +58,9 @@ export function arrivalOf(town: Town, stored: StoredSpot | null, random: () => n
   if (stored !== null && map !== null) {
     const saved = { x: stored.x, y: stored.y };
     const tile = map === town.spawn.map ? outsideBuilding(town, saved) : saved;
-    if (map.startsWith("workshop-") && onGrid(saved)) {
+    // 部屋の床だったマスに、あとから扉が付くことがある。扉のマスに立たせると、向こうへ出てしまう。
+    const { x, y } = tileOf(saved), onDoor = mapOf(town, map).doors.some(d => d.tile.x === x && d.tile.y === y);
+    if ((onDoor || map.startsWith("workshop-")) && onGrid(saved)) {
       return { spot: { map, tile: nearestGround(town, saved, map) }, byShip: false };
     }
     if (onGrid(tile) && clear(mapOf(town, map), tile)) return { spot: { map, tile }, byShip: false };

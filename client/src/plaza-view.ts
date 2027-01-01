@@ -1,7 +1,7 @@
-import { type Facility, type NewsItem, type Point } from "@nutmeg/shared";
+import { MATERIAL_RAMPS, type Facility, type NewsItem, type Point } from "@nutmeg/shared";
 import { drawPixels } from "./buildings";
 import Phaser from "phaser";
-import { NO_NEWS, facilityFraction, facilityLabel, newsText } from "./plaza";
+import { NO_NEWS, facilityDone, facilityFraction, facilityLabel, newsText } from "./plaza";
 import { canvasPxPerTownPx } from "./scale";
 import { clampScroll, maxScroll, moreBelow, scrollAfterAddedAbove, scrollThumb } from "./scroll";
 import { measurer, wrapText } from "./wrap";
@@ -59,9 +59,19 @@ export class BellTower {
     const grewTo = this.drawnFor !== undefined && facility.stage > this.drawnFor.stage ? facility.stage : null;
     this.drawnFor = facility;
     drawPixels(this.blocks, facility.stage);
-    this.label.setText(facilityLabel(facility));
+    if (facility.stage >= 4) {
+      const ink = (hex: string) => this.blocks.fillStyle(parseInt(hex.slice(1), 16));
+      const { timber, steel, gold } = MATERIAL_RAMPS;
+      ink(timber[0]).fillRect(18, 65, 12, 13).fillRect(20, 63, 8, 2);
+      for (const u of [19, 22, 25, 28]) ink(timber[2]).fillRect(u, 66, 2, 12);
+      for (const v of [68, 75]) ink(steel[1]).fillRect(19, v, 10, 1);
+      ink(gold[3]).fillRect(26, 71, 2, 2);
+    }
+    const done = facilityDone(facility);
+    this.label.setText(facilityLabel(facility)).setVisible(!done);
     const barY = this.label.y + this.label.height + 1;
     this.bar
+      .setVisible(!done)
       .clear()
       .fillStyle(0x000000, 0.45)
       .fillRect(this.x - BASE_W / 2, barY, BASE_W, BAR_H)
@@ -70,10 +80,11 @@ export class BellTower {
     if (grewTo !== null) this.flash(grewTo - 1);
   }
 
-  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（屋根から棒まで）の四角。
-  drawn(): { label: string; bar: number; box: Box } | null {
+  // 札の文と、棒の進み具合（0〜1）と、鐘楼の全体（屋根から棒まで）の四角。まだ描いていなければ undefined、建ち終わった段を描いて札を出していなければ null。
+  drawn(): { label: string; bar: number; box: Box } | null | undefined {
     const facility = this.drawnFor;
-    if (facility === undefined) return null;
+    if (facility === undefined) return undefined;
+    if (!this.label.visible) return null;
     const top = this.baseY - 100;
     return {
       label: this.label.text,

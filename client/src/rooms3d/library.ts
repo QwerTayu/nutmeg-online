@@ -88,13 +88,14 @@ export function library(): RoomPlan {
   const room = floor([{ x: 0, y: 1, width: W, depth: D - 1 }], wood);
   const windows = [2.2, 5, 7.8].map(x => [Math.round(x * T), 34, 20, 42] as const);
   const n = wall("N", 0, T, W * T, skin, { height });
-  const e = wall("E", W * T, T, (D - 1) * T, skin, { height, windows });
+  const e = front(W * T, T, (D - 1) * T, 6.5 * T, skin, windows.filter((_, i) => i !== 1), height, "E");
   const w = wall("W", 0, D * T, (D - 1) * T, skin, { height, windows });
   const s = front(W * T, D * T, W * T, 8.5 * T, skin, [], height);
   const parts = [room, n, e, w, s];
   [0.35, 5.35, 10.65].forEach((x, i) => put(n, F.shelf(115, 5, "book", { seed: i * 7 + 2, step: 15, y0: 2 }), Math.round(x * T), 0, 1));
   n.pieces.push({ grid: ladder(66), at: [3.6, 12.9].map(x => [x * T, 0, 0.48 * T]) });
-  for (const u of [83, 147]) for (const side of [e, w]) lampOn(side, u, 36);
+  for (const u of [83, 147]) lampOn(w, u, 36);
+  for (const u of [101, 152]) lampOn(e, u, 36);
 
   const books = (seed: number) => F.shelf(72, 3, "book", { seed, step: 13, y0: 2 });
   const near = books(20), far = books(25);
@@ -120,6 +121,7 @@ export function library(): RoomPlan {
   put(room, F.plant(1), 0.7 * T, 0, 10.3 * T);
   put(room, F.plant(3), 15.3 * T, 0, 10.3 * T);
   doorway(room, 8.5, D);
+  doorway(room, W, 6.5, true, "E");
   return { parts: seenFromAbove(parts), glows: [
     { at: [4 * T, 60, 4 * T], power: 0.9 },
     { at: [12 * T, 60, 4 * T], power: 0.9 },

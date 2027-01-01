@@ -44,6 +44,8 @@ export class Display3D {
   private press: { readonly pointerId: number; readonly onFace: boolean; readonly x0: number; readonly y0: number; y: number; moved: boolean; readonly before: HTMLElement | undefined } | undefined;
   // なぞらずに離した press。このあとに来る click で、寄るか戻る。
   private tapped: Display3D["press"];
+  // 見晴らし台にいるか。掲示板は見えていても、寄れない。
+  private aloft = false;
   // 自分のいるところを描き始めたか。
   private started = false;
 
@@ -100,6 +102,18 @@ export class Display3D {
     this.fade.play();
   }
 
+  // 見晴らし台にいる間、show の代わりに毎フレーム呼ぶ。届いた速報は、町から見るときと同じく掲示板に出す。
+  // 見晴らし台からは掲示板に寄れない。押している途中でつなぎ直した場合も取り消す。
+  overlook(): void {
+    this.press = this.tapped = undefined;
+    this.closeUp.drop();
+    this.news.putAway();
+    this.news.show(this.town.news);
+    this.board.visible = this.aloft = true;
+    this.sign.show(undefined, false, this.camera);
+    this.people.root.visible = false;
+  }
+
   // カメラの置き方。follow は人を追う置き方で、掲示板に寄っていなければ、そのまま返す。
   // 毎フレーム、follow と寄った割合から決め直すので、途中で画面の大きさや自分の場所が変わっても、おかしな所に残らない。
   view(follow: Pose, size: Size, covered: Covered, seconds: number): Pose {
@@ -119,6 +133,7 @@ export class Display3D {
 
   show(here: TownMap, size: Size, covered: Covered, now: number): void {
     const outdoor = here.id === OUTDOOR.id;
+    this.aloft = false;
     this.board.visible = outdoor;
     this.news.show(this.town.news);
     this.sign.show(this.started ? this.town.facility : undefined, outdoor, this.camera);
@@ -133,7 +148,7 @@ export class Display3D {
 
   // 掲示板の文字の上か。手前の建物に隠れているところと、手前に立っている人の上は、そちらを押したと見る。
   private onFace(event: MouseEvent): boolean {
-    if (!this.board.visible) return false;
+    if (!this.board.visible || this.aloft) return false;
     const { clientX, clientY } = event;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
     this.caster.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), this.camera);
@@ -234,9 +249,9 @@ export class Display3D {
     };
     const plazaOnScreen: TownScreen["plazaOnScreen"] = () => {
       const sign = display3d.facility(), news = display3d.news();
-      if (!sign || !news) return null;
+      if (!news) return null;
       return {
-        facility: { label: sign.label, bar: sign.bar, ...bounds(sign.corners(this.camera).map(onScreen)) },
+        facility: sign && { label: sign.label, bar: sign.bar, ...bounds(sign.corners(this.camera).map(onScreen)) },
         monitor: { text: news.rows.join("\n"), scroll: news.scroll, ...bounds(display3d.board()) },
       };
     };

@@ -113,6 +113,7 @@ const STRUCTURES = [
 const ROADS: readonly Rect[] = [
   // 大通り。水辺の上を東西に通る。
   { x: 1, y: 27, width: 48, height: 2 },
+  { x: 38, y: 22, width: 1, height: 5 },
   // 丘の道。
   { x: 1, y: 12, width: 48, height: 2 },
   // 広場から丘へ上る道。
@@ -156,7 +157,6 @@ const LOTS: readonly Lot[] = [
 const OFFICE_DOOR: Tile = { x: 26, y: 35 };
 const GROVES: readonly Rect[] = [
   { x: 2, y: 15, width: 4, height: 3 },
-  { x: 36, y: 23, width: 4, height: 3 },
   { x: 31, y: 31, width: 3, height: 3 },
   { x: 8, y: 15, width: 3, height: 2 },
 ];
@@ -198,7 +198,11 @@ function onCape({ x, y }: Tile): boolean {
 }
 
 const LIBRARY_DOOR = { x: 38, y: 21 };
-const MARKET_DOOR = { x: 28, y: 42 };
+const LIBRARY_EAST = { x: 40, y: 18 };
+// 一覧の点は中央の玄関に置く。
+const MARKET_DOORS = ([[28, 8], [25, 4], [31, 11]] as const).map(([x, inside]) => ({
+  tile: { x, y: 42 }, exit: { x: inside, y: 8 },
+}));
 const ARENA_DOOR = { x: 18, y: 9 };
 
 function paintTown(): Ground {
@@ -230,8 +234,10 @@ function paintTown(): Ground {
     ground.fill({ x, y: y + height - 1, width, height: 1 }, "facade");
   }
   ground.put({ x: 10, y: 25 }, "door");
+  ground.fill({ x: 41, y: LIBRARY_EAST.y, width: 2, height: 1 }, "road");
+  ground.put(LIBRARY_EAST, "door");
   ground.put(LIBRARY_DOOR, "door");
-  ground.put(MARKET_DOOR, "door");
+  for (const { tile } of MARKET_DOORS) ground.put(tile, "door");
   ground.put(ARENA_DOOR, "door");
   ground.put(OFFICE_DOOR, "door");
   ground.fill(PIER, "pier");
@@ -264,6 +270,7 @@ function paintLibrary(): Ground {
   for (const [x, y] of [[3, 2], [12, 2], [5, 3], [10, 3], [7, 3], [8, 3], [0, 10], [15, 10]] as const)
     ground.put({ x, y }, "counter");
   ground.put({ x: 8, y: 10 }, "door");
+  ground.put({ x: 15, y: 6 }, "door");
   return ground;
 }
 
@@ -275,7 +282,7 @@ function paintMarket(): Ground {
     [0, 1, 6, 2], [10, 1, 6, 2], [7, 2, 2, 1], [6, 5, 4, 2],
     [1, 4, 3, 2], [12, 4, 3, 2], [1, 7, 2, 1], [12, 7, 4, 1],
   ] as const) ground.fill({ x, y, width, height }, "counter");
-  ground.put({ x: 8, y: 8 }, "door");
+  for (const { exit } of MARKET_DOORS) ground.put(exit, "door");
   return ground;
 }
 
@@ -502,9 +509,39 @@ const MAPS: readonly MapSpec[] = [
       { name: "酒場", tile: { x: 10, y: 25 }, map: "tavern", to: { x: 11, y: 13 } },
       { name: "円形闘技場", tile: ARENA_DOOR, map: "arena", to: { x: 10, y: 19 } },
       { name: "図書館", tile: LIBRARY_DOOR, map: "library", to: { x: 8, y: 9 } },
-      { name: "市場・商館", tile: MARKET_DOOR, map: "market", to: { x: 8, y: 7 } }],
+      { name: "図書館東口", tile: LIBRARY_EAST, map: "library", to: { x: 14, y: 6 } },
+      ...MARKET_DOORS.map(({ tile, exit }) => ({ name: "市場・商館", tile, map: "market", to: { x: exit.x, y: exit.y - 1 } }))],
     lots: LOTS,
     harbor: { spawn: SPAWN, berth: BERTH, structures: STRUCTURES },
+  },
+  {
+    id: "belfry",
+    width: 9, height: 10,
+    ground: [
+      "#########",
+      "........D",
+      ".........",
+      "..#######",
+      "..#######",
+      "..#######",
+      "..#######",
+      "..#######",
+      ".....####",
+      "....D####",
+    ].flatMap(row => [...row].map(c => c === "#" ? "wall" : c === "D" ? "door" : "floor")),
+    regions: [{ name: "鐘楼の中", bgm: "library", rects: [{ x: 0, y: 0, width: 9, height: 10 }] }],
+    doors: [
+      { name: "外へ", tile: { x: 4, y: 9 }, map: "town", to: { x: 17, y: 19 } },
+      { name: "上へ", tile: { x: 8, y: 1 }, map: "belfry-top", to: { x: 0, y: 0 } },
+    ],
+    lots: [],
+  },
+  {
+    id: "belfry-top",
+    width: 1, height: 2, ground: ["floor", "door"],
+    regions: [{ name: "鐘楼の上", bgm: "library", rects: [{ x: 0, y: 0, width: 1, height: 2 }] }],
+    doors: [{ name: "下へ", tile: { x: 0, y: 1 }, map: "belfry", to: { x: 8, y: 2 } }],
+    lots: [],
   },
   {
     id: "arena",
@@ -534,14 +571,15 @@ const MAPS: readonly MapSpec[] = [
     id: "library",
     width: 16, height: 11, ground: paintLibrary().cells,
     regions: [{ name: "図書館", bgm: "library", rects: [{ x: 0, y: 0, width: 16, height: 11 }] }],
-    doors: [{ name: "外へ", tile: { x: 8, y: 10 }, map: "town", to: { x: LIBRARY_DOOR.x, y: LIBRARY_DOOR.y + 1 } }],
+    doors: [{ name: "外へ", tile: { x: 8, y: 10 }, map: "town", to: { x: LIBRARY_DOOR.x, y: LIBRARY_DOOR.y + 1 } },
+      { name: "東へ", tile: { x: 15, y: 6 }, map: "town", to: { x: LIBRARY_EAST.x + 1, y: LIBRARY_EAST.y } }],
     lots: [],
   },
   {
     id: "market",
     width: 16, height: 9, ground: paintMarket().cells,
     regions: [{ name: "市場・商館", bgm: "market", rects: [{ x: 0, y: 0, width: 16, height: 9 }] }],
-    doors: [{ name: "外へ", tile: { x: 8, y: 8 }, map: "town", to: { x: MARKET_DOOR.x, y: MARKET_DOOR.y + 1 } }],
+    doors: MARKET_DOORS.map(({ tile, exit }) => ({ name: "外へ", tile: exit, map: "town", to: { x: tile.x, y: tile.y + 1 } })),
     lots: [],
   },
 ];

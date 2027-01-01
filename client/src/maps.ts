@@ -1,4 +1,4 @@
-import { type MapId, type Point, type Tile, type Town, type TownMap, holds, mapOf } from "@nutmeg/shared";
+import { TOWN, distance, type MapId, type Point, type Tile, type Town, type TownMap, holds, mapOf } from "@nutmeg/shared";
 import { TILE_PX } from "./scale";
 
 // マップどうしの間（マス）。どの画面の幅よりも広くし、カメラにほかのマップが映らないようにする。
@@ -10,15 +10,27 @@ export function mapOrigins(town: Town): ReadonlyMap<MapId, Point> {
   const origins = new Map<MapId, Point>();
   let x = 0;
   const outdoor = mapOf(town, town.spawn.map);
-  for (const map of [outdoor, ...[...town.maps.values()].filter((m) => m !== outdoor)]) {
+  // 町にまだない建物の中（建ち途中の鐘楼）の分も空けておく。はじめに描いた絵と、あとから並べる工房の中が重ならないようにする。
+  for (const map of [outdoor, ...[...new Map([...TOWN.maps, ...town.maps]).values()].filter((m) => m.id !== outdoor.id)]) {
     origins.set(map.id, { x, y: 0 });
     x += (map.width + GAP_TILES) * TILE_PX;
   }
   return origins;
 }
 
-// タップしたマスに向かうときの行き先。建っている建物の上なら、その扉まで歩く。
-export function tapTarget(map: TownMap, tile: Tile): Tile {
-  const lot = map.lots.find((l) => l.built && holds(l, tile));
-  return map.doors.find((door) => lot !== undefined && holds(lot, door.tile))?.tile ?? tile;
+// 建物を押したときの行き先。町では、押したところからいちばん近い扉から中に入る。全体マップ（from を渡す）では、from からいちばん近い扉の前で止まる。
+export function buildingTarget(map: TownMap, tile: Tile, town: Town, from?: Tile): Tile | undefined {
+  const lot = map.lots.find(l => l.built && holds(l, tile));
+  if (!lot) return;
+  const doors = map.doors.filter(d => holds(lot, d.tile));
+  const far = (p: Tile) => distance(p, from ?? tile);
+  const door = doors.sort((a, b) => far(a.tile) - far(b.tile))[0];
+  if (!door) return;
+  if (!from) return door.tile;
+  const exit = mapOf(town, door.to.map).doors.find(d => d.to.map === map.id && distance(d.to.tile, door.tile) === 1);
+  return exit?.to.tile;
+}
+
+export function tapTarget(map: TownMap, tile: Tile, town = TOWN): Tile {
+  return buildingTarget(map, tile, town) ?? tile;
 }

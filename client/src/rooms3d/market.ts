@@ -309,7 +309,8 @@ export function market(): RoomPlan {
     put(side, banner(b), Math.round(5.2 * T), 26, 1);
     for (const z of [0.5, 7.5]) lampOn(side, Math.round(z * T), 34);
   }
-  const parts = [room, n, e, w, front(16 * T, 9 * T, 16 * T, 8.5 * T, skin, [], 80)];
+  const exits = [4.5, 8.5, 11.5];
+  const parts = [room, n, e, w, front(16 * T, 9 * T, 16 * T, exits.map(x => x * T), skin, [], 80)];
   // 家具の四辺と視線の交わりを調べ、手前に来たものだけを透かす。
   function stand(grid: Grid, x: number, z: number, y = 0, turn = 0): void {
     const a = x * T + grid.min[0],
@@ -347,7 +348,7 @@ export function market(): RoomPlan {
     stand(goods, x, z, 1);
   }
   stand(sacks(1), 14.8, 7.7, 1, 0.3);
-  doorway(room, 8.5, 9);
+  for (const x of exits) doorway(room, x, 9);
   return {
     parts: seenFromAbove(parts),
     glows: [
