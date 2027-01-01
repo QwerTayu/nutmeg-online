@@ -364,6 +364,8 @@ test("見え方を切り替える途中で、カメラが天井より上にあ�
   const shown = (rooms: Rooms) => rooms["shown"]!.room;
   for (const id of ["tavern", "library", "market", "belfry", "arena"] as TownMap["id"][]) {
     const { rooms, inside, finishAll } = visit(), map = mapOf(withBuildings(TOWN, 4, []), id), { ceiling } = packRoom(id as "tavern");
+    // 空の見える闘技場のほかは、天井がある。
+    expect(ceiling === undefined, id).toBe(id === "arena");
     inside(id);
     await finishAll();
     inside(id);
