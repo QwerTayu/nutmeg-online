@@ -91,6 +91,17 @@ test("建物の中にいる間に太陽が動いたら、外に出たときに�
   expect([shadowMap.needsUpdate, world["rim"].intensity]).toEqual([true, NIGHT.rim]);
 });
 
+test("太陽が動いたのと同じフレームで中に入ったら、外に出たときに影を描き直す", () => {
+  const { world, shadowMap } = town();
+  world.show(true);
+  shadowMap.needsUpdate = false;
+  world.shine(NIGHT);
+  world.show(false);
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.show(true);
+  expect(shadowMap.needsUpdate).toBe(true);
+});
+
 test("半透明にした建物の窓の灯りも、半透明のまま時刻に合わせて替わる", async () => {
   const { world, scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "酒場")!);
   build();

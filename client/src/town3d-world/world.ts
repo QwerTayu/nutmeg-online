@@ -293,6 +293,11 @@ export class TownWorld {
   // 屋外なら町を見せ、建物の中なら隠す。町の影の絵が、建物の中の物に落ちないようにする。
   show(outdoor: boolean): void {
     this.root.visible = outdoor;
+    // 太陽が動いたのと同じフレームで中に入ると、町を隠したまま、空の影の絵を描いてしまう。外に出るまで待たせる。
+    if (!outdoor && this.renderer.shadowMap.needsUpdate) {
+      this.shadowsStale = true;
+      this.renderer.shadowMap.needsUpdate = false;
+    }
     if (outdoor && this.shadowsStale) this.refreshShadows();
     this.key.shadow.intensity = outdoor ? 1 : 0;
     this.rim.intensity = outdoor ? this.light.rim : 0;
