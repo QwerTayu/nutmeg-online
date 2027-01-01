@@ -12,15 +12,19 @@ export function market(): Grid {
       ["red:2", "cream:3"],
       ["sea:2", "cream:3"],
       ["gold:2", "cream:3"],
-      ["green:2", "cream:3"],
     ] as const;
-  arcade(S, -110, 109, 0, 8, { h: 33, depth: 6 });
-  for (let i = 0; i < 8; i++) {
-    const u = -96 + i * 27.5,
-      x = Math.round(u);
+  // 入口を 3 マスおきに置き、間と右端のアーチには売り台を出す。
+  arcade(S, -98, 108, 0, 6, { h: 33, depth: 6 });
+  for (let i = 0; i < 6; i++) {
+    const x = Math.round(-98 + (i + 0.5) * 34.5);
     win(S, x, 51, { w: 10, h: 17, kind: "point", shut: i % 2 ? "green" : "sea", box: i % 3 === 1 });
     if (i % 2 === 0) {
-      awning(S, x - 12, x + 12, 41, 15, C[i / 2]!);
+      door(S, x, { w: 18, h: 32 });
+      // 両開きの戸を左右に寄せ、アーチの奥の暗がりを見せる。
+      for (let u = x - 6; u < x + 6; u++) for (let y = 0; y < 28; y++) S.cut(u, y, -3);
+      for (const u of [x - 7, x + 6]) S.box(u, 14, -2, u, 16, -2, "gold:2");
+    } else {
+      awning(S, x - 12, x + 12, 41, 15, C[(i - 1) / 2]!);
       // 台と品物
       S.box(x - 11, 0, 5, x + 10, 10, 14, (a, y) => (y > 8 ? "timber:2.25" : mod(a, 5) === 0 ? "timber:0.5" : "timber:1.25"));
       for (let k = 0; k < 4; k++) {
@@ -30,12 +34,10 @@ export function market(): Grid {
       }
     }
   }
-  // 南の左から 4 番目のアーチ（売り台の間）が入口。
-  door(S, -14, { w: 18, h: 32 });
   for (const s of ["E", "W"] as const) {
     const f = side(g, b, s);
     for (const u of [-24, 0, 24]) win(f, u - 4, 51, { kind: "point", shut: "sea" });
-    door(f, -4, { w: 20, h: 34, steps: 0 });
+    for (const u of [-24, 0, 24]) win(f, u - 4, 14, { w: 14, h: 22, kind: "round" });
   }
   const N = side(g, b, "N");
   for (let i = 0; i < 8; i++) {
