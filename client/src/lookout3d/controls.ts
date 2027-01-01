@@ -83,17 +83,17 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
   document.body.append(bar, messages);
   const events = new AbortController(),
     options = { signal: events.signal };
+  // ジョイスティック（client/src/stick.ts）と同じく、ほかの欄を開いている間は、なぞってもキーを押しても動かさない。
+  const blocked = () => !ready() || keysBlocked() || document.querySelector(".audio-panel:not([hidden])");
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.altKey || e.ctrlKey || e.metaKey || keysBlocked() || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || blocked() || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       e.preventDefault();
       if (!e.repeat) rotate(e.key === "ArrowLeft" ? -45 : 45);
     },
     options,
   );
-  // ジョイスティック（client/src/stick.ts）と同じく、ほかの欄を開いている間は、なぞっても動かさない。
-  const blocked = () => !ready() || keysBlocked() || document.querySelector(".audio-panel:not([hidden])");
   let last: PointerEvent | undefined;
   surface.classList.add("lookout-drag");
   surface.addEventListener(
