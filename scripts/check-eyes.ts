@@ -38,11 +38,11 @@ type Eyes = { on: boolean; share: number; waiting: boolean; pitch: number; at: [
 type Drawn = { calls: number; triangles: number };
 type Where = { map: string; tile: Tile } | null;
 
-// 入口で縦画面のカメラを 8 方向に向け、Three.js の視錐台に入った部屋の Mesh と三角形の最大値。
+// 入口で縦画面のカメラを 8 方向に向け、さらに奥を見上げたときも含めた Three.js の描画数と三角形の最大値。
 // 工房の見本は PJ が 12 人、TM が 7 人。どちらも 1 段目。
 const measured = {
-  "harbor-office": [11, 17934], tavern: [12, 84598], arena: [31, 192604], library: [14, 81834],
-  market: [17, 40410], PJ: [10, 36298], TM: [11, 22774], belfry: [10, 45884],
+  "harbor-office": [13, 19504], tavern: [14, 87190], arena: [33, 194076], library: [16, 83684],
+  market: [19, 42140], PJ: [12, 38600], TM: [13, 24266], belfry: [12, 47190],
 } as const;
 
 // 計測した机の数を超えない工房を選ぶ。足りない種類だけ空き区画に建てる。
@@ -152,16 +152,26 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
   const measureRoom = async (name: keyof typeof measured) => {
     check(await page.waitFor("town3d.roomExtrasReady()", 30_000), `${name} の目線用の部品がそろう`);
     const most = { calls: 0, triangles: 0 };
-    for (let i = 0; i < 8; i++) {
-      await face(i * TURN);
+    const measure = async () => {
       await sleep(200);
       const now = await drawn();
       most.calls = Math.max(most.calls, now.calls);
       most.triangles = Math.max(most.triangles, now.triangles);
+    };
+    for (let i = 0; i < 8; i++) {
+      await face(i * TURN);
+      await measure();
     }
     await face(0);
+    const from = { x: 220, y: 330 }, to = { x: 220, y: 450 }, pitch = (await eyes()).pitch;
+    await page.drag(from, to);
+    check(await page.waitFor("town3d.eyes().pitch < -0.55"), `${name} で見上げる`);
+    await measure();
+    await photo(`${name}-up`);
+    await page.drag(to, from);
+    check(await page.waitFor(`Math.abs(town3d.eyes().pitch - ${pitch}) < 0.02`), `${name} で元の目線に戻る`);
     const [n, t] = measured[name], calls = Math.ceil(n * 1.2), triangles = Math.ceil(t * 1.2);
-    console.log(`   ${name} の入口（8 方向の最大）: ${most.calls} 回・${most.triangles} 個`);
+    console.log(`   ${name} の入口（8 方向と見上げたときの最大）: ${most.calls} 回・${most.triangles} 個`);
     check(most.calls <= calls && most.triangles <= triangles, `${name} は ${calls} 回・${triangles} 個まで`, most);
   };
   // 全体マップを押して歩く。
