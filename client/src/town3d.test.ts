@@ -123,7 +123,7 @@ test("目線で地面を押すと歩く。手前に壁があれば歩かない�
 test("目線で、部屋の扉の枠の足元を斜めから押しても、隣のマスではなく扉へ歩く", () => {
   const context = { fillRect: nothing, fillText: nothing, measureText: () => ({ width: 200 }) };
   vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => context }) });
-  const map = mapOf(TOWN, "tavern"), scene = new Scene(), room = new Room(packRoom("tavern")), door = { x: 11, y: 14 };
+  const map = mapOf(TOWN, "tavern" as MapId), scene = new Scene(), room = new Room(packRoom("tavern")), door = { x: 11, y: 14 };
   expect(map.doors.some(({ tile }) => tile.x === door.x && tile.y === door.y)).toBe(true);
   room.extend(roomExtras("tavern"));
   scene.add(room.group);
