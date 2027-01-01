@@ -114,6 +114,11 @@ describe("the town (assets/maps)", () => {
     }
   });
 
+  test.each([[3, false], [4, true]] as const)("%i 段の町に鐘楼の中の地図があるか: %s", (stage, has) => {
+    const { maps } = withBuildings(TOWN, stage, []);
+    expect(["belfry", "belfry-top"].map(id => maps.has(id as MapId))).toEqual([has, has]);
+  });
+
   test("外と中の扉が一対一で対応し、どちらの扉の前にも立てる", () => {
     const town = withBuildings(TOWN, 4, []);
     const outside = mapOf(town, OUTDOOR.id), reached = reachableFromSpawn(town);

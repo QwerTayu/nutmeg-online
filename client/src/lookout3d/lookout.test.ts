@@ -1,14 +1,21 @@
-import { type MemberId, SAY_SHOWN_MS } from "@nutmeg/shared";
+import { type MapId, type MemberId, OUTDOOR, type Presence, SAY_SHOWN_MS, TOWN, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
 import { Color, Fog, Group, Mesh, PerspectiveCamera, Scene, Vector3 } from "three";
-import { expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import type { Builder } from "../town3d-world/builder";
 import { TOWER } from "../town3d-world/places";
 import { Grid } from "../voxel/grid";
 import { packShape } from "../town3d-world/shape";
+import { Town3D } from "../town3d";
+import { TownScene } from "../town-scene";
 import { recent } from "./controls";
 import { lookout, prepareScenery } from "./lookout";
 import { scenery } from "./scenery";
 import { Turning, fov, turn } from "./turn";
+
+vi.mock("phaser", () => ({ default: { Scene: class {}, Display: { Color: { ValueToColor: () => ({}) } } } }));
+// 2D の字の幅は、canvas のない所では測れない。
+vi.mock("../wrap", () => ({ measurer: () => () => 0, measurerOf: () => () => 0 }));
+afterEach(() => { vi.unstubAllGlobals(); });
 
 test("右になぞると左を見る。北をまたぎ、上下は限度で止まる", () => {
   const t = new Turning();
@@ -105,4 +112,55 @@ test("遠景と手すりは空を含めて 4 回、14 万三角形以内。降�
   quick.dispose();
   await quick.ready;
   expect(scene.children).toHaveLength(0);
+});
+
+// 見晴らし台にいる 1 人の町。
+function visitor(stage: number) {
+  const you = "1" as MemberId;
+  const person: Presence = { memberId: you, name: "旅人", map: "belfry-top" as MapId, motion: standingAt({ x: 0, y: 0 }, 0) };
+  const town = {
+    serverNow: () => 0, you, members: new Map([[you, person]]), said: new Map(), stamped: new Map(), news: [],
+    layout: withBuildings(TOWN, stage, []), workshops: [] as unknown[], facility: { stage },
+  };
+  return { town, leave: () => { town.members.set(you, { ...person, map: OUTDOOR.id, motion: standingAt({ x: 17, y: 19 }, 0) }); } };
+}
+const nothing = () => {};
+
+test("3D で、見晴らし台にいる間に鐘楼がなくなったら、片付けて屋外に戻り、描き続ける", () => {
+  vi.stubGlobal("window", {});
+  const { town, leave } = visitor(4), gone: string[] = [], drawn: string[] = [];
+  const screen = Object.assign(Object.create(Town3D.prototype), {
+    town, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), camera: new PerspectiveCamera(), people: { show: nothing, label: nothing },
+    here: mapOf(town.layout, "belfry-top" as MapId), drawnLayout: town.layout,
+    top: { ui: { dispose: () => gone.push("操作") }, view: { dispose: () => gone.push("遠景") } },
+    fit: () => ({ width: 390, height: 844 }), aim: nothing, scenery: nothing, overlook: nothing, onFrame: nothing, loading: { over: true },
+    drawGround(this: { here: { id: string } }) { drawn.push(this.here.id); },
+    minimap: { workshops: nothing, show: nothing }, rooms: { show: () => false, look: nothing, waiting: false },
+    world: { built: true, paved: true, reveal: nothing, showBelfry: nothing, sync: nothing, frame: nothing },
+    display: { enter: nothing, sail: () => new Map(), show: nothing }, renderer: { render: () => drawn.push("絵") },
+  }) as { frame(time: number): void; top: unknown; here: unknown };
+  town.layout = withBuildings(TOWN, 3, []);
+  screen.frame(16);
+  expect(gone).toEqual(["操作", "遠景"]);
+  expect(screen.top).toBeUndefined();
+  leave();
+  screen.frame(32);
+  expect(screen.here).toBe(mapOf(town.layout, OUTDOOR.id));
+  expect(drawn).toEqual([OUTDOOR.id, "絵", "絵"]);
+});
+
+test("2D で、見晴らし台にいる間に鐘楼がなくなったら、片付けて屋外に戻る", () => {
+  vi.stubGlobal("window", {});
+  const { town } = visitor(4), dispose = vi.fn();
+  const scene = Object.assign(Object.create(TownScene.prototype), {
+    town, here: mapOf(town.layout, "belfry-top" as MapId), top: { dispose }, origins: new Map(),
+    shops: [], sites: [], rooms: [], avatars: new Map(), frame: nothing, drawSite: () => [], sail: nothing,
+    minimap: { workshops: nothing, show: nothing }, cameras: { main: { fadeIn: nothing } },
+    addAvatar: () => ({ body: { setVisible: nothing }, label: { setVisible: nothing }, mic: { setVisible: nothing }, bubble: { prepare: nothing }, stamp: { prepare: nothing } }),
+  }) as { update(time: number, delta: number): void; top: unknown; here: { id: string } };
+  town.layout = withBuildings(TOWN, 3, []);
+  scene.update(0, 16);
+  expect(dispose).toHaveBeenCalledOnce();
+  expect(scene.top).toBeUndefined();
+  expect(scene.here).toBe(mapOf(town.layout, OUTDOOR.id));
 });

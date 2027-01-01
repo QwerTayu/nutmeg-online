@@ -107,6 +107,8 @@ export class Town extends DurableObject<Env> {
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS counted_delivery (key TEXT PRIMARY KEY)");
     // 画面の生存確認の ping には、ランタイムが pong を返す。眠っている Durable Object を起こさず、webSocketMessage も呼ばない。
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
+    // 段が戻ったまま作り直されたときに、つないだまま鐘楼の中にいる人を外へ出す。
+    this.updateBuildings(storedWorkshops(ctx.storage.kv.get<Workshop[]>("workshops")));
   }
 
   override async fetch(request: Request): Promise<Response> {
@@ -291,15 +293,16 @@ export class Town extends DurableObject<Env> {
     const previous = storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops"));
     const stage = facilityAt(this.built()).stage;
     const changed = JSON.stringify(previous) !== JSON.stringify(shops);
-    if (!changed && stage === this.stage) return;
-    this.stage = stage;
-    this.layout = withBuildings(TOWN, stage, shops);
-    if (!changed) return;
-    this.ctx.storage.kv.put("workshops", shops);
-    this.broadcast({ t: "workshops", workshops: shops });
+    if (changed || stage !== this.stage) {
+      this.stage = stage;
+      this.layout = withBuildings(TOWN, stage, shops);
+    }
+    if (changed) {
+      this.ctx.storage.kv.put("workshops", shops);
+      this.broadcast({ t: "workshops", workshops: shops });
+    }
     const built = mapOf(this.layout, TOWN.spawn.map).lots.filter(l =>
       l.built && l.name.startsWith("工房 ") && !previous.some(s => l.name === `工房 ${s.plot}`));
-    if (!built.length) return;
     const now = Date.now();
     const move = (person: Presence) => {
       const next = clearRoute(this.layout, built, person, now);
@@ -317,7 +320,8 @@ export class Town extends DurableObject<Env> {
       this.storeSpot(presence.memberId, { map: presence.map, tile: presence.motion.path[0] });
     }
     const bots = this.bots();
-    if (bots.length) this.ctx.storage.kv.put("bots", bots.map(bot => ({ ...bot, presence: move(bot.presence) })));
+    const moved = bots.map(bot => ({ ...bot, presence: move(bot.presence) }));
+    if (moved.some(({ presence }, i) => presence !== bots[i]!.presence)) this.ctx.storage.kv.put("bots", moved);
   }
 
   private async guilds() {

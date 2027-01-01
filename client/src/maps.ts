@@ -10,7 +10,8 @@ export function mapOrigins(town: Town): ReadonlyMap<MapId, Point> {
   const origins = new Map<MapId, Point>();
   let x = 0;
   const outdoor = mapOf(town, town.spawn.map);
-  for (const map of [outdoor, ...[...town.maps.values()].filter((m) => m !== outdoor)]) {
+  // 町にまだない建物の中（建ち途中の鐘楼）の分も空けておく。はじめに描いた絵と、あとから並べる工房の中が重ならないようにする。
+  for (const map of [outdoor, ...[...new Map([...TOWN.maps, ...town.maps]).values()].filter((m) => m.id !== outdoor.id)]) {
     origins.set(map.id, { x, y: 0 });
     x += (map.width + GAP_TILES) * TILE_PX;
   }

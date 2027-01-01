@@ -1,4 +1,4 @@
-import { type Path, clear, locate, onGrid, type Presence, type Lot, holds, standingAt, tilesIn, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
+import { type Path, clear, locate, onGrid, type Presence, type Lot, holds, standingAt, tileOf, tilesIn, workshopId, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
 
 const NEAR_SPAWN = 2;
 
@@ -28,13 +28,20 @@ export function outsideBuilding(town: Town, tile: Tile): Tile {
   return lots.some(l => l.built && !clear({ walkable: p => !holds(l, p) }, tile)) ? nearestGround(town, tile) : tile;
 }
 
+// 新しく建った建物（built）を通る人と、行き先が歩けなくなった人（なくなった扉へ向かう人など）を、近くの歩けるマスに立たせる。中にいた建物がなくなった人は、その建物の前に立たせる。
 export function clearRoute(town: Town, built: readonly Lot[], person: Presence, now: number): Presence {
-  if (person.map !== town.spawn.map) return person;
+  const outside = mapOf(town, town.spawn.map);
+  if (!town.maps.has(person.map)) {
+    // なくなるのは、工房と鐘楼だけ。
+    const { x, y, width, height } = outside.lots.find(l => l.name.startsWith("工房 ") && workshopId(Number(l.name.slice(3))) === person.map) ?? town.structures.tower;
+    return { ...person, map: outside.id, motion: standingAt(nearestGround(town, { x: x + Math.floor(width / 2), y: y + height }), now) };
+  }
+  if (person.map !== outside.id) return person;
   const { motion } = person;
   const { point, next } = locate(motion, now);
   const map = { walkable: (p: Tile) => !built.some(l => holds(l, p)) };
   let prev = point;
-  if (clear(map, point) && motion.path.slice(next).every(p => {
+  if (outside.walkable(tileOf(motion.path.at(-1) ?? point)) && clear(map, point) && motion.path.slice(next).every(p => {
     const safe = clear(map, prev, p);
     prev = p;
     return safe;

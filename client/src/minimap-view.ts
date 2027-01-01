@@ -29,7 +29,7 @@ function marker(person: Presence, you: boolean, pick: (list: boolean) => void) {
     button.classList.toggle("you", you);
     button.onclick = () => pick(button === row);
   }
-  return { dot, row, name, area, point: undefined as ReturnType<typeof mapPoint> | undefined };
+  return { dot, row, name, area, point: undefined as ReturnType<typeof mapPoint> };
 }
 
 export class Minimap {
@@ -43,7 +43,7 @@ export class Minimap {
   private selected: MemberId | null = null;
 
   private town = TOWN;
-  private here: ReturnType<typeof mapPoint> | undefined;
+  private here: ReturnType<typeof mapPoint>;
 
   constructor(private readonly walk: (tile: Tile) => boolean) {
     this.chart.onclick = event => {
@@ -127,9 +127,13 @@ export class Minimap {
       const point = mapPoint(person, now, this.town);
       item.point = point;
       if (id === you) this.here = point;
-      dot.style.left = (point.x + 0.5) * 100 / OUTDOOR.width + "%";
-      dot.style.top = (point.y + 0.5) * 100 / OUTDOOR.height + "%";
-      if (area.textContent !== point.area) area.textContent = point.area;
+      dot.style.display = point ? "" : "none";
+      if (point) {
+        dot.style.left = (point.x + 0.5) * 100 / OUTDOOR.width + "%";
+        dot.style.top = (point.y + 0.5) * 100 / OUTDOOR.height + "%";
+      }
+      const place = point?.area ?? "";
+      if (area.textContent !== place) area.textContent = place;
       dot.classList.toggle("picked", this.selected === id);
       row.classList.toggle("picked", this.selected === id);
     }

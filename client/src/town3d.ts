@@ -257,21 +257,15 @@ export class Town3D {
     if (this.drawnLayout !== this.town.layout) {
       this.drawnLayout = this.town.layout;
       this.minimap.workshops(this.town.workshops, this.town.layout);
-      this.here = this.town.layout.maps.get(this.here.id) ?? OUTDOOR;
-      if (!this.top) this.drawGround();
+      const here = this.town.layout.maps.get(this.here.id);
+      if (here === undefined) this.enter(mapOf(this.town.layout, OUTDOOR.id));
+      else {
+        this.here = here;
+        if (!this.top) this.drawGround();
+      }
     }
     const me = this.me(now);
-    if (me !== undefined && me.map !== this.here.id) {
-      const previous = this.top;
-      previous?.ui.dispose();
-      previous?.view?.dispose();
-      this.top = undefined;
-      this.here = mapOf(this.town.layout, me.map);
-      this.drawGround();
-      // 塔を隠していた間の影を、次に屋外を描くときに作り直す。
-      if (previous?.view) this.world.reveal();
-      this.entering = true;
-    }
+    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(this.town.layout, me.map));
     if (this.here.id === "belfry" || this.here.id === "belfry-top") this.scenery ??= prepareScenery(this.builder);
     if (this.here.id === "belfry-top") {
       this.overlook(time, seconds, size, now, me);
@@ -322,6 +316,19 @@ export class Town3D {
     else if (placed !== undefined) this.loading.set(PROGRESS.entered + (1 - PROGRESS.entered) * placed);
     if (this.moving(now, goal)) this.busyUntil = time + SETTLE_MS;
     this.onFrame();
+  }
+
+  // ほかのマップを描き始める。見晴らし台にいたなら、そこの物を片付ける。
+  private enter(map: TownMap): void {
+    const previous = this.top;
+    previous?.ui.dispose();
+    previous?.view?.dispose();
+    this.top = undefined;
+    this.here = map;
+    this.drawGround();
+    // 塔を隠していた間の影を、次に屋外を描くときに作り直す。
+    if (previous?.view) this.world.reveal();
+    this.entering = true;
   }
 
   private overlook(time: number, seconds: number, size: Size, now: number, me: Placed | undefined): void {
@@ -433,10 +440,11 @@ export class Town3D {
     this.scene.add(this.ground);
   }
 
-  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
+  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。いた建物がなくなって、外に出た知らせを待つ間は undefined。
   private me(now: number): Placed | undefined {
     const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
-    return you && settle(this.town.layout, you, now);
+    const me = you && settle(this.town.layout, you, now);
+    return me && this.town.layout.maps.has(me.map) ? me : undefined;
   }
 
   // ここから下の 2 つは、Phaser の画面（client/src/town-scene.ts）の walkByKey・walkTo と同じ。step は地図の上の向き。

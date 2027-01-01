@@ -368,6 +368,9 @@ export function withBuildings(base: Town, stage: number, shops: readonly Worksho
       tile: { x: tower.x + Math.floor(tower.width / 2), y: tower.y + tower.height - 1 },
       to: { map: "belfry" as MapId, tile: { x: 4, y: 8 } },
     });
+  } else {
+    // 入れない間は、中の地図もない。段が戻っても、中に人を残さない。
+    for (const id of ["belfry", "belfry-top"]) maps.delete(id as MapId);
   }
   const buildings = lots.filter(l => l.built && l.name.startsWith("工房 "));
   maps.set(outside.id, { ...outside, lots, doors,

@@ -278,8 +278,12 @@ export class TownScene extends Phaser.Scene {
         return drawRooms(this, x, y, shop);
       });
       this.minimap.workshops(this.drawnShops, this.town.layout);
-      this.here = this.town.layout.maps.get(this.here.id) ?? OUTDOOR;
-      this.frame();
+      const here = this.town.layout.maps.get(this.here.id);
+      if (here === undefined) this.enter(mapOf(this.town.layout, OUTDOOR.id));
+      else {
+        this.here = here;
+        this.frame();
+      }
     }
     this.tower?.show(this.town.facility);
     this.monitor?.show(this.town.news);
@@ -363,10 +367,11 @@ export class TownScene extends Phaser.Scene {
     }
   }
 
-  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。
+  // 自分の、今いるマップと motion。扉まで歩き終えていれば、扉の向こう。いた建物がなくなって、外に出た知らせを待つ間は undefined。
   private me(now: number): Placed | undefined {
     const you = this.town.you === null ? undefined : this.town.members.get(this.town.you);
-    return you && settle(this.town.layout, you, now);
+    const me = you && settle(this.town.layout, you, now);
+    return me && this.town.layout.maps.has(me.map) ? me : undefined;
   }
 
   // 船で着いたときは、船が海から入り江に入って泊まり、自分の丸が船着場に降りるまでを見せる。丸は船の上に描き、カメラも船を追う。

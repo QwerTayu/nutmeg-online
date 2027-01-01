@@ -1,4 +1,4 @@
-import { mapOf, withBuildings, workshopAt, OUTDOOR, TOWN, TOWN_JSON, type MemberId, type Presence } from "@nutmeg/shared";
+import { mapOf, withBuildings, workshopAt, OUTDOOR, TOWN, TOWN_JSON, type MapId, type MemberId, type Presence } from "@nutmeg/shared";
 import { expect, test } from "vitest";
 import { mapColors, mapPoint, mapTarget } from "./minimap";
 
@@ -77,4 +77,9 @@ test("空き区画は押したマスまで歩く", () => {
 test("工房を押すと南の扉の前で止まる", () => {
   const shop = workshopAt({ members: 5, plot: 4, name: "例", color: "#123456", kind: "PJ" }, 0);
   expect(mapTarget({ x: 45, y: 30 }, withBuildings(TOWN, 0, [shop]))).toEqual({ x: 46, y: 33 });
+});
+
+test.each([["belfry", 3], ["belfry-top", 3], ["workshop-4", 5]] as const)("町にない %s にいる人の場所は、投げずに undefined にする", (map, stage) => {
+  const motion = { ...person.motion, path: [{ x: 0, y: 0 }] as const };
+  expect(mapPoint({ ...person, map: map as MapId, motion }, 0, withBuildings(TOWN, stage, []))).toBeUndefined();
 });

@@ -1,5 +1,5 @@
 import { buildingTarget } from "./maps";
-import { OUTDOOR, TOWN, TOWN_JSON, type Tile, type Presence, type TownMap, mapOf, positionAt, tileOf, regionAt, settle, tilesIn } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, TOWN_JSON, type Tile, type Presence, type TownMap, mapOf, positionAt, tileOf, holds, settle, tilesIn } from "@nutmeg/shared";
 
 const colors: Record<string, string> = {
   sea: "#468ccb", sand: "#decc96", pier: "#684226", plaza: "#cdbfa4", road: "#b2a286",
@@ -32,13 +32,15 @@ export function mapColors(
   return pixels;
 }
 
+// 場所が分からない人（建物がなくなった直後で、まだ外に出た知らせが届いていない人など）は undefined。
 export function mapPoint(person: Presence, now: number, town = TOWN) {
   const { map, motion } = settle(town, person, now);
   const point = tileOf(positionAt(motion, now));
-  const area = regionAt(mapOf(town, map), point).name;
+  const area = town.maps.get(map)?.regions.find(r => holds(r, point))?.name;
+  if (area === undefined) return;
   if (map === OUTDOOR.id) return { map, ...point, area, inside: false };
   const door = mapOf(town, OUTDOOR.id).doors.find(d => d.to.map === (map === "belfry-top" ? "belfry" : map));
-  if (!door) throw new Error("建物の扉がない");
+  if (!door) return;
   return { map, ...door.tile, area: map === "belfry" || map === "belfry-top" ? area : area + "の中", inside: true };
 }
 

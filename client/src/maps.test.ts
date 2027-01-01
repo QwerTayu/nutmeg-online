@@ -1,4 +1,4 @@
-import { type MapId, OUTDOOR, TOWN, type Tile, withBuildings, holds, mapOf } from "@nutmeg/shared";
+import { type MapId, OUTDOOR, TOWN, type Tile, withBuildings, workshopAt, holds, mapOf } from "@nutmeg/shared";
 import { describe, expect, test } from "vitest";
 import { mapOrigins, tapTarget } from "./maps";
 import { TILE_PX } from "./scale";
@@ -20,6 +20,12 @@ describe("mapOrigins", () => {
       expect(gap / TILE_PX).toBeGreaterThan(2560 / 44);
     }
   });
+});
+
+test("鐘楼が建つ前も、工房の中を鐘楼の中の絵に重ねない", () => {
+  const shop = workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0);
+  const at = (stage: number) => mapOrigins(withBuildings(TOWN, stage, [shop])).get("workshop-4" as MapId);
+  expect(at(3)).toEqual(at(4));
 });
 
 describe("tapTarget", () => {

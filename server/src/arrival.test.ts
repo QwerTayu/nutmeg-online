@@ -1,7 +1,10 @@
 import { workshopAt, withBuildings, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
 import { advance, arrive, botTiles } from "./bots";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
+import { Town } from "./town";
+
+vi.mock("cloudflare:workers", () => ({ DurableObject: class {} }));
 
 test("図書館が建つ前の区画の全マス（扉を含む）から人を屋外の地面に戻す", () => {
   const map = mapOf(TOWN, TOWN.spawn.map);
@@ -141,4 +144,41 @@ test("古い工房の座標が机に重なれば、隣の椅子で再開する",
   expect(result.spot.map).toBe("workshop-4");
   expect(mapOf(town, result.spot.map).walkable(result.spot.tile)).toBe(true);
   expect(result.spot.tile).toEqual({x:4,y:4});
+});
+
+const shop = workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0);
+const inside = (map: string, tile: Tile) => ({ memberId: "1" as MemberId, name: "例", map: map as MapId, motion: standingAt(tile, 0) });
+
+test.each([["belfry", { x: 4, y: 8 }], ["belfry-top", { x: 0, y: 0 }]] as const)("3 段に戻った町では、%s にいた人は船で着く", (map, tile) => {
+  expect(arrivalOf(withBuildings(TOWN, 3, []), stored(map, tile))).toMatchObject({ spot: { map: OUTDOOR.id }, byShip: true });
+  expect(arrivalOf(withBuildings(TOWN, 4, []), stored(map, tile))).toEqual({ spot: { map, tile }, byShip: false });
+});
+
+test.each([
+  ["鐘楼の階段", inside("belfry", { x: 4, y: 8 }), { x: 17, y: 19 }],
+  ["見晴らし台", inside("belfry-top", { x: 0, y: 0 }), { x: 17, y: 19 }],
+  ["鐘楼の扉", inside(OUTDOOR.id, { x: 17, y: 18 }), { x: 17, y: 19 }],
+  ["工房", inside("workshop-4", { x: 4, y: 4 }), { x: 47, y: 33 }],
+] as const)("なくなった%sにいる人を、つないだまま外の歩けるマスに出して知らせる", (_, person, tile) => {
+  // 町の Durable Object のうち、建物を替えるところだけを動かす。
+  let attachment: unknown = { presence: person, acceptedAt: 0, talk: [] };
+  const sent: unknown[] = [], spots: unknown[] = [], kv = new Map<string, unknown>([["workshops", [shop]]]);
+  const ws = { deserializeAttachment: () => attachment, serializeAttachment: (next: unknown) => { attachment = next; } };
+  const town = Object.assign(Object.create(Town.prototype), {
+    ctx: { storage: { kv: { get: (key: string) => kv.get(key), put: (key: string, value: unknown) => kv.set(key, value) } } },
+    stage: 4, layout: withBuildings(TOWN, 4, [shop]),
+    built: () => 0, openSockets: () => [ws],
+    broadcast: (message: unknown) => sent.push(message),
+    storeSpot: (_id: unknown, spot: unknown) => spots.push(spot),
+  }) as { updateBuildings(shops: unknown[]): void };
+  town.updateBuildings([]);
+  const moved = { t: "moved", memberId: "1", map: OUTDOOR.id, motion: expect.objectContaining({ path: [tile] }) };
+  expect(sent).toContainEqual(moved);
+  expect(spots).toEqual([{ map: OUTDOOR.id, tile }]);
+  expect(attachment).toMatchObject({ presence: { map: OUTDOOR.id, motion: { path: [tile] } } });
+  expect(OUTDOOR.walkable(tile)).toBe(true);
+  // 2 回目は、もう動かさない。
+  sent.length = 0;
+  town.updateBuildings([]);
+  expect(sent).toEqual([]);
 });
