@@ -1,3 +1,4 @@
+import { belfry } from "./belfry";
 import { library } from "./library";
 import { roomLevels, TOWN, type TownMap, type Workshop, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
@@ -48,6 +49,7 @@ function occupancy({ parts }: RoomPlan, { width, height }: TownMap, { seats }: {
 const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({ plot: 4, name: "見本", kind, stage, members, color: "#2f8f83", built: 0, progress: 0 });
 const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
 const cases: [string, () => RoomPlan, TownMap][] = [
+  ["鐘楼", belfry, indoor("belfry")],
   ["案内所", office, indoor("harbor-office")],
   ["闘技場", arena, indoor("arena")],
   ["酒場", tavern, indoor("tavern")],
@@ -70,6 +72,10 @@ function clipped(build: () => unknown): number {
   spy.mockRestore();
   return out;
 }
+
+test("鐘楼の中の形が、格子の端で切れない", () => {
+  expect(clipped(belfry)).toBe(0);
+});
 
 test("市場の中と外の形が、格子の端で切れない", () => {
   expect([clipped(market), clipped(marketOutside)]).toEqual([0, 0]);
@@ -109,7 +115,7 @@ describe.each(cases)("%s", (_, plan, map) => {
 
   if (levelAt) test("歩けるマスの中央で、床と段の上面が地図の高さに合う", () => {
     // 床・舞台・段は地面の下から積む。上に載せた小物と戸口は除く。
-    const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2);
+    const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2 || grid.min[1] === -5);
     for (const { x, y } of tiles.filter(tile => map.walkable(tile))) {
       let top = -Infinity;
       for (const { grid, at } of ground) for (const [px, py, pz, turn = 0] of at) {

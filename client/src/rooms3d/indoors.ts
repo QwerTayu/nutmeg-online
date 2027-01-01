@@ -21,6 +21,7 @@ const BUILD_LIMIT = 30_000, SHADER_LIMIT = 4000;
 type Order = { readonly key: string; readonly room: RoomOrder };
 function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
   if (id === "harbor-office") return { key: id, room: "office" };
+  if (id === "belfry") return { key: id, room: "belfry" };
   if (id === "arena") return { key: id, room: "arena" };
   if (id === "tavern") return { key: id, room: "tavern" };
   if (id === "library") return { key: id, room: "library" };
