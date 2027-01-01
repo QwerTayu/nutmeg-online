@@ -1,3 +1,4 @@
+import { drawBelfry } from "./belfry";
 import { drawLibrary } from "./library";
 import type { TownScreen } from "./town-screen";
 import { drawMarket } from "./market";
@@ -422,6 +423,8 @@ export class TownScene extends Phaser.Scene {
     if (tileset === null) throw new Error(`町の地図 ${map.id} に、タイルセット placeholder がない`);
     tilemap.createLayer("ground", tileset, origin.x, origin.y);
 
+    if (map.id === "belfry") return drawBelfry(this, origin.x, origin.y);
+    if (map.id === "belfry-top") return;
     if (map.id === "arena") return drawArena(this, origin.x, origin.y, true);
     if (map.id === "tavern") return drawTavern(this, origin.x, origin.y, true);
     if (map.id === "library") return drawLibrary(this, origin.x, origin.y, true);
