@@ -1,5 +1,5 @@
 import { library } from "./library";
-import { arenaLevel, TOWN, type TownMap, type Workshop, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
+import { roomLevels, TOWN, type TownMap, type Workshop, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test, vi } from "vitest";
 import { feetAt } from "../town3d-world/relief";
@@ -77,6 +77,7 @@ test("市場の中と外の形が、格子の端で切れない", () => {
 
 describe.each(cases)("%s", (_, plan, map) => {
   const built = plan(), ring = map.id === "arena";
+  const levelAt = roomLevels[map.id];
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
 
@@ -106,7 +107,7 @@ describe.each(cases)("%s", (_, plan, map) => {
     expect(holes).toEqual([]);
   });
 
-  if (ring) test("歩けるマスの中央で、床と段の上面が arenaLevel に合う", () => {
+  if (levelAt) test("歩けるマスの中央で、床と段の上面が地図の高さに合う", () => {
     // 床・舞台・段は地面の下から積む。上に載せた小物と戸口は除く。
     const ground = built.parts.flatMap(part => part.pieces).filter(({ grid }) => grid.min[1] === -1 || grid.min[1] === -2);
     for (const { x, y } of tiles.filter(tile => map.walkable(tile))) {
@@ -122,7 +123,7 @@ describe.each(cases)("%s", (_, plan, map) => {
           break;
         }
       }
-      expect(top, `${x},${y}`).toBe(arenaLevel(x, y));
+      expect(top, `${x},${y}`).toBe(levelAt(x, y));
     }
   });
 
@@ -131,7 +132,7 @@ describe.each(cases)("%s", (_, plan, map) => {
     // マスの真ん中に立った人の体（半径 6、背は 32）に当たる物があるか。低い敷物と暖炉の縁石（高さ 3 まで）は踏める。
     // 闘技場の修理資材や座布団は、見本と同じく足元から 12 まで。
     const blocked = (x: number, y: number) => {
-      const level = ring ? arenaLevel(x, y) : 0;
+      const level = levelAt?.(x, y) ?? 0;
       for (let h = level + (ring ? 12 : 3); h < level + 32; h++) for (let a = -6; a <= 6; a++) for (let b = -6; b <= 6; b++) if (a * a + b * b <= 36 && at(center(x) + a, h, center(y) + b)) return true;
       return false;
     };
@@ -152,7 +153,7 @@ describe.each(cases)("%s", (_, plan, map) => {
     const at = occupancy(built, map, { seats: true }), up = new Vector3(0, 1, 0), hidden: string[] = [];
     const spots = Array.from({ length: map.width * map.height * 16 }, (_, i) => ({ x: (i % (map.width * 4)) / 4, y: Math.floor(i / (map.width * 4)) / 4 }));
     for (const { x, y } of spots.filter(spot => clear(map, spot))) for (let k = 0; k < 8; k++) {
-      const level = ring ? feetAt(map.id, { x, y }).y : 0;
+      const level = levelAt ? feetAt(map.id, { x, y }).y : 0;
       const me = new Vector3(center(x), level + 6, center(y)), eye = cameraOffset((k * Math.PI) / 4, cameraDistance(844)).add(me);
       // 消した壁と、透かした物は、体を隠さない。
       const mask = built.parts.reduce((bits, { screens }, i) => (screens.every(s => lookOf(s, eye, me) === "shown") ? bits | (1 << i) : bits), 0);

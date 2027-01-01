@@ -47,7 +47,7 @@ import { Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
 import { type Groundwork, TownWorld } from "./town3d-world/world";
 import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep } from "./view3d";
-import { ARENA_RELIEF, feetAt } from "./town3d-world/relief";
+import { roomRelief, feetAt } from "./town3d-world/relief";
 import "./town3d.css";
 
 // 町を three.js の 3D で描く画面。WebGL を作れない端末と、メニューで 2D を選んだ端末、URL に ?town3d=0 を付けたときは、代わりに Phaser の 2D の町を出す（client/src/main.ts）。
@@ -152,7 +152,7 @@ export class Town3D {
         this.camera,
         ((event.clientX - rect.left) / rect.width) * 2 - 1,
         -((event.clientY - rect.top) / rect.height) * 2 + 1,
-        this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : this.here.id === "arena" ? ARENA_RELIEF : undefined,
+        this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : roomRelief(this.here.id),
       );
       if (tile !== null) this.walkTo(tile);
     });
