@@ -214,6 +214,12 @@ export class Town3D {
         info: () => this.renderer.info.render,
         // 今かかっている霧（なければ null）と、カメラから注視点（自分の足元の少し上）までの距離。
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
+        // 塗ってある、空と霧の色。見晴らし台では、空のドームの真ん中と、雲の色も。
+        sky: () => ({
+          back: this.scene.background instanceof Color ? this.scene.background.getHexString() : null,
+          fog: this.scene.fog?.color.getHexString() ?? null,
+          ...this.top?.view?.painted(),
+        }),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
         // 今出している部屋（屋外と、部屋ができるのを待っている間は null）と、id の部屋に入ったらその場で出せるか。
@@ -336,6 +342,7 @@ export class Town3D {
     this.fog.color.copy(hazeOf(light));
     this.world.shine(light);
     this.rooms.shine(light);
+    this.top?.view?.shine(light);
     this.people.shine(hemi.intensity + key.intensity);
   }
 
@@ -373,7 +380,7 @@ export class Town3D {
     const late = time - top.since >= BUILD_LIMIT, packed = this.scenery?.(late);
     // 一度見えたら、工房や鐘楼の建て替えで再び隠さない。
     if (!top.view && packed && (this.world.built || late)) {
-      top.view = lookout(this.scene, this.camera, this.world, packed);
+      top.view = lookout(this.scene, this.camera, this.world, packed, this.daylight.light);
       this.world.reveal();
       this.entering = false;
       if (this.loading.over) this.display.enter();
