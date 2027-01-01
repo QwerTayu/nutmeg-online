@@ -135,6 +135,17 @@ async function screen(port: number) {
     await key(code);
     check(await page.waitFor(`lookoutYaw() === ${yaw}`), `${code} で ${yaw} 度を向く`);
   }
+  if (is3D) for (const [width, height, calls, triangles] of [[844, 390, 140, 1_300_000], [390, 844, 100, 650_000]] as const) {
+    await page.resize({ width, height, deviceScaleFactor: 3, mobile: true });
+    await sleep(400);
+    for (let i = 1; i <= 8; i++) {
+      const yaw = (180 + i * 45) % 360;
+      await key("ArrowRight");
+      check(await page.waitFor(`lookoutYaw() === ${yaw}`), `${width}×${height} で ${yaw} 度を向く`);
+      const drawn = await page.evaluate<{ calls: number; triangles: number }>("town3d.info()");
+      check(drawn.calls <= calls && drawn.triangles <= triangles, `${width}×${height} の ${yaw} 度で、描く量が ${calls} 回・${triangles / 10000} 万個まで`, drawn);
+    }
+  }
   const sent = page.movesSent;
   await key("ArrowDown");
   await page.drag({ x: 130, y: 400 }, { x: 230, y: 400 });
