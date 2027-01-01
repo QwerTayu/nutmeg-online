@@ -1,13 +1,18 @@
-import { type MapId, OUTDOOR, type Placed, TOWN, type Tile, type TownMap, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
+import { type MapId, OUTDOOR, type Placed, TOWN, type Tile, type TownMap, clear, distance, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene, Vector3 } from "three";
-import { expect, test, vi } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { Eyes } from "./eyes3d/eyes";
+import { chair, stool } from "./rooms3d/furniture";
+import { type RoomOrder, packRoom, planOf, roomExtras } from "./rooms3d/pack";
+import { Room } from "./rooms3d/room";
 import { Town3D } from "./town3d";
 import { EYES_LAYER } from "./town3d-world/scatter";
 import { feetAt } from "./town3d-world/relief";
-import { EYE_HEIGHT } from "./view3d";
+import { EYE_HEIGHT, tileAtWorld } from "./view3d";
 
 // 自分の目線と、歩く操作・扉の出入りのつなぎ。DOM と WebGL の要る所は、何もしない物に置き換える。
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const nothing = () => {};
 type Glue = {
@@ -95,10 +100,44 @@ test("目線で地面を押すと歩く。手前に壁があれば歩かない�
   const scene = new Scene(), wall = new Mesh(new BoxGeometry(200, 60, 2), new MeshBasicMaterial()), press = presser(OUTDOOR, scene);
   const from = { x: 28, y: 26 }, to = { x: 28, y: 30 }, ground = feetAt(OUTDOOR.id, to);
   expect(press(from, ground)).toEqual(to);
-  wall.position.copy(feetAt(OUTDOOR.id, { x: 28, y: 28 })).y += 30;
+  wall.position.copy(feetAt(OUTDOOR.id, { x: 28, y: 27 })).y += 30;
   scene.add(wall);
   scene.updateMatrixWorld(true);
   expect(press(from, ground)).toBeUndefined();
   wall.layers.set(EYES_LAYER);
   expect(press(from, ground)).toBeUndefined();
 });
+
+test.each([
+  ["酒場の椅子と腰掛け", "tavern", 30],
+  ["闘技場の、客席の段がマスからはみ出す所", "arena", 20],
+] as const)("目線で、歩けるマスの上の低い物を押しても、そのマスへ歩く: %s", (_, id, least) => {
+  const context = { fillRect: nothing, fillText: nothing, measureText: () => ({ width: 200 }) };
+  vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => context }) });
+  const map = mapOf(TOWN, id as MapId), order: RoomOrder = id, scene = new Scene(), room = new Room(packRoom(order));
+  room.extend(roomExtras(order));
+  scene.add(room.group);
+  scene.updateMatrixWorld(true);
+  const press = presser(map, scene), ray = new Raycaster(), eye = new Vector3();
+  // from から見て、初めて当たる所。
+  const first = (from: Vector3, way: Vector3) => { ray.set(from, way); return ray.intersectObject(scene, true)[0]?.point; };
+  const seats = [chair(), stool()].map(({ size }) => size.join());
+  const spots = id === "arena"
+    ? [[10, 3], [11, 3], [9, 7], [12, 7], [13, 9], [5, 14]].map(([x, y]) => feetAt(map.id, { x: x!, y: y! }))
+    : planOf(order).parts.flatMap(({ pieces }) => pieces).filter(({ grid }) => seats.includes(grid.size.join())).flatMap(({ at }) => at.map(([x, , z]) => new Vector3(x, 0, z)));
+  let pressed = 0;
+  for (const spot of spots) {
+    const tile = tileAtWorld(spot.x, spot.z), top = first(spot.clone().setY(spot.y + 20), new Vector3(0, -1, 0))!;
+    if (!map.walkable(tile)) continue;
+    for (let x = tile.x - 3; x <= tile.x + 3; x++) for (let y = tile.y - 3; y <= tile.y + 3; y++) {
+      if (distance(tile, { x, y }) < 1.5 || !clear(map, { x, y })) continue;
+      eye.copy(feetAt(map.id, { x, y })).y += EYE_HEIGHT;
+      // ほかの物に隠れて見えない所は、押せない。
+      if (first(eye, top.clone().sub(eye).normalize())!.distanceTo(top) > 0.5) continue;
+      pressed++;
+      expect(press({ x, y }, top), `${x},${y} から ${tile.x},${tile.y}`).toEqual(tile);
+    }
+  }
+  expect(pressed).toBeGreaterThan(least);
+  room.dispose();
+}, 60_000);

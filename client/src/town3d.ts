@@ -81,6 +81,8 @@ const TURN_SPEED = 8;
 
 // 自分の目線で押したところが、地面からこれより高ければ（ボクセル）、地面ではなく壁や物を押したと見る。
 const ABOVE_GROUND = 3;
+// ただし、歩けるマスの上の、これより低い物は、そのマスを押したと見る。椅子と腰掛けの座面（高さ 13 まで）と、闘技場の客席の段。
+const SEAT = 14;
 // 扉は壁に埋まっている。押した点から、奥と手前へこれだけずらしたマスも、扉かを見る。
 const DOOR_DEPTH = 8;
 
@@ -669,6 +671,9 @@ export class Town3D {
       return;
     }
     const { direction } = caster.ray, map = this.here;
+    // 家具の前の面がマスの境にあるので、少し奥のマスを見る。
+    const under = tileAtWorld(wall.x + direction.x / 2, wall.z + direction.z / 2);
+    if (map.walkable(under) && wall.y < (relief?.at(wall.x, wall.z) ?? 0) + SEAT) return this.walkTo(under);
     for (const deep of [0, DOOR_DEPTH, -DOOR_DEPTH]) {
       const tile = tapTarget(map, tileAtWorld(wall.x + direction.x * deep, wall.z + direction.z * deep), this.town.layout);
       if (map.doors.some(door => door.tile.x === tile.x && door.tile.y === tile.y)) return this.walkTo(tile);
