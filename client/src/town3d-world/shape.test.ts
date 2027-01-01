@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { Grid, color, createMaterials, hash, solidify } from "../voxel/grid";
 import { ELEVATION, FOV } from "../view3d";
 import { workshop } from "./buildings";
-import { BULK, type PackedShape, blockedAt, bulkOf, coarsened, joinShapes, unpackShape, packShape } from "./shape";
+import { BULK, type PackedShape, blockedAt, bulkOf, coarsened, joinShapes, packPieces, unpackShape, packShape } from "./shape";
 import { JOBS, guildRamp } from "./shapes";
 import { distantTree, farTree } from "./harbor";
 import { hillWall } from "./land";
@@ -220,4 +220,11 @@ test("闘技場の門の通路から左右の内壁が見える", () => {
     const ray = new Raycaster(new Vector3(0, 10, 58.5), new Vector3(side, 0, 0));
     expect(ray.intersectObject(gate)[0]?.distance).toBeCloseTo(13);
   }
+});
+
+test("町の建物の高い位置に取り付けた格子の底は、自分の目線だけで足す", () => {
+  const grid = new Grid(0, -2, 0, 0, -2, 0).set(0, -2, 0, "lime:2");
+  const piece = [grid, 0, 40, 0] as const;
+  expect(packPieces([piece]).faces).toBe(5);
+  expect(packPieces([piece], true).faces).toBe(1);
 });

@@ -624,7 +624,7 @@ describe("自分の目線で足す、省いた面", () => {
     far.dispose();
   });
 
-  const isRest = ({ job }: Queued) => job[0] === "around" || (job.at(-1) === true && ["shape", "workshop", "site"].includes(job[0]));
+  const isRest = ({ job }: Queued) => job[0] === "around" || (job[0] === "shape" ? job[2] === true : job.at(-1) === true && ["workshop", "site"].includes(job[0]));
   const rests = (root: Object3D) => meshes(root).filter(({ layers }) => layers.mask === 1 << EYES_LAYER);
   // 名前の区画に建っている物の、省いた面。
   const restsOf = (world: TownWorld, name: string) => rests(world["slots"].get(name)!.standing!.group);

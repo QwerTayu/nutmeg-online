@@ -4,9 +4,10 @@ import { describe, expect, test } from "vitest";
 import type { Grid, Placement } from "../voxel/grid";
 import { type WorkshopStyle, mirrored, site, siteBoard, workshop } from "./buildings";
 import { SIZE, TILES, floorAt } from "./relief";
-import { BOARD, BUILDINGS, TOWER, centerOf, plotOf, scattered } from "./places";
+import { EYE_HEIGHT } from "../view3d";
+import { BOATS, BUNTING, BUNTINGS, GULLS, HOUSES, TREES, BOARD, BUILDINGS, TOWER, centerOf, plotOf, scattered } from "./places";
 import { matrixOf } from "./scatter";
-import { blockedAt } from "./shape";
+import { blockedAt, type PackedShape } from "./shape";
 import { gridsOf, JOBS, type Recipe } from "./shapes";
 
 const TILE = WORLD_SCALE.voxelsPerTile;
@@ -163,3 +164,40 @@ describe("円形闘技場", () => {
     expect(blockedAt(bulk, new Vector3(0, 20, -30), new Vector3(0, 20, -10))).toBeNull();
   });
 });
+
+test("町で地面から目より高く浮く格子には最下段の下面がある", () => {
+  function check(grid: Grid, height: number, shape: () => PackedShape, scale = 1, offset = 0) {
+    if (height + grid.min[1] * scale <= EYE_HEIGHT) return;
+    const cells = grid.data.subarray(0, grid.size[0] * grid.size[2]);
+    if (!cells.some(Boolean)) return;
+    expect(shape().parts.some(({ normal, position }) =>
+      normal.some((v, i) => i % 4 === 1 && v < 0 && position[i] === grid.min[1] + offset)), grid.size.join("x")).toBe(true);
+  }
+  for (const { recipe, at } of scattered()) {
+    const grid = gridOf(recipe);
+    for (const [x, y, z, , scale = 1] of at) {
+      check(grid, y - floorAt(x, z), () => JOBS.around(recipe).near, scale);
+    }
+  }
+  const recipes: Recipe[] = [
+    ...Object.values(BUILDINGS), ["board"], ["caravel"], ...BOATS.map(([kind]) => ["boat", kind] as const),
+    ...HOUSES.map((mat, i) => ["farHouse", mat, i] as const), ...TREES.map(i => ["farTree", i] as const),
+  ];
+  for (let stage = 0; stage <= 5; stage++) recipes.push(["belfry", stage]);
+  for (const recipe of recipes) {
+    const grids = gridsOf(recipe);
+    if (Array.isArray(grids)) {
+      for (const [grid, , y = 0] of grids) check(grid, y, () => JOBS.shape(recipe, true), 1, y);
+    } else check(grids, 0, () => JOBS.shape(recipe, true));
+  }
+  for (const shop of shops) check(workshop(styleOf(shop)), 0, () => JOBS.workshop(styleOf(shop), shop.color, false, true));
+  for (const lot of OUTDOOR.lots) if (!lot.built) {
+    for (const grid of [site(lot.width, lot.height), siteBoard(lot.width, lot.height)]) check(grid, 0, () => JOBS.site(lot.width, lot.height, true));
+  }
+  const flags = ["bunting", BUNTING.length, BUNTING.sag] as const;
+  for (const { at: [, y] } of BUNTINGS) check(gridOf(flags), y, () => JOBS.shape(flags, true, y));
+  for (const up of [true, false]) {
+    const bird = ["gull", up] as const;
+    for (const [, , , y] of GULLS) check(gridOf(bird), y, () => JOBS.shape(bird));
+  }
+}, 60000);

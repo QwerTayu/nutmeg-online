@@ -1,3 +1,4 @@
+import { EYE_HEIGHT } from "../view3d";
 import type { Ramp } from "@nutmeg/shared";
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, type Vector3 } from "three";
 import { type Cull, Grid, type VoxelGroup, type VoxelMaterials, color, createMaterials, solidify } from "../voxel/grid";
@@ -156,11 +157,11 @@ const KINDS = ["solid", "glow", "pane"] as const;
 // 格子 1 つを、町に置く形の頂点にする。whole が true なら全部、数ならその高さを超える部分だけ裏側も残す。
 // rest が true なら、逆に、残さなかった面のうち、近くから見上げると見えるものだけにする（自分の目線で足す分）。"all" なら、残した面も合わせて返す。
 // "far" は "all" と同じ面を残し、遠くの木で見分けられない角の陰を省いて四角を大きくまとめる。
-export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number = false, hide?: Cull, rest: boolean | "all" | "far" = false): PackedShape {
+export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number = false, hide?: Cull, rest: boolean | "all" | "far" = false, y = 0): PackedShape {
   // 全部の面を残す形には、足す分がない。
   if (whole === true && rest === true) return { parts: [], faces: 0, bulk: bulkOf(grid) };
   // trim は四角ごとに 4 頂点を読むので、継ぎ目を除くときも頂点を共有しない。
-  const materials = createMaterials(), group = solidify(grid, materials, hide, false, rest === "far");
+  const materials = createMaterials(), group = solidify(grid, materials, hide, false, { flat: rest === "far", bottomAbove: rest ? EYE_HEIGHT - y : Infinity });
   const open = whole === true || typeof rest === "string" ? null : openCells(grid), air = rest ? airCells(grid) : null, parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
@@ -215,7 +216,7 @@ export type GridPiece = readonly [grid: Grid, x?: number, y?: number, z?: number
 export function packPieces(pieces: readonly GridPiece[], rest = false): PackedShape {
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   const shapes = pieces.map(([grid, x = 0, y = 0, z = 0, turn = 0, hide]) => {
-    const c = Math.cos(turn), s = Math.sin(turn), shape = packShape(grid, {}, false, hide, rest);
+    const c = Math.cos(turn), s = Math.sin(turn), shape = packShape(grid, {}, false, hide, rest, y);
     const parts = shape.parts.map(part => {
       const { position: p, normal: n } = part, position = new Float32Array(p);
       for (let i = 0; i < p.length; i += 4) {

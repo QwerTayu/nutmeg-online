@@ -535,7 +535,7 @@ export class TownWorld {
     this.root.add(lines);
     this.place(() => builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
       hang(unpackShape(packed, materials), line => line.layers.enable(CASTER_LAYER));
-      this.later(lines, along, () => builder("shape", ["bunting", BUNTING.length, BUNTING.sag], true), packed => hang(unpackShape(packed, materials), eyesOnly));
+      this.later(lines, along, () => builder("shape", ["bunting", BUNTING.length, BUNTING.sag], true, BUNTING.height), packed => hang(unpackShape(packed, materials), eyesOnly));
     }, along);
     // 町の外の丘と、そこに立つ家と木。家と木の場所は丘と一緒に届くが、形は場所によらないので、丘と一緒に頼んでおく。
     const farHouse = HOUSES.map((mat, i) => ["farHouse", mat, i] as const), farTree = TREES.map(i => ["farTree", i] as const);

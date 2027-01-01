@@ -43,13 +43,13 @@ const buried: Cull = (_x, z, _nx, _ny, nz) => z === 0 && nz < 0;
 // 町の物の形は、最後に rest を渡すと、斜め上から見えないので捨てた面だけを返す（shape.ts の packShape）。
 export const JOBS = {
   // 掲示板は、押すとカメラが正面から寄る（client/src/display3d/board-pose.ts）ので、下を向いた面も残す。
-  shape: (recipe: Recipe, rest = false): PackedShape => {
+  shape: (recipe: Recipe, rest = false, height = 0): PackedShape => {
     const grids = gridsOf(recipe);
     if (Array.isArray(grids)) return packPieces(grids, rest);
     // 鴎は飛ぶ高さによって見上げる。案内所は旗の下端だけ。図書館のドームの下面は内側に隠れる。
     const [kind] = recipe;
     const whole = kind === "office" ? EYE : kind === "board" || kind === "gull";
-    return packShape(grids, {}, whole, undefined, rest);
+    return packShape(grids, {}, whole, undefined, rest, height);
   },
   // たくさん置く物の、自分の目線で見る形。近くでは、斜め上から見えない面も合わせた形にし、遠くの木は粗い形にする。粗い形は、coarse 倍に広げて置く。
   around: (recipe: Recipe): { readonly near: PackedShape; readonly far: PackedShape | null; readonly coarse: number } => {
