@@ -5,7 +5,7 @@ import { drawMarket } from "./market";
 import { drawArena } from "./arena";
 import { drawTavern } from "./tavern";
 import { avatarIcon } from "./avatar";
-import { picture } from "./lookout3d/picture";
+import { loadPicture, picture } from "./lookout3d/picture";
 import { upstairs } from "./lookout3d/controls";
 import { listenForWalk, keyPath, tapPath } from "./keys";
 import {
@@ -304,6 +304,7 @@ export class TownScene extends Phaser.Scene {
     this.sail(me, now);
     this.minimap.show(this.town.members, this.town.you, now);
     const origin = this.originOf(this.here.id);
+    if (this.here.id === "belfry") loadPicture();
     if (this.top) {
       this.top.frame(delta);
       this.top.talk(upstairs(this.town, now), this.town, now);

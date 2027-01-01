@@ -115,6 +115,7 @@ async function screen(port: number) {
   if (is3D) {
     check(await page.evaluate("town3d.info().triangles > 100000 && town3d.fog()?.far === 5600"), "遠景と町を描く");
   } else {
+    check(await page.waitFor('document.querySelector(".lookout-drag").style.backgroundImage'), "一周分の絵を出す");
     check(await page.evaluate(`(async () => {
       const image = new Image();
       image.src = getComputedStyle(document.querySelector(".lookout-drag")).backgroundImage.slice(5, -2);

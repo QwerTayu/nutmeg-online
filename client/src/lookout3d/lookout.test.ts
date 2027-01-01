@@ -191,6 +191,7 @@ class El extends EventTarget {
 function page() {
   const body = new El(), win = new EventTarget(), opened = { panel: "" };
   vi.stubGlobal("window", win);
+  vi.stubGlobal("Image", class { complete = false; });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.stubGlobal("document", { body, createElement: () => new El(), querySelector: (selector: string) => (opened.panel && selector.includes(opened.panel) ? {} : null) });
   const point = (on: EventTarget, type: string, x: number, at: number) => {
@@ -311,4 +312,36 @@ test("見晴らし台で送ったスタンプを、名前と絵の行にして�
   shown(216);
   expect(rows[0]!.children[1]).toBe(first);
   expect(shown(100 + STAMP_SHOWN_MS)).toEqual([["旅人　海が見える"]]);
+});
+
+test("2D の階段の部屋で一周分の絵を先に読み、読めなければ、見晴らし台にいるまま読み直す", async () => {
+  // ほかのテストで読みかけた絵を忘れさせる。
+  vi.resetModules();
+  const { TownScene } = await import("../town-scene"), { RETRY_MS, loadPicture, picture } = await import("./picture");
+  page();
+  const asked: { src?: string; complete: boolean; naturalWidth: number }[] = [];
+  vi.stubGlobal("Image", class { complete = false; naturalWidth = 0; constructor() { asked.push(this); } });
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const { town } = visitor(4);
+  const scene = Object.assign(Object.create(TownScene.prototype), {
+    town: { ...town, you: null, members: new Map() }, here: mapOf(town.layout, "belfry" as MapId), drawnShops: town.workshops,
+    avatars: new Map(), origins: new Map(), sail: nothing, minimap: { show: nothing }, cameras: { main: {} },
+  }) as { update(time: number, delta: number): void };
+  scene.update(0, 16);
+  scene.update(16, 16);
+  expect(asked.map(({ src }) => src)).toEqual(["/lookout.webp"]);
+  const parent = new El(), view = picture(parent as unknown as HTMLElement, nothing), { style } = parent.children[0]!;
+  asked[0]!.complete = true;
+  vi.advanceTimersByTime(RETRY_MS - 1);
+  view.frame(16);
+  expect(asked).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  view.frame(16);
+  expect(asked).toHaveLength(2);
+  expect(style.backgroundImage).toBeUndefined();
+  Object.assign(asked[1]!, { complete: true, naturalWidth: 6144 });
+  view.frame(16);
+  expect(style.backgroundImage).toBe("url(/lookout.webp)");
+  expect(loadPicture()).toBe(true);
+  vi.useRealTimers();
 });
