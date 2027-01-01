@@ -677,6 +677,8 @@ export class TownWorld {
       },
       // 頼んだ形が全部置けたか。置けたら、組み立てにかかったミリ秒（まだなら null）。
       ready: () => (this.pending === 0 ? (this.readyAfter ?? null) : null),
+      // 塗ってある、窓の灯りと、街灯のにじみ（出していなければ 0）と、光だまりの明るさ。
+      glow: () => ({ pane: this.materials.pane.emissiveIntensity, ...this.lamplight.painted() }),
       // 区画ごとの、建っている物。shape は建て方の印、at は真ん中（ボクセル）、opacity は濃さ。
       lots: () => [...this.slots].map(([name, { shape, standing }]) => ({
         name, shape, at: standing === undefined ? null : [standing.group.position.x, standing.group.position.z], opacity: standing === undefined ? null : this.veil.opacity(standing.veiled),

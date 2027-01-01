@@ -76,7 +76,11 @@ export const is3D = town === "3d";
 export function selectTown() {
   if (!is3D && town !== "2d") throw new Error("TOWN には 2d か 3d を指定する");
   console.log(`${town.toUpperCase()} の町で確かめる`);
-  return (origin: string) => new URL(is3D ? "/" : "/?town3d=0", origin).href;
+  return (origin: string) => (is3D ? townAt(origin) : new URL("/?town3d=0", origin).href);
+}
+// 光の時刻（日本時間）を決めて開く 3D の町の URL。決めないと、打つ時刻で画面の明るさと影が変わる。
+export function townAt(origin: string, at = "2026-06-21T12:00"): string {
+  return new URL(`/?at=${at}`, origin).href;
 }
 
 // check-town3d と同じく、ヘッドレスの Chrome でも WebGL を使う。

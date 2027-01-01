@@ -9,7 +9,7 @@ import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
 import { SAY_SHOWN_MS, STAMP_SHOWN_MS } from "../shared/src/talk.ts";
 import { mapOf, withBuildings, workshopId, workshopLayout } from "../shared/src/town-map.ts";
 import { MOORED_MS, OUTBOUND_MS, SAIL_MS, STEP_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
-import { Page, type Point, withChrome } from "./browser.ts";
+import { Page, type Point, townAt, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
 import { localD1 } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
@@ -22,6 +22,8 @@ import { OUTDOOR, TOWN } from "./town.ts";
 // 2D の画面を確かめるスクリプト（check:stick など）には付けない。付けると、2 つ目のタブが返らないことがあった。
 const WEBGL_FLAGS = ["--enable-unsafe-swiftshader", "--use-angle=swiftshader", "--ignore-gpu-blocklist"];
 const url = process.env.TOWN3D_URL ?? "http://localhost:5173";
+// 画面を開く URL。いつ打っても昼の光で見る。
+const townUrl = townAt(url);
 // ほかの人が町につなぐ先（wrangler dev）。
 const ws = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 // 画面を PNG にして書くフォルダ。入れたときだけ書く（書く画面は README の「確かめる」）。
@@ -41,7 +43,7 @@ async function open(page: Page, name: string, touch = false): Promise<string> {
     await page.send("Network.setCookie", { name: cookie, value, url, httpOnly: true, sameSite: "Lax" });
   }
   if (touch) await page.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-  await page.loading(() => page.send("Page.navigate", { url: url }));
+  await page.loading(() => page.send("Page.navigate", { url: townUrl }));
   check((await page.next("snapshot", 15000)) !== undefined, `${name}: 町に入る`);
   return me;
 }
@@ -100,11 +102,11 @@ async function switchesTown(port: number): Promise<void> {
   await shot(page, "menu");
   await press();
   check(await flat(), "押すと、2D の町の画面で開く");
-  await page.loading(() => page.send("Page.navigate", { url }));
+  await page.loading(() => page.send("Page.navigate", { url: townUrl }));
   check((await flat()) && (await other()) === "3D の町で開く", "次に開いたときも 2D のままで、メニューから 3D に戻せる");
   // 2 つのタブで開いていると、2D を選んだあとに、もう片方のタブが 3D の町に入った印を書くことがある。
   await page.evaluate('localStorage.setItem("nutmeg-online:came-to-town3d", "1")');
-  await page.loading(() => page.send("Page.navigate", { url }));
+  await page.loading(() => page.send("Page.navigate", { url: townUrl }));
   check((await flat()) && (await page.evaluate<boolean>('localStorage.getItem("nutmeg-online:came-to-town3d") === null')), "2D の町で開くと、次からは船の画面を出さない");
   await press();
   check(await canWalk(page), "3D の町に戻る");
@@ -140,22 +142,22 @@ async function readsAhead(port: number): Promise<void> {
   const askedToLogIn = () => page.waitFor('!document.getElementById("login").hidden', 15000);
   // 前の確かめで入った人のログインと、3D の町に入った印を消してから始める。
   await page.send("Storage.clearDataForOrigin", { origin: new URL(url).origin, storageTypes: "cookies,local_storage" });
-  await go(url);
+  await go(townUrl);
   check((await askedToLogIn()) && (await read()).town3d === null, "ログインしていない人には、3D のファイルを読ませない", await read());
   await open(page, "前にも来た人");
   check(await page.waitFor("typeof window.drawnAt === 'number'", 30000), "前にも来た人: 3D の町を描き始める");
   const first = await read();
   check(first.town3d !== null && first.town3d >= first.answered, "初めての端末では、ログインの返事が来てから 3D のファイルを読む", first);
-  await go(url);
+  await go(townUrl);
   await page.waitFor("typeof window.drawnAt === 'number'", 30000);
   const again = await read();
   check(again.town3d !== null && again.town3d < again.answered, "前に 3D の町に入った端末では、ログインの返事を待つ間に読み始める", again);
   await go(new URL("/?town3d=0", url).href);
   check((await page.waitFor("window.town3d === undefined && typeof window.avatarsOnScreen === 'function'", 30000)) && (await read()).town3d === null, "?town3d=0 で開いた人には、読ませない", await read());
   await page.send("Network.clearBrowserCookies");
-  await go(url);
+  await go(townUrl);
   await askedToLogIn();
-  await go(url);
+  await go(townUrl);
   check((await askedToLogIn()) && (await read()).town3d === null, "ログインが切れていたら、次に開いたときからは、先に読まない", await read());
   await page.loading(() => page.send("Page.navigate", { url: "about:blank" }));
 }
@@ -221,7 +223,7 @@ async function loadingScreen(port: number): Promise<void> {
   const page = await Page.open(port, "about:blank"), town = freshTown();
   const inject = async (source: string) => ((await page.send("Page.addScriptToEvaluateOnNewDocument", { source })) as { identifier: string }).identifier;
   const eject = (identifier: string) => page.send("Page.removeScriptToEvaluateOnNewDocument", { identifier });
-  const go = (to = url) => page.loading(() => page.send("Page.navigate", { url: to }));
+  const go = (to = townUrl) => page.loading(() => page.send("Page.navigate", { url: to }));
   const signIn = async (memberId: string, name: string) => {
     for (const [cookie, value] of [[SESSION_COOKIE, signedSession({ memberId, login: "octocat", name })], [DEV_TOWN_COOKIE, town]] as const) {
       await page.send("Network.setCookie", { name: cookie, value, url, httpOnly: true, sameSite: "Lax" });

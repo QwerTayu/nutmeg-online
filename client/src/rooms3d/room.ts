@@ -86,6 +86,11 @@ export class Room {
     this.shine(light);
   }
 
+  // 確かめるときに読む、窓の外の色と、点の光の強さの和。
+  painted(): { readonly glass: string; readonly glow: number } {
+    return { glass: this.glass.color.getHexString(), glow: this.glows.reduce((sum, { light }) => sum + light.intensity, 0) };
+  }
+
   // 窓の外の色・窓の灯り・点の光を、時刻の光にする。透かした材質も一緒に替える。
   shine({ mid, pane, lamp }: Light): void {
     lamps(this.voxels, pane);

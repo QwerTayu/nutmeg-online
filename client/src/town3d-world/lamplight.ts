@@ -69,5 +69,7 @@ export function lamplight() {
     grounds.push(ground);
     return Object.assign(ground, { lightMap, lightMapIntensity: lamp * POOL_LIGHT });
   };
-  return { halos, lit, shine };
+  // 確かめるときに読む（world.ts の report）。
+  const painted = () => ({ halo: halos.visible ? halos.material.opacity : 0, pool: grounds[0]?.lightMapIntensity ?? 0 });
+  return { halos, lit, shine, painted };
 }
