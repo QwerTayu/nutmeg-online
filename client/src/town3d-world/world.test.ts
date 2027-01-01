@@ -1,6 +1,6 @@
 import type { TownScreen } from "../town-screen";
 import { OUTDOOR, type PaletteName, TOWN, type Workshop, colorHex, withBuildings } from "@nutmeg/shared";
-import { type BufferGeometry, CanvasTexture, Color, DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
+import { type BufferGeometry, CanvasTexture, Color, DirectionalLight, InstancedMesh, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NOON, daylight } from "../daylight";
 import { cameraOffset, worldOf } from "../view3d";
@@ -572,7 +572,7 @@ describe("港の船", () => {
 });
 
 describe("自分の目線で足す、省いた面", () => {
-  const isRest = ({ job }: Queued) => job.at(-1) === true && ["shape", "workshop", "site"].includes(job[0]);
+  const isRest = ({ job }: Queued) => job[0] === "around" || (job.at(-1) === true && ["shape", "workshop", "site"].includes(job[0]));
   const rests = (root: Object3D) => meshes(root).filter(({ layers }) => layers.mask === 1 << EYES_LAYER);
   // 名前の区画に建っている物の、省いた面。
   const restsOf = (world: TownWorld, name: string) => rests(world["slots"].get(name)!.standing!.group);
@@ -600,6 +600,28 @@ describe("自分の目線で足す、省いた面", () => {
     world.fillIn();
     expect(queue).toHaveLength(0);
     expect(world.filledIn).toBe(true);
+  });
+
+  test("省いた面は、遠くの物の分を描かない。小物は、自分の目線の間だけ、その形に替わる", async () => {
+    const { world, scene, build, finishAll } = town(), [x, z] = centerOf(OUTDOOR.lots.find(({ name }) => name === "工房 4")!), camera = new PerspectiveCamera(74, 390 / 844, 2, 9000);
+    build(shop);
+    await finishAll();
+    world.fillIn();
+    await finishAll();
+    const [rest] = restsOf(world, "工房 4"), stand = (away: number, sharp?: number) => {
+      camera.position.set(x, 24, z + away);
+      camera.lookAt(x, 24, z);
+      camera.updateMatrixWorld();
+      world.frame(camera, undefined, 0.016, sharp);
+    };
+    const trees = () => meshes(scene).filter(part => part instanceof InstancedMesh && part.visible && part.layers.mask === 1).length;
+    stand(100, 400);
+    expect(rest!.visible).toBe(true);
+    const gazing = trees();
+    stand(900, 400);
+    expect(rest!.visible).toBe(false);
+    stand(100);
+    expect(trees()).not.toBe(gazing);
   });
 
   test("切り替えたあとに建て替わった工房には、新しい形の分を付け、前の分は片付ける", async () => {

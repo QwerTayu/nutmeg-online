@@ -30,6 +30,11 @@ export const eyesFov = (aspect: number): number => Math.max(58, 74 - 14 * Math.m
 // share だけ自分の目線に寄ったときの画角。
 export const fovAt = (aspect: number, share: number): number => MathUtils.lerp(FOV, eyesFov(aspect), share);
 
+// 1 ボクセルが、画面の CSS の px でこれより小さくなる距離では、遠くの物を粗い形で描く。
+const FINE = 1.4;
+// 縦の画角 fov（度）、高さ height の画面で、ボクセルの形を見分けられる距離。
+export const sharpness = (fov: number, height: number): number => height / (2 * Math.tan((fov * MathUtils.DEG2RAD) / 2)) / FINE;
+
 export class Eyes {
   // ユーザーが、自分の目線を選んでいるか。見晴らし台などで使えない間も、覚えておく。
   wanted = false;

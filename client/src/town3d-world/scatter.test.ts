@@ -1,7 +1,7 @@
 import { BoxGeometry, Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, PerspectiveCamera, Vector3 } from "three";
 import { expect, test } from "vitest";
 import type { Placement } from "../voxel/grid";
-import { EYES_LAYER, Scatter, matrixOf } from "./scatter";
+import { Scatter, matrixOf } from "./scatter";
 
 // 20×20 に並べた箱を、画面に映る分だけ描く。
 const AT: Placement[] = Array.from({ length: 400 }, (_, i) => [(i % 20) * 40, 0, Math.floor(i / 20) * 40, i, 1]);
@@ -73,15 +73,27 @@ test("カメラが止まっている間に物を半透明にしたら、まと�
   expect(sent.subarray(0, all.length * 16)).toEqual(mesh.instanceMatrix.array.subarray(0, all.length * 16));
 });
 
-test("あとから足した省いた面は、自分の目線の層だけに入り、影を落とさず、同じ物と一緒に並ぶ", () => {
-  const { scatter, mesh } = boxes(), frustum = frustumAt(100, 100);
+test("自分の目線では、近くの物は全部の面のある形で、遠くの物は 2 倍にした粗い形で、1 回ずつ描く。上から見ると、元の形に戻る", () => {
+  const { scatter, mesh, drawn } = boxes(), frustum = frustumAt(100, 100), eye = new Vector3(100, 200, 300);
   scatter.cull(frustum, true);
-  const geometry = new BoxGeometry(10, 10, 10);
-  scatter.fillIn(new Group().add(Object.assign(new Mesh(geometry, new MeshLambertMaterial()), { castShadow: true })));
-  // カメラが止まったままでも、次のフレームで並ぶ。
+  const all = drawn(), shape = () => new Group().add(Object.assign(new Mesh(new BoxGeometry(10, 10, 10), new MeshLambertMaterial()), { castShadow: true }));
+  // 自分の目線の形が届く前は、元の形で描く。
+  scatter.cull(frustum, true, { eye, sharp: 250 });
+  expect(drawn()).toEqual(all);
+  scatter.fillIn(shape(), shape(), 2);
+  // カメラが止まったままでも、次のフレームで替わる。
+  scatter.cull(frustum, false, { eye, sharp: 250 });
+  const [near, far] = scatter.group.children.slice(-2) as [InstancedMesh, InstancedMesh], matrix = new Matrix4(), at = new Vector3();
+  const places = (from: InstancedMesh) => Array.from({ length: from.count }, (_, k) => {
+    from.getMatrixAt(k, matrix);
+    return { away: at.setFromMatrixPosition(matrix).distanceTo(eye), size: matrix.getMaxScaleOnAxis() };
+  });
+  expect([mesh.visible, near.visible, far.visible, near.castShadow, far.castShadow]).toEqual([false, true, true, false, false]);
+  expect(near.count + far.count).toBe(all.length);
+  const radius = Math.hypot(5, 5, 5);
+  for (const { away, size } of places(near)) expect(away - radius <= 250 && Math.abs(size - 1) < 1e-6).toBe(true);
+  for (const { away, size } of places(far)) expect(away - radius > 250 && Math.abs(size - 2) < 1e-6).toBe(true);
   scatter.cull(frustum, false);
-  const added = scatter.group.children.at(-1) as InstancedMesh;
-  expect(added.geometry).toBe(geometry);
-  expect([added.count, added.visible, added.castShadow, added.layers.mask]).toEqual([mesh.count, true, false, 1 << EYES_LAYER]);
-  expect(added.instanceMatrix).toBe(mesh.instanceMatrix);
+  expect(drawn()).toEqual(all);
+  expect([mesh.visible, near.visible, far.visible]).toEqual([true, false, false]);
 });

@@ -201,6 +201,8 @@ export const CELL = TILE * 2;
 export const OUTSKIRTS = 30 * CELL;
 // 区画（描くかをまとめて決める単位）の、柱の数。
 const BLOCK = 8;
+// 町の丘の縁から離れた区画は、この数の柱ごとにまとめる。面が少ないので、自分の目線で遠くまで見るときに描く回数を減らす方がよい。
+const WIDE_BLOCK = 32;
 // 見本の丘の色 4 つのうち、#7dad52 と #5f9449 は design-tokens にないので、草の素材のいちばん近い段で代える。
 const HILL_TONES = ["grass:2.25", "grass:2", "grass:1.75", "grass:3"] as const;
 // 町の外の、海でないところか。町の西の下と南は海。x と z は柱の左上の角。
@@ -234,8 +236,14 @@ export function outskirts(): Outskirts {
   // 草の絵に掛ける色。絵は、町の草の色を白とした明るさの半分で描いてある。
   const tone = (name: string) => color(name).multiplyScalar(2);
   const tones = HILL_TONES.map(tone), plain = tone(HILL_BASE), x0 = -OUTSKIRTS, z0 = -OUTSKIRTS, across = (SIZE + OUTSKIRTS * 2) / CELL, down = (OUTSKIRTS + 44 * TILE) / CELL;
+  type Block = Record<"position" | "normal" | "uv" | "colors" | "index", number[]> & { readonly cliff: boolean };
+  const open = new Map<string, Block>();
   for (let bz = 0; bz < down; bz += BLOCK) for (let bx = 0; bx < across; bx += BLOCK) {
-    const position: number[] = [], normal: number[] = [], uv: number[] = [], colors: number[] = [], index: number[] = [];
+    const cliff = z0 + bz * CELL < HILL_ROWS * TILE && z0 + (bz + BLOCK) * CELL > (HILL_ROWS - 5) * TILE;
+    const key = cliff ? `${bx} ${bz}` : `広 ${Math.floor(bx / WIDE_BLOCK)} ${Math.floor(bz / WIDE_BLOCK)}`;
+    const block = open.get(key) ?? { cliff, position: [], normal: [], uv: [], colors: [], index: [] };
+    open.set(key, block);
+    const { position, normal, uv, colors, index } = block;
     const quad = (corners: readonly (readonly [number, number, number])[], n: readonly [number, number, number], c: { r: number; g: number; b: number }) => {
       const at = position.length / 3;
       for (const [x, y, z] of corners) {
@@ -264,7 +272,8 @@ export function outskirts(): Outskirts {
       if (out > 170 && r > 0.95) homes.push([x + CELL / 2, h, z + CELL / 2, hash(z, x) > 0.7 ? 0.35 : 0, 4]);
       else if (out > 25 && r < (wood > 0.55 ? 0.5 : 0.07)) trees.push([x + CELL * hash(x, z, 5), h, z + CELL * hash(x, z, 6), r * 20, 3 + hash(x, z, 7) * 1.5]);
     }
-    if (index.length) blocks.push({ cliff: z0 + bz * CELL < HILL_ROWS * TILE && z0 + (bz + BLOCK) * CELL > (HILL_ROWS - 5) * TILE, position: new Float32Array(position), normal: new Int8Array(normal), uv: new Float32Array(uv), color: new Float32Array(colors), index: new Uint16Array(index) });
   }
+  for (const { cliff, position, normal, uv, colors, index } of open.values())
+    if (index.length) blocks.push({ cliff, position: new Float32Array(position), normal: new Int8Array(normal), uv: new Float32Array(uv), color: new Float32Array(colors), index: new Uint16Array(index) });
   return { blocks, homes, trees };
 }

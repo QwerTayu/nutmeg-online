@@ -23,6 +23,51 @@ export function boundsOf(shape: Group): Sphere {
   return all;
 }
 
+// 1 回で描く分の並び。行列は変わらないので、並びが前と違うところだけを GPU に送る。
+class Row {
+  readonly matrices: InstancedBufferAttribute;
+  readonly meshes: InstancedMesh[] = [];
+  // matrices の行列が、何番目の物のものか。
+  private readonly order: Int32Array;
+  private count = 0;
+  private first = -1;
+
+  constructor(private readonly all: readonly Matrix4[]) {
+    this.matrices = new InstancedBufferAttribute(new Float32Array(all.length * 16), 16);
+    this.order = new Int32Array(all.length).fill(-1);
+  }
+  // まとめて描く部品を足す。どの部品も、同じ行列の並びを使う。
+  add({ geometry, material, receiveShadow }: Mesh): InstancedMesh {
+    const mesh = Object.assign(new InstancedMesh(geometry, material, 0), { receiveShadow, frustumCulled: false, visible: false });
+    mesh.instanceMatrix = this.matrices;
+    this.meshes.push(mesh);
+    return mesh;
+  }
+  begin(): void {
+    this.count = 0;
+    this.first = -1;
+  }
+  push(i: number): void {
+    const n = this.count++;
+    if (this.order[n] === i) return;
+    if (this.first < 0) this.first = n;
+    this.order[n] = i;
+    this.all[i]!.toArray(this.matrices.array, n * 16);
+  }
+  end(): void {
+    const { count, first, matrices } = this;
+    for (const mesh of this.meshes) {
+      mesh.count = count;
+      mesh.visible = count > 0;
+    }
+    if (first < 0) return;
+    matrices.addUpdateRange(first * 16, (count - first) * 16);
+    matrices.needsUpdate = true;
+  }
+}
+// 自分の目線で見ているときの、目の場所と、ボクセルの形を見分けられる距離。
+export type Gaze = { readonly eye: Vector3; readonly sharp: number };
+
 // 同じ形をたくさん置く。画面に映る分だけを、1 回でまとめて描く。
 // three.js の InstancedMesh は、全部を描くか何も描かないかなので、映るものの行列だけを前に詰めて、数を減らす。
 export class Scatter {
@@ -31,24 +76,28 @@ export class Scatter {
   readonly veiled: readonly Veiled[];
   private readonly matrices: readonly Matrix4[];
   private readonly spheres: readonly Sphere[];
+  // 置いた大きさ。
+  private readonly sizes: readonly number[];
   // 今、まとめて描かずに 1 つだけ別に描いている（半透明の）もの。
   private readonly apart = new Map<number, { readonly group: Group; readonly fade: (opacity: number) => void }>();
-  private readonly meshes: InstancedMesh[];
-  private readonly shown: InstancedBufferAttribute;
-  // shown の行列が、何番目の物のものか。
-  private readonly order: Int32Array;
+  // 斜め上から見る形の並び。
+  private readonly above: Row;
+  // 自分の目線で見る形の並び（fillIn）。near は近くの物、far は遠くの粗い物。
+  private near: Row | undefined;
+  private far: Row | undefined;
+  // 前に並べたときに、自分の目線の形を使ったか。
+  private gazed = false;
   // 別に描くものが変わって、並べ直しが要るか。
   private stale = true;
 
   constructor(private readonly shape: VoxelGroup, bulk: Bulk, at: readonly Placement[], { shadow = true } = {}) {
     this.matrices = at.map(matrixOf);
+    this.sizes = at.map(([, , , , scale = 1]) => scale);
     const bounds = boundsOf(shape);
     this.spheres = this.matrices.map(m => bounds.clone().applyMatrix4(m));
-    this.shown = new InstancedBufferAttribute(new Float32Array(at.length * 16), 16);
-    this.order = new Int32Array(at.length).fill(-1);
+    this.above = new Row(this.matrices);
     const parts = shape.children.filter(child => child instanceof Mesh);
-    this.meshes = parts.map(part => this.together(part));
-    this.group.add(...this.meshes);
+    this.group.add(...parts.map(part => this.above.add(part)));
     // 影の絵には、画面に映らないものも全部入れる。
     if (shadow) for (const part of parts) {
       if (!part.castShadow) continue;
@@ -70,43 +119,39 @@ export class Scatter {
     }));
   }
 
-  // まとめて描く部品を 1 つ作る。どの部品も、同じ行列の並びを使う。
-  private together({ geometry, material, receiveShadow }: Mesh): InstancedMesh {
-    const mesh = Object.assign(new InstancedMesh(geometry, material, 0), { receiveShadow, frustumCulled: false });
-    mesh.instanceMatrix = this.shown;
-    return mesh;
-  }
-
-  // 省いた面を足す。自分の目線では半透明にしないので、1 つずつ別に描く方（fade）には足さない。
-  fillIn(rest: Group): void {
-    const added = rest.children.filter(child => child instanceof Mesh).map(part => eyesOnly(this.together(part)));
-    this.meshes.push(...added);
-    this.group.add(...added);
+  // 自分の目線で見る形を足す。自分の目線では半透明にしないので、1 つずつ別に描く方（fade）には足さない。
+  // near は、斜め上から見えない面も合わせた形。far は、coarse 倍に広げて置く粗い形。
+  fillIn(near: Group, far: Group | null, coarse = 1): void {
+    const row = (shape: Group, matrices: readonly Matrix4[]) => {
+      const made = new Row(matrices);
+      for (const part of shape.children) if (part instanceof Mesh) this.group.add(made.add(part));
+      return made;
+    };
+    this.near = row(near, this.matrices);
+    this.far = far === null ? undefined : row(far, this.matrices.map(m => m.clone().scale(new Vector3(coarse, coarse, coarse))));
     this.stale = true;
   }
 
-  // 画面に映るものだけを並べ直す。毎フレーム呼ぶ。moved は、前に呼んだときからカメラが動いたか。
-  // 行列は変わらないので、並びが前と違うときだけ GPU に送る。放置して立っている間は、何も計算せず、何も送らない。
-  cull(frustum: Frustum, moved: boolean): void {
-    if (!moved && !this.stale) return;
+  // 画面に映るものだけを並べ直す。毎フレーム呼ぶ。moved は、前に呼んだときからカメラが動いたか。gaze は、自分の目線で見ているときだけ渡す。
+  // 放置して立っている間は、何も計算せず、何も送らない。
+  cull(frustum: Frustum, moved: boolean, gaze?: Gaze): void {
+    const { above, near, far } = this, gazing = gaze !== undefined && near !== undefined;
+    if (!moved && !this.stale && gazing === this.gazed) return;
     this.stale = false;
-    let n = 0, first = -1;
+    this.gazed = gazing;
+    above.begin();
+    near?.begin();
+    far?.begin();
     this.spheres.forEach((sphere, i) => {
       if (this.apart.has(i) || !frustum.intersectsSphere(sphere)) return;
-      if (this.order[n] !== i) {
-        if (first < 0) first = n;
-        this.order[n] = i;
-        this.matrices[i]!.toArray(this.shown.array, n * 16);
-      }
-      n++;
+      if (!gazing) above.push(i);
+      // 大きくして置いた物は、その分、遠くからでもボクセルの形が分かる。
+      else if (far !== undefined && sphere.center.distanceTo(gaze.eye) - sphere.radius > gaze.sharp * this.sizes[i]!) far.push(i);
+      else near!.push(i);
     });
-    for (const mesh of this.meshes) {
-      mesh.count = n;
-      mesh.visible = n > 0;
-    }
-    if (first < 0) return;
-    this.shown.addUpdateRange(first * 16, (n - first) * 16);
-    this.shown.needsUpdate = true;
+    above.end();
+    near?.end();
+    far?.end();
   }
 
   private fade(i: number, opacity: number): void {

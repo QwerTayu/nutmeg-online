@@ -3,7 +3,7 @@ import { describe, expect, test } from "vitest";
 import { Grid, color, createMaterials, hash, solidify } from "../voxel/grid";
 import { ELEVATION, FOV } from "../view3d";
 import { workshop } from "./buildings";
-import { BULK, type PackedShape, blockedAt, bulkOf, joinShapes, unpackShape, packShape } from "./shape";
+import { BULK, type PackedShape, blockedAt, bulkOf, coarsened, joinShapes, unpackShape, packShape } from "./shape";
 import { JOBS, guildRamp } from "./shapes";
 
 type Three = readonly [number, number, number];
@@ -81,6 +81,23 @@ describe("省いた面だけを作る（自分の目線で足す分）", () => {
   });
   test("全部の面を残す形（掲示板）では、何も返さない", () => {
     expect(rest(new Grid(0, 0, 0, 5, 9, 5).box(0, 4, 0, 5, 9, 5, "lime:2"), true).parts).toEqual([]);
+  });
+  test("全部を合わせた形は、斜め上の分と省いた分の和になる", () => {
+    const g = workshop({ kind: "shop", level: 2, mat: "ochre", seed: 2 }), all = facesOf(packShape(g, {}, false, undefined, "all"));
+    expect([...all].sort()).toEqual([...facesOf(packShape(g)), ...facesOf(rest(g))].sort());
+  });
+  test("粗い格子は、2 ボクセル角を、いちばん多い色の 1 つにまとめる。半分より空いたところは空きにする", () => {
+    const g = new Grid(-3, 0, 0, 4, 5, 3).box(-2, 0, 0, 1, 3, 3, "lime:2").box(-2, 0, 0, -2, 0, 1, "lime:1").set(4, 5, 3, "lime:2"), coarse = coarsened(g, 2);
+    expect([coarse.min, coarse.size]).toEqual([[-2, 0, 0], [5, 3, 2]]);
+    expect(Array.from({ length: 5 }, (_, i) => coarse.names[coarse.get(i - 2, 0, 0)])).toEqual([null, "lime:2", "lime:2", null, null]);
+    expect(coarse.get(2, 2, 1)).toBe(0);
+  });
+  test("遠くの木の面は、近くの木の 6 分の 1 より少ない", () => {
+    for (const recipe of [["tree", 0], ["cypress"]] as const) {
+      const { near, far } = JOBS.around(recipe);
+      expect(far!.faces).toBeLessThan(near.faces / 6);
+    }
+    expect(JOBS.around(["lamp"]).far).toBeNull();
   });
   test("閉じた部屋の内側は、どこからも見えないので作らない。窓を開けると作る", () => {
     const room = () => new Grid(0, 0, 0, 9, 9, 9).box(0, 0, 0, 9, 9, 9, "lime:2").cut(1, 1, 1, 8, 8, 8);

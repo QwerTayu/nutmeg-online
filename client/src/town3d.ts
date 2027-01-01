@@ -40,7 +40,7 @@ import type { TownConnection } from "./connection";
 import { Daylight, NOON, askedTime, hazeOf } from "./daylight";
 import { element } from "./element";
 import { Display3D } from "./display3d/display";
-import { Eyes, SPIN_SPEED, fovAt, nearOf, yawFromDoor } from "./eyes3d/eyes";
+import { Eyes, SPIN_SPEED, fovAt, nearOf, sharpness, yawFromDoor } from "./eyes3d/eyes";
 import { Horizon } from "./eyes3d/horizon";
 import { listenForLook } from "./eyes3d/look";
 import { EyesSwitch } from "./eyes3d/switch";
@@ -402,7 +402,7 @@ export class Town3D {
       this.world.sync(this.town.layout, this.town.workshops, view);
     }
     // 掲示板に寄っている間と、自分の目線の間は、自分を見せなくてよいので、半透明にした物を元に戻し、丘の穴も閉じる。
-    this.world.frame(this.camera, this.display.reading || eyes.share > 0 ? undefined : feet, seconds);
+    this.world.frame(this.camera, this.display.reading || eyes.share > 0 ? undefined : feet, seconds, eyes.share > 0 ? sharpness(this.camera.fov, size.height) : undefined);
     // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋には自分の床があるので隠す。
     if (this.ground !== undefined) this.ground.visible = !roomed && !(this.here.id === OUTDOOR.id && this.world.paved);
     this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);

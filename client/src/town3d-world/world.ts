@@ -155,6 +155,9 @@ export class TownWorld {
   private whole = false;
   // 省いた面を、まだ頼んでいない（頼んでできなかった）物。建て替えた物は外す。
   private readonly bare = new Map<Object3D, Ask>();
+  // 1 つだけ置いた物に足した、省いた面。遠くの物の分は描かない（frame）。
+  private readonly rests = new Map<Object3D, Mesh[]>();
+  private readonly middle = new Vector3();
   // 頼んだ省いた面のうち、まだ届いていない数。
   private filling = 0;
   // 町を隠している間に町が変わり、影の絵が古くなったか。
@@ -261,12 +264,12 @@ export class TownWorld {
   // 町を建て終えて、頼んだ省いた面も全部届いたか。できなかった物は待たない。
   get filledIn(): boolean { return this.whole && this.built && this.filling === 0; }
   // 置いた物 group の、省いた面を頼む口。ask で頼み、届いたら use で足す。届く前に建て替えていたら、使わない。
-  private later(group: Object3D, spots: readonly Spot[], ask: () => Promise<PackedShape>, use: (rest: Group) => void): void {
+  private later<T>(group: Object3D, spots: readonly Spot[], ask: () => Promise<T>, use: (packed: T) => void): void {
     const job: Ask = {
       spots,
       start: () => {
         this.filling++;
-        void ask().then(packed => { if (group.parent !== null) use(unpackShape(packed, this.materials)); }, (error: unknown) => {
+        void ask().then(packed => { if (group.parent !== null) use(packed); }, (error: unknown) => {
           console.error(error);
           if (group.parent !== null) this.bare.set(group, job);
         }).finally(() => { this.filling--; });
@@ -277,7 +280,12 @@ export class TownWorld {
   }
   // 1 つだけ置いた物の、省いた面。片付け（drop）と半透明（fader）は、ほかの部品と同じ group の中の Mesh として受ける。
   private fillStanding({ group }: Standing, spots: readonly Spot[], ask: () => Promise<PackedShape>): void {
-    this.later(group, spots, ask, rest => { for (const part of [...rest.children]) if (part instanceof Mesh) group.add(eyesOnly(part)); });
+    this.later(group, spots, ask, packed => {
+      const parts = unpackShape(packed, this.materials).children.filter(part => part instanceof Mesh).map(eyesOnly);
+      if (parts.length === 0) return;
+      group.add(...parts);
+      this.rests.set(group, parts);
+    });
   }
 
   // 鐘楼を、その段の形にする（0〜5）。今と同じ段なら何もしない。形が届いたら差し替わる。
@@ -391,7 +399,8 @@ export class TownWorld {
   }
 
   // カメラを決めたあと、描く前に、毎フレーム呼ぶ。feet は自分の足元（屋外にいないときと、自分を見せなくてよいときは undefined）。
-  frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number): void {
+  // sharp は、自分の目線で見ているときの、ボクセルの形を見分けられる距離。
+  frame(camera: PerspectiveCamera, feet: Vector3 | undefined, seconds: number, sharp?: number): void {
     if (!this.root.visible) return;
     if (!this.calm.matches) this.time += seconds;
     this.water.tick(this.time);
@@ -401,7 +410,12 @@ export class TownWorld {
     this.view.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const moved = !this.view.equals(this.seen);
     if (moved) this.frustum.setFromProjectionMatrix(this.seen.copy(this.view));
-    for (const scatter of this.scatters) scatter.cull(this.frustum, moved);
+    for (const scatter of this.scatters) scatter.cull(this.frustum, moved, sharp === undefined ? undefined : { eye: camera.position, sharp });
+    // 軒の下などの省いた面は、遠くではほとんど線にしか見えない。
+    if (sharp !== undefined) for (const parts of this.rests.values()) for (const part of parts) {
+      const { center, radius } = part.geometry.boundingSphere!;
+      part.visible = part.localToWorld(this.middle.copy(center)).distanceTo(camera.position) - radius < sharp;
+    }
     if (this.pending === 0 && this.slots.size > 0 && !this.warmed) this.warm(camera);
   }
 
@@ -521,7 +535,7 @@ export class TownWorld {
     this.root.add(lines);
     this.place(() => builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
       hang(unpackShape(packed, materials), line => line.layers.enable(CASTER_LAYER));
-      this.later(lines, along, () => builder("shape", ["bunting", BUNTING.length, BUNTING.sag], true), rest => hang(rest, eyesOnly));
+      this.later(lines, along, () => builder("shape", ["bunting", BUNTING.length, BUNTING.sag], true), packed => hang(unpackShape(packed, materials), eyesOnly));
     }, along);
     // 町の外の丘と、そこに立つ家と木。家と木の場所は丘と一緒に届くが、形は場所によらないので、丘と一緒に頼んでおく。
     const farHouse = HOUSES.map((mat, i) => ["farHouse", mat, i] as const), farTree = TREES.map(i => ["farTree", i] as const);
@@ -589,8 +603,9 @@ export class TownWorld {
     const scatter = new Scatter(unpackShape(packed, cut ? this.cutMaterials : this.materials), packed.bulk, at, { shadow });
     this.root.add(scatter.group);
     this.scatters.push(scatter);
-    // 丘の穴は自分の目線では開けないので、省いた面は、どれもふつうの材質でよい。
-    this.later(scatter.group, at.map(([x, , z]) => small(x, z)), () => this.builder("shape", recipe, true), rest => scatter.fillIn(rest));
+    // 丘の穴は自分の目線では開けないので、どれもふつうの材質でよい。
+    const { materials } = this;
+    this.later(scatter.group, at.map(([x, , z]) => small(x, z)), () => this.builder("around", recipe), ({ near, far, coarse }) => scatter.fillIn(unpackShape(near, materials), far && unpackShape(far, materials), coarse));
     if (veil) for (const thing of scatter.veiled) this.veil.add(thing);
   }
 
@@ -616,6 +631,7 @@ export class TownWorld {
   }
   private drop({ group, veiled }: Standing): void {
     this.bare.delete(group);
+    this.rests.delete(group);
     veiled.fade(1);
     this.veil.remove(veiled);
     group.removeFromParent();
