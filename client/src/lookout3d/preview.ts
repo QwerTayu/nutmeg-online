@@ -1,5 +1,5 @@
 import { panorama } from "./panorama";
-import { DAYLIGHT, PALETTE, TOWN, withWorkshops, workshopAt } from "@nutmeg/shared";
+import { DAYLIGHT, PALETTE, TOWN, withBuildings, workshopAt } from "@nutmeg/shared";
 import { Color, DirectionalLight, Fog, HemisphereLight, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { TownWorld, groundwork } from "../town3d-world/world";
 import { controls } from "./controls";
@@ -37,7 +37,7 @@ async function preview() {
     workshopAt({ name, plot: i + 1, kind: i % 3 === 0 ? "TM" : "PJ", members: 4, color: PALETTE[colors[i]!] }, (i % 3) * 10),
   );
   world.showBelfry(5);
-  world.sync(withWorkshops(TOWN, shops), shops);
+  world.sync(withBuildings(TOWN, 5, shops), shops);
   function resize() {
     renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
     renderer.setSize(innerWidth, innerHeight);
