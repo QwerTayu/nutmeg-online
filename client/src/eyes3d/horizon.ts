@@ -35,10 +35,12 @@ export class Horizon {
   }
 
   // 見せている間は、遠い霧を返す。空は、いつもカメラのまわりに置く。
-  show(shown: boolean, eye: Vector3): Fog | undefined {
-    this.root.visible = shown && this.far !== undefined;
-    if (!this.root.visible) return undefined;
-    this.far!.sky.position.copy(eye);
-    return this.far!.fog;
+  show(shown: boolean, eye: Vector3, skyOnly = false): Fog | undefined {
+    const { far } = this;
+    this.root.visible = shown && far !== undefined;
+    if (!shown || !far) return undefined;
+    far.sky.position.copy(eye);
+    for (const part of far.parts) part.visible = !skyOnly || part === far.sky;
+    return skyOnly ? undefined : far.fog;
   }
 }

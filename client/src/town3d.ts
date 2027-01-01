@@ -446,9 +446,10 @@ export class Town3D {
     const far = this.horizon.prepare(this.scenery?.(false), this.daylight.light);
     return far && this.world.filledIn;
   }
-  // 自分の目線でだけ見せるもの（空・遠景・遠い霧・省いた町の面）を、出すか隠す。部屋の中では、空も霧も出さない。カメラを置いたあとに呼ぶ。
+  // カメラを置いたあとに呼ぶ。屋根のない闘技場では、空だけを見せる。
   private seeFar(eyes: boolean): void {
-    const fog = this.horizon.show(eyes && this.here.id === OUTDOOR.id, this.camera.position);
+    const arena = this.here.id === "arena";
+    const fog = this.horizon.show(eyes && (this.here.id === OUTDOOR.id || arena), this.camera.position, arena);
     if (this.outdoor) this.scene.fog = fog ?? this.fog;
     if (eyes) this.camera.layers.enable(EYES_LAYER);
     else this.camera.layers.disable(EYES_LAYER);

@@ -16,6 +16,9 @@ test("空と遠景は初めに 1 回だけ作り、あとは出し入れだけ�
   expect(horizon.prepare(packed, NOON)).toBe(true);
   const parts = [...root!.children];
   expect(parts).toHaveLength(3);
+  expect(horizon.show(true, eye, true)).toBeUndefined();
+  expect(root!.visible).toBe(true);
+  expect(parts.map(p => p.visible)).toEqual([true, false, false]);
   for (let i = 0; i < 5; i++) {
     expect(horizon.show(false, eye)).toBeUndefined();
     expect(root!.visible).toBe(false);
@@ -23,6 +26,7 @@ test("空と遠景は初めに 1 回だけ作り、あとは出し入れだけ�
     horizon.show(true, eye);
   }
   expect(root!.children).toEqual(parts);
+  expect(parts.every(p => p.visible)).toBe(true);
   expect(compile).toHaveBeenCalledOnce();
   const night = daylight(new Date("2026-06-21T13:00:00Z").getTime());
   horizon.shine(night);
