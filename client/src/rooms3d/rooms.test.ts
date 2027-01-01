@@ -1,7 +1,7 @@
 import { belfry } from "./belfry";
 import { library } from "./library";
 import { roomLevels, TOWN, type TownMap, type Workshop, WORLD_SCALE, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
-import { Vector3 } from "three";
+import { Triangle, Vector3 } from "three";
 import { describe, expect, test, vi } from "vitest";
 import { feetAt } from "../town3d-world/relief";
 import { EYE_HEIGHT, VOXELS, cameraDistance, cameraOffset } from "../view3d";
@@ -10,7 +10,7 @@ import { market as marketOutside } from "../town3d-world/market";
 import { Grid } from "../voxel/grid";
 import { market } from "./market";
 import { ceiling } from "./ceiling";
-import { planOf, type RoomOrder } from "./pack";
+import { packExtras, planOf, type RoomOrder } from "./pack";
 import { chair, stool } from "./furniture";
 import { lookOf } from "./room";
 import { type RoomPlan, tavern } from "./rooms";
@@ -239,3 +239,32 @@ test("壁を透かしたり消したりしなければ、体が見えないマ�
   const me = new Vector3(5.5 * VOXELS, 20, 2.5 * VOXELS), to = cameraOffset(Math.PI, cameraDistance(844)).normalize();
   expect(Array.from({ length: 60 }, (_, t) => at(me.x + to.x * t, me.y + to.y * t, me.z + to.z * t)).some(bits => bits !== 0)).toBe(true);
 });
+
+test.each(cases)("%s の床より高い格子は、最下段の全ボクセルに底がある", (_, order) => {
+  const plan = planOf(order), top = ceiling(order, plan);
+  const triangle = new Triangle();
+  for (const part of [...plan.parts, top]) for (const piece of part?.pieces ?? []) {
+    const { grid: { min, size, data } } = piece;
+    const cells = data.subarray(0, size[0] * size[2]).filter(Boolean).length;
+    if (!cells) continue;
+    for (const placement of piece.at) {
+      const [, y, , , scale = 1] = placement, bottom = y + min[1] * scale;
+      if (bottom <= 0) continue;
+      // 隣の物や同じ格子の別の段の面では通らないように、配置ごとに底の面積を調べる。
+      const one = { ...part!, pieces: [{ ...piece, at: [placement] }] };
+      const extra = part === top ? packExtras({ parts: [], glows: [] }, one) : packExtras({ parts: [one], glows: [] });
+      let area = 0;
+      for (const { skins } of extra) for (const { position, normal, index } of skins) {
+        for (let i = 0; i < index.length; i += 3) {
+          const a = index[i]!;
+          if (normal[a * 4 + 1] !== -127 || Math.abs(position[a * 3 + 1]! - bottom) > 0.001) continue;
+          triangle.a.fromArray(position, a * 3);
+          triangle.b.fromArray(position, index[i + 1]! * 3);
+          triangle.c.fromArray(position, index[i + 2]! * 3);
+          area += triangle.getArea();
+        }
+      }
+      expect(area, `${size.join("x")} 高さ ${bottom}`).toBeCloseTo(cells * scale ** 2, 1);
+    }
+  }
+}, 60000);

@@ -39,31 +39,41 @@ export const packRoom = (order: RoomOrder): PackedRoom => pack(planOf(order));
 // 闘技場の柱間の継ぎ目と舞台裏は、目の高さでも見えないので戻さない。
 export function roomExtras(order: RoomOrder): PackedPart[] {
   const plan = planOf(order), top = ceiling(order, plan);
+  return packExtras(plan, top);
+}
+
+export function packExtras(plan: RoomPlan, top?: Part): PackedPart[] {
   const extras: PackedPart[] = [];
   for (const { at, pieces } of plan.parts) {
-    const below = pieces.flatMap(undersides);
+    const below = pieces.flatMap(piece => raised(piece, false));
     if (!below.length) continue;
     const skins = skinsOf(below);
     if (skins.length) extras.push({ at, glass: [], screens: [], skins });
   }
-  if (top) extras.push({ at: top.at, glass: [], screens: [], skins: skinsOf(top.pieces), ceiling: true });
+  if (top) extras.push({ at: top.at, glass: [], screens: [], skins: skinsOf(top.pieces.flatMap(piece => raised(piece, true))), ceiling: true });
   return extras;
 }
 
-function undersides({ grid, at, cull }: Piece): Piece[] {
-  if (!cull) return [];
-  // どの部屋も一番低い床は高さ 0。置き方ごとに、目より上に来る下面だけを残す。
-  const levels = new Map<number, Placement[]>();
+// 一番低い床を高さ 0 とし、格子の座標で床と目の高さが同じ配置をまとめる。
+type Layer = Piece & { readonly bottomAbove?: number };
+function raised({ grid, at, cull }: Piece, ceiling: boolean): Layer[] {
+  const levels = new Map<string, Layer & { at: Placement[] }>();
   for (const placement of at) {
-    const [, y, , , scale = 1] = placement, eye = (EYE_HEIGHT - y) / scale;
-    if (grid.min[1] + grid.size[1] - 1 <= eye) continue;
-    const copies = levels.get(eye) ?? [];
-    copies.push(placement);
-    levels.set(eye, copies);
+    const [, y, , , scale = 1] = placement, floor = -y / scale, eye = (EYE_HEIGHT - y) / scale;
+    // 本体で下面を省かなかった物には、格子の底以外に足す面がない。
+    if (!ceiling && grid.min[1] <= floor && (!cull || grid.min[1] + grid.size[1] - 1 <= eye)) continue;
+    const key = `${floor},${eye}`;
+    let layer = levels.get(key);
+    if (!layer) {
+      // 最下段は solidify が床との高さで決める。他の段は本体が除いた、見上げられる下面だけ。
+      const below: Piece["cull"] = (x, z, nx, ny, nz, h) =>
+        ny >= 0 || (h !== grid.min[1] && (h <= eye || !cull?.(x, z, nx, ny, nz, h)));
+      layer = { grid, at: [], bottomAbove: floor, ...(ceiling ? {} : { cull: below }) };
+      levels.set(key, layer);
+    }
+    layer.at.push(placement);
   }
-  return [...levels].map(([eye, at]) => ({
-    grid, at, cull: (x, z, nx, ny, nz, y) => ny >= 0 || y <= eye || !cull(x, z, nx, ny, nz, y),
-  }));
+  return [...levels.values()];
 }
 
 export const pack = ({ parts, glows }: RoomPlan): PackedRoom => ({
@@ -72,10 +82,10 @@ export const pack = ({ parts, glows }: RoomPlan): PackedRoom => ({
 });
 
 // ひとまとまりの物を、塗り方ごとに 1 つの形にまとめる。描く回数は、中の物の数によらない。
-function skinsOf(pieces: Part["pieces"]): PackedSkin[] {
+function skinsOf(pieces: readonly Layer[]): PackedSkin[] {
   const materials = createMaterials(), shapes = new Map<keyof VoxelMaterials, BufferGeometry[]>();
-  for (const { grid, at, cull } of pieces) {
-    for (const mesh of solidify(grid, materials, cull).children) {
+  for (const { grid, at, cull, bottomAbove = Infinity } of pieces) {
+    for (const mesh of solidify(grid, materials, cull, undefined, { bottomAbove }).children) {
       if (!(mesh instanceof Mesh)) continue;
       const kind = KINDS.find(name => materials[name] === mesh.material)!, list = shapes.get(kind) ?? [];
       shapes.set(kind, list);

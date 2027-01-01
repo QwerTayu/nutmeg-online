@@ -2,7 +2,7 @@ import type { Workshop } from "@nutmeg/shared";
 import { type BufferGeometry, type Material, Raycaster, Mesh, type MeshBasicMaterial, MeshLambertMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Light, NOON, daylight } from "../daylight";
-import { EYE_HEIGHT, cameraOffset } from "../view3d";
+import { cameraOffset } from "../view3d";
 import { accentOf } from "./accent";
 import { type PackedPart, packRoom, roomExtras } from "./pack";
 import { Room, lookOf } from "./room";
@@ -11,9 +11,9 @@ import type { Screen } from "./rooms";
 // 変更前の本体の描画数と三角形（硝子・看板も含む）。追加分は下面だけで、柱間の継ぎ目も含まない。
 test.each([
   ["library", 14, 93230, 6514],
-  ["market", 22, 60798, 5434],
-  ["belfry", 12, 43094, 3792],
-  ["arena", 31, 226338, 24874],
+  ["market", 22, 60798, 6148],
+  ["belfry", 12, 43094, 4196],
+  ["arena", 31, 226338, 33352],
 ] as const)("%s の本体の形を保ち、自分の目線にだけ下面を足す", (order, calls, triangles, below) => {
   const count = (parts: readonly PackedPart[]) => parts.reduce((n, p) =>
     n + 2 * (p.glass.length + Number(!!p.sign)) + p.skins.reduce((sum, s) => sum + s.index.length / 3, 0), 0);
@@ -25,7 +25,7 @@ test.each([
     expect(parts.map(p => p.at)).toContainEqual(part.at);
     for (const skin of part.skins) {
       expect(skin.normal.every((v, k) => k % 4 !== 1 || v === -127)).toBe(true);
-      expect(skin.position.every((v, k) => k % 3 !== 1 || v > EYE_HEIGHT)).toBe(true);
+      expect(skin.position.every((v, k) => k % 3 !== 1 || v > 0)).toBe(true);
     }
   }
 }, 60000);
@@ -72,8 +72,8 @@ describe("Room", () => {
     const shop = (kind: Workshop["kind"], members: number): Workshop => ({
       plot: 4, name: "見本", kind, stage: 1, members, color: "#c25547", built: 0, progress: 0,
     });
-    for (const [order, calls, triangles] of [
-      ["office", 11, 17934], ["tavern", 15, 88670], [shop("PJ", 12), 16, 37584], [shop("TM", 7), 16, 23956],
+    for (const [order, calls, triangles, additions] of [
+      ["office", 11, 17934, 3], ["tavern", 15, 88670, 2], [shop("PJ", 12), 16, 37584, 2], [shop("TM", 7), 16, 23956, 3],
     ] as const) {
       const room = new Room(packRoom(order)), eye = new Vector3(0, 500, 400), me = new Vector3();
       const visible = () => {
@@ -86,11 +86,14 @@ describe("Room", () => {
       expect(base.reduce((sum, m) => sum + m.geometry.index!.count / 3, 0)).toBe(triangles);
       room.look(eye, me);
       const above = visible();
-      room.extend(roomExtras(order));
+      const extras = roomExtras(order);
+      room.extend(extras);
       room.look(eye, me, true);
       const added = visible().filter(m => !base.includes(m));
-      expect(added.length).toBe(2);
-      expect(added.every(m => !m.castShadow)).toBe(true);
+      expect(added.length).toBe(additions);
+      // 海図・工具掛けの底はほかの家具と同じく影を落とす。梁とランタンは落とさない。
+      expect(extras.filter(p => p.ceiling).flatMap(p => p.skins)).toHaveLength(2);
+      expect(added.map(m => m.castShadow)).toEqual(extras.flatMap(p => p.skins.map(s => !p.ceiling && s.kind === "solid")));
       expect(room.painted()).toEqual(light);
       room.look(eye, me);
       expect(visible().map(m => m.id)).toEqual(above.map(m => m.id));
