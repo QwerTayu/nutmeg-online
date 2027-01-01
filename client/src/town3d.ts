@@ -673,13 +673,13 @@ export class Town3D {
       return;
     }
     const { direction } = caster.ray, map = this.here;
-    // 家具の前の面がマスの境にあるので、少し奥のマスを見る。
-    const under = tileAtWorld(wall.x + direction.x / 2, wall.z + direction.z / 2);
-    if (map.walkable(under) && wall.y < (relief?.at(wall.x, wall.z) ?? 0) + SEAT) return this.walkTo(under);
     for (const deep of [0, DOOR_DEPTH, -DOOR_DEPTH]) {
       const tile = tapTarget(map, tileAtWorld(wall.x + direction.x * deep, wall.z + direction.z * deep), this.town.layout);
       if (map.doors.some(door => door.tile.x === tile.x && door.tile.y === tile.y)) return this.walkTo(tile);
     }
+    // 扉でなければ、低い物は、その下のマスを押したと見る。家具の前の面がマスの境にあるので、少し奥のマスを見る。
+    const under = tileAtWorld(wall.x + direction.x / 2, wall.z + direction.z / 2);
+    if (map.walkable(under) && wall.y < (relief?.at(wall.x, wall.z) ?? 0) + SEAT) return this.walkTo(under);
   }
 
   private walkTo(tapped: Tile): void {

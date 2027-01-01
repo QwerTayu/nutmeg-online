@@ -8,7 +8,7 @@ import { Room } from "./rooms3d/room";
 import { Town3D } from "./town3d";
 import { EYES_LAYER } from "./town3d-world/scatter";
 import { feetAt } from "./town3d-world/relief";
-import { EYE_HEIGHT, tileAtWorld } from "./view3d";
+import { EYE_HEIGHT, VOXELS, tileAtWorld } from "./view3d";
 
 // 自分の目線と、歩く操作・扉の出入りのつなぎ。DOM と WebGL の要る所は、何もしない物に置き換える。
 
@@ -118,6 +118,19 @@ test("目線で地面を押すと歩く。手前に壁があれば歩かない�
   expect(press(from, ground)).toBeUndefined();
   wall.layers.set(EYES_LAYER);
   expect(press(from, ground)).toBeUndefined();
+});
+
+test("目線で、部屋の扉の枠の足元を斜めから押しても、隣のマスではなく扉へ歩く", () => {
+  const context = { fillRect: nothing, fillText: nothing, measureText: () => ({ width: 200 }) };
+  vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => context }) });
+  const map = mapOf(TOWN, "tavern"), scene = new Scene(), room = new Room(packRoom("tavern")), door = { x: 11, y: 14 };
+  expect(map.doors.some(({ tile }) => tile.x === door.x && tile.y === door.y)).toBe(true);
+  room.extend(roomExtras("tavern"));
+  scene.add(room.group);
+  scene.updateMatrixWorld(true);
+  const press = presser(map, scene), to = feetAt(map.id, door).add(new Vector3(0, 10, 0.35 * VOXELS));
+  expect(press({ x: 9, y: 14 }, to)).toEqual(door);
+  room.dispose();
 });
 
 test.each([
