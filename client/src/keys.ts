@@ -78,8 +78,12 @@ export const keysBlocked = () => document.querySelector(
   "input:focus, textarea:focus, select:focus, [contenteditable]:focus, dialog[open], :is(#menu,#online-list,#palette):not([hidden]), #loading:not([hidden], .gone)",
 );
 
+// 自分の目線での操作。on の間は、左右の矢印キーで歩かずに向きを変える（spin。右が 1、左が -1、離したら 0）。ジョイスティックは左半分だけにする。
+export type EyesKeys = { readonly on: () => boolean; readonly spin: (by: number) => void };
+const spins = new Map([["ArrowLeft", -1], ["ArrowRight", 1]]);
+
 // paused の間は、押したままのキーとジョイスティックを離したことにし、歩くキーをブラウザに渡す。
-export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean, paused: () => boolean = () => false): () => void {
+export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean, paused: () => boolean = () => false, eyes: EyesKeys = { on: () => false, spin: () => {} }): () => void {
   const controller = new AbortController();
   let owner: "keys" | "stick" | undefined;
   const update = (source: "keys" | "stick", step?: Tile) => {
@@ -88,11 +92,21 @@ export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: Po
     turn(step);
   };
   const blocked = () => paused() || keysBlocked();
-  const resetStick = listenForStick(step => update("stick", step), blocked, onMonitor, controller.signal);
+  const resetStick = listenForStick(step => update("stick", step), blocked, onMonitor, controller.signal, eyes.on);
   let keys: readonly string[] = [];
+  // 最後に伝えた、歩く向きと、回る向き。
+  let walking: Tile | undefined, spinning = 0;
+  const tell = () => {
+    const on = eyes.on(), step = direction(on ? keys.filter(key => !spins.has(key)) : keys), by = (on && spins.get(keys.findLast(key => spins.has(key)) ?? "")) || 0;
+    if (by !== spinning) eyes.spin(spinning = by);
+    if (step?.x === walking?.x && step?.y === walking?.y) return;
+    walking = step;
+    update("keys", step);
+  };
   const release = () => {
     resetStick();
     keys = [];
+    tell();
     update("keys");
   };
   const handle = (event: KeyboardEvent) => {
@@ -102,10 +116,8 @@ export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: Po
     if (!directions.has(event.code)) return;
     event.preventDefault();
     if (event.repeat) return;
-    const before = direction(keys);
     keys = changeKeys(keys, event.code, pressed);
-    const after = direction(keys);
-    if (before?.x !== after?.x || before?.y !== after?.y) update("keys", after);
+    tell();
   };
   const guard = () => { if (blocked()) release(); };
   const observer = new MutationObserver(guard);

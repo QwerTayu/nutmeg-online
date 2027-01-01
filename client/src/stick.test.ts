@@ -60,6 +60,38 @@ test("案内を端末ごとに一度だけ出す", () => {
   expect(firstHint(storage)).toBe(false);
 });
 
+test("自分の目線では、左半分に触れた指だけで歩く。右半分の指が先でもよい", () => {
+  const canvas = Object.assign(new EventTarget(), { setPointerCapture() {}, hasPointerCapture: () => false, getBoundingClientRect: () => ({ left: 0, width: 390 }) });
+  const base = { hidden: true, style: {}, clientWidth: 116, querySelector: () => ({ style: {}, offsetWidth: 46 }) };
+  vi.stubGlobal("document", { querySelector: (selector: string) => selector === "#game canvas" ? canvas : selector === "#stick" ? base : {} });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const controller = new AbortController();
+  let split = true;
+  try {
+    const turn = vi.fn();
+    listenForStick(turn, () => false, () => false, controller.signal, () => split);
+    const touch = (type: string, clientX: number, isPrimary: boolean) =>
+      canvas.dispatchEvent(Object.assign(new Event(type), { pointerType: "touch", pointerId: isPrimary ? 1 : 2, isPrimary, clientX, clientY: 400 }));
+    touch("pointerdown", 300, true);
+    expect(base.hidden).toBe(true);
+    touch("pointerdown", 100, false);
+    expect(base.hidden).toBe(false);
+    touch("pointermove", 120, false);
+    touch("pointermove", 200, true);
+    touch("pointerup", 120, false);
+    expect(turn.mock.calls).toEqual([[right], [undefined]]);
+    // 上から見ている間は、今までどおり、1 本目の指ならどこでも。
+    split = false;
+    touch("pointerdown", 100, false);
+    expect(base.hidden).toBe(true);
+    touch("pointerdown", 300, true);
+    expect(base.hidden).toBe(false);
+  } finally {
+    controller.abort();
+    vi.unstubAllGlobals();
+  }
+});
+
 test.each([[195, 422], [2, 3]])("指を置いた (%i, %i) を中心にし、離すと止まる", (clientX, clientY) => {
   const canvas = Object.assign(new EventTarget(), { setPointerCapture() {}, hasPointerCapture: () => false });
   const base = { hidden: true, style: {}, clientWidth: 116, querySelector: () => ({ style: {}, offsetWidth: 46 }) };

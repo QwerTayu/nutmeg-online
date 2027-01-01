@@ -33,6 +33,42 @@ test("歩けない間に入ると、押したままの向きを離し、矢印�
   stop();
 });
 
+test("自分の目線では、左右の矢印で向きを変え、上下と W・S・A・D で歩く。欄を開くと、どちらも離したことになる", () => {
+  const page = new EventTarget(), doc = new EventTarget();
+  const part = () => Object.assign(new EventTarget(), { hidden: true, style: {}, querySelector: () => ({ style: {} }), hasPointerCapture: () => false });
+  const parts: Record<string, unknown> = { "#game canvas": part(), "#stick": part(), "#stick-hint": part() };
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("document", Object.assign(doc, { body: {}, querySelector: (selector: string) => parts[selector] ?? null }));
+  let paused = false, on = true;
+  const told: unknown[] = [], stop = listenForWalk(step => { told.push(step ?? "止まる"); }, () => false, () => paused, { on: () => on, spin: by => { told.push(by); } });
+  const key = (type: string, code: string) => { page.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, repeat: false })); };
+  const since = () => told.splice(0);
+  key("keydown", "ArrowUp");
+  key("keydown", "ArrowRight");
+  expect(since()).toEqual([{ x: 0, y: -1 }, 1]);
+  key("keydown", "ArrowLeft");
+  key("keyup", "ArrowLeft");
+  key("keyup", "ArrowRight");
+  expect(since()).toEqual([-1, 1, 0]);
+  key("keydown", "KeyD");
+  expect(since()).toEqual([{ x: 1, y: -1 }]);
+  key("keydown", "ArrowLeft");
+  paused = true;
+  doc.dispatchEvent(new Event("focusin"));
+  expect(since()).toEqual([-1, 0, "止まる"]);
+  paused = false;
+  // 回している間に上からの見え方に戻っても、離したら回るのをやめる。
+  key("keydown", "ArrowLeft");
+  on = false;
+  key("keyup", "ArrowLeft");
+  expect(since()).toEqual([-1, 0]);
+  key("keydown", "ArrowRight");
+  expect(since()).toEqual([{ x: 1, y: 0 }]);
+  stop();
+});
+
 test("船の画面（client/loading/）が町を隠している間は、キーで歩いたり話したりできない", () => {
   let shown = true;
   vi.stubGlobal("document", { querySelector: (selector: string) => (shown && selector.includes("#loading:not([hidden], .gone)") ? {} : null) });
