@@ -27,6 +27,7 @@ import {
 import { type Light, NOON } from "../daylight";
 import { type Relief, VOXELS, worldOf } from "../view3d";
 import { type Placement, type VoxelMaterials, color, createMaterials, lamps } from "../voxel/grid";
+import { NEWS_GLOW } from "../voxel/news";
 import { siteBoardAt } from "./buildings";
 import { type Builder, makeBuilder } from "./builder";
 import { caravel } from "./harbor";
@@ -61,6 +62,14 @@ const CENTER = new Vector3(SIZE / 2, 0, SIZE / 2);
 const KEEL = -18;
 // 船の甲板の上の面。船体の底から測る（harbor.ts の caravel）。
 const DECK = 20;
+
+// 自分で光る材質の名前ごとの、時刻の光での明るさ。札（sign）と掲示板（news）は、夜に裏からでも字が読める明るさまで光らせる。
+const SIGN_GLOW = 0.35;
+const GLOW: Readonly<Record<string, (light: Light) => number>> = {
+  pane: ({ pane }) => pane,
+  sign: ({ lamp }) => lamp * SIGN_GLOW,
+  news: ({ lamp }) => Math.max(NEWS_GLOW, lamp * SIGN_GLOW),
+};
 
 // 1 つだけ置いた物。
 type Standing = { readonly group: Group; readonly veiled: Veiled };
@@ -306,7 +315,9 @@ export class TownWorld {
   // 半透明にした写しは、元の材質とは別に明るさを持つので、置いてある物を見て回る。
   private brighten(root: Object3D): void {
     root.traverse(part => {
-      if (part instanceof Mesh && part.material instanceof MeshLambertMaterial && part.material.name === "pane") part.material.emissiveIntensity = this.light.pane;
+      if (!(part instanceof Mesh) || !(part.material instanceof MeshLambertMaterial)) return;
+      const glow = GLOW[part.material.name];
+      if (glow !== undefined) part.material.emissiveIntensity = glow(this.light);
     });
   }
 
@@ -374,7 +385,7 @@ export class TownWorld {
     for (const { geometry, material } of kinds.values()) {
       const faint = faintOf(material, 1), point = new BufferGeometry();
       for (const [name, { itemSize, normalized }] of Object.entries(geometry.attributes)) point.setAttribute(name, new BufferAttribute(new Float32Array(itemSize), itemSize, normalized));
-      if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = blank;
+      if (faint instanceof MeshLambertMaterial && faint.map !== null) faint.map = faint.emissiveMap = blank;
       this.spare.add(new Mesh(point, faint));
     }
   }
@@ -585,7 +596,10 @@ export class TownWorld {
         dropLabel(slot.sign);
       }
       slot.sign = slot.write();
-      if (slot.sign !== undefined) standing?.group.add(slot.sign);
+      if (slot.sign !== undefined) {
+        this.brighten(slot.sign);
+        standing?.group.add(slot.sign);
+      }
       if (opacity < 1) standing?.veiled.fade(opacity);
     };
     const fresh = slot.shape !== shape, renamed = slot.label !== label;

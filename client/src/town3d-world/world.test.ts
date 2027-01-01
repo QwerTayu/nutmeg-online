@@ -1,9 +1,10 @@
 import type { TownScreen } from "../town-screen";
-import { OUTDOOR, TOWN, type Workshop, withBuildings } from "@nutmeg/shared";
-import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
+import { OUTDOOR, type PaletteName, TOWN, type Workshop, colorHex, withBuildings } from "@nutmeg/shared";
+import { CanvasTexture, Color, DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NOON, daylight } from "../daylight";
 import { cameraOffset, worldOf } from "../view3d";
+import { NEWS_GLOW, newsFace } from "../voxel/news";
 import { BOARD, centerOf } from "./places";
 import { SIZE, feetAt } from "./relief";
 import { CASTER_LAYER } from "./scatter";
@@ -100,6 +101,30 @@ test("半透明にした建物の窓の灯りも、半透明のまま時刻に�
   expect(faint()).toEqual([DUSK.pane]);
   world.shine(NIGHT);
   expect(faint()).toEqual([NIGHT.pane]);
+});
+
+test("夜は、札と掲示板の字が、光の当たらない裏からでも読める。昼の見え方は変わらない", async () => {
+  const { world, scene, build, finishAll } = town();
+  world.board.add(newsFace(new CanvasTexture(document.createElement("canvas"))));
+  build(shop);
+  await finishAll();
+  const glows = (name: string) => [...new Set(meshes(scene).filter(({ material }) => material.name === name).map(({ material }) => material.emissiveIntensity))];
+  expect([glows("sign"), glows("news")]).toEqual([[0], [NEWS_GLOW]]);
+  world.shine(NIGHT);
+  const [glow] = glows("sign");
+  expect([glows("sign"), glows("news")]).toEqual([[glow], [glow]]);
+  // 夜に貼り替えた看板も、同じ明るさで光る。
+  build({ ...shop, name: "若葉" });
+  expect(glows("sign")).toEqual([glow]);
+  // 北を向いた面に届くのは、空と地面の照り返しだけ。字と地の、明るさの比を測る。
+  const sky = NIGHT.skyC.clone().add(NIGHT.gnd).multiplyScalar(NIGHT.hemi / 2 / Math.PI), bright = (name: PaletteName) => {
+    const { r, g, b } = new Color(colorHex(name));
+    return 0.2126 * r * (sky.r + glow!) + 0.7152 * g * (sky.g + glow!) + 0.0722 * b * (sky.b + glow!);
+  };
+  for (const [ink, board] of [["cream-light", "wood-deep"], ["board-ink", "board-wood"]] as const) {
+    const [low, high] = [bright(ink), bright(board)].sort((a, b) => a - b);
+    expect((high! + 0.05) / (low! + 0.05), ink).toBeGreaterThan(4);
+  }
 });
 
 test("鐘楼の扉が開いても通常の建物を重ねて置かない", () => {
