@@ -129,6 +129,11 @@ describe("省いた面だけを作る（自分の目線で足す分）", () => {
     expect(facesOf(rest(room())).has(face([4, 9, 4], [0, -1, 0]))).toBe(false);
     expect(facesOf(rest(room().cut(4, 4, 9, 5, 5, 9))).has(face([4, 9, 4], [0, -1, 0]))).toBe(true);
   });
+  test("床のない箱の内側は、地面に置けば作らない。浮かせて置けば、下から見えるので作る", () => {
+    const box = new Grid(0, 0, 0, 9, 9, 9).box(0, 0, 0, 9, 9, 9, "lime:2").cut(1, 0, 1, 8, 8, 8), lid = face([4, 9, 4], [0, -1, 0]);
+    expect(packShape(box, {}, false, undefined, true).faces).toBe(0);
+    expect(facesOf(packShape(box, {}, false, undefined, true, 40)).has(lid)).toBe(true);
+  });
   test("斜め上の分と合わせると、どの高さからどの向きに見ても、当たる面が必ずある。同じ面は重ならない", () => {
     const g = workshop({ kind: "shop", level: 3, mat: "ochre", seed: 2 }), kept = facesOf(packShape(g)), more = facesOf(rest(g));
     expect([...more].filter(key => kept.has(key))).toEqual([]);

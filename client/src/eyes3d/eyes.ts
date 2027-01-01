@@ -1,4 +1,4 @@
-import { type Point, type TownMap, distance } from "@nutmeg/shared";
+import { type Motion, type Point, type TownMap, distance, tileOf, walkEndsAt } from "@nutmeg/shared";
 import { MathUtils, Vector3 } from "three";
 import { ease } from "../display3d/board-pose";
 import { EYE_HEIGHT, FOV, type Pose, VOXELS, cameraOffset } from "../view3d";
@@ -100,6 +100,16 @@ export class Eyes {
     eye.sub(cameraOffset(yaw, pose.distance, pose.elevation, offset));
     return pose;
   }
+}
+
+// 扉へ歩くとき、扉の真ん中のこれだけ手前で目を止める（ボクセル。歩く速さで 0.03 秒）。
+// 真ん中まで進むと、扉の面が近い面（nearOf）より手前に来て、建物の向こうが抜けて見える。
+export const DOOR_STOP = 3;
+// now に、目をどの時刻の場所に置くか。扉に着く直前だけ、now より前になる。
+export function eyesTime(map: TownMap, motion: Motion, now: number): number {
+  const end = tileOf(motion.path.at(-1) ?? motion.path[0]);
+  if (!map.doors.some(({ tile }) => tile.x === end.x && tile.y === end.y)) return now;
+  return Math.min(now, walkEndsAt(motion) - (DOOR_STOP / (motion.speed * VOXELS)) * 1000);
 }
 
 // 扉をくぐって map の at に着いたときの、扉を背にした向き（yaw）。中に入れば部屋の奥、外に出れば外。from から来られる扉がなければ undefined。

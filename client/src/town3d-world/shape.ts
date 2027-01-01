@@ -56,7 +56,8 @@ export function openCells({ size: [w, h, d], data }: Pick<Grid, "size" | "data">
 }
 
 // 面が接する空きのうち、外から、どの向きに進んでも届かないところには 0 を、届くところには 1 を入れる。並びは Grid の data と同じ。
-export function airCells({ size: [w, h, d], data }: Pick<Grid, "size" | "data">): Uint8Array {
+// grounded なら、地面に置く形と見て、格子の底からは入らない。床のない建物の壁と屋根の内側は、地面にふさがれて、どこからも見えない。
+export function airCells({ size: [w, h, d], data }: Pick<Grid, "size" | "data">, grounded = false): Uint8Array {
   const air = new Uint8Array(data.length), layer = w * d, stack: number[] = [];
   const reach = (i: number) => {
     if (data[i] || air[i]) return;
@@ -64,7 +65,7 @@ export function airCells({ size: [w, h, d], data }: Pick<Grid, "size" | "data">)
     stack.push(i);
   };
   for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
-    if (x === 0 || y === 0 || z === 0 || x === w - 1 || y === h - 1 || z === d - 1) reach((y * d + z) * w + x);
+    if (x === 0 || (y === 0 && !grounded) || z === 0 || x === w - 1 || y === h - 1 || z === d - 1) reach((y * d + z) * w + x);
   }
   while (stack.length) {
     const i = stack.pop()!, x = i % w, z = Math.floor(i / w) % d;
@@ -162,7 +163,7 @@ export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number =
   if (whole === true && rest === true) return { parts: [], faces: 0, bulk: bulkOf(grid) };
   // trim は四角ごとに 4 頂点を読むので、継ぎ目を除くときも頂点を共有しない。
   const materials = createMaterials(), group = solidify(grid, materials, hide, false, { flat: rest === "far", bottomAbove: rest ? EYE_HEIGHT - y : Infinity });
-  const open = whole === true || typeof rest === "string" ? null : openCells(grid), air = rest ? airCells(grid) : null, parts: PackedPart[] = [];
+  const open = whole === true || typeof rest === "string" ? null : openCells(grid), air = rest ? airCells(grid, y + grid.min[1] <= 0) : null, parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
     const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint, typeof whole === "number" ? whole : Infinity, air);

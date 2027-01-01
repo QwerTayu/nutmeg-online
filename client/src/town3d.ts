@@ -40,7 +40,7 @@ import type { TownConnection } from "./connection";
 import { Daylight, NOON, askedTime, hazeOf } from "./daylight";
 import { element } from "./element";
 import { Display3D } from "./display3d/display";
-import { Eyes, SPIN_SPEED, fovAt, nearOf, sharpness, yawFromDoor } from "./eyes3d/eyes";
+import { Eyes, SPIN_SPEED, eyesTime, fovAt, nearOf, sharpness, yawFromDoor } from "./eyes3d/eyes";
 import { Horizon } from "./eyes3d/horizon";
 import { listenForLook } from "./eyes3d/look";
 import { EyesSwitch } from "./eyes3d/switch";
@@ -375,7 +375,7 @@ export class Town3D {
     this.minimap.show(this.town.members, this.town.you, now);
     // 船で着く人は、降りるまで船の上に描く。自分が乗っていれば、カメラも船を追う。
     const riders = this.display.sail(me, now, this.loading.over), aboard = this.town.you === null ? null : riders.get(this.town.you);
-    const feet = aboard?.feet ?? (me && feetAt(me.map, positionAt(me.motion, now)));
+    const feet = aboard?.feet ?? (me && feetAt(me.map, positionAt(me.motion, this.eyes.on ? eyesTime(this.here, me.motion, now) : now)));
     if (feet !== undefined) this.focus.copy(this.feet.copy(feet)).y += FOCUS_HEIGHT;
     const { eyes } = this, goal = this.turns * TURN;
     eyes.advance(time, seconds, { ready: this.prepareEyes(), open: this.canSwitch, calm: this.calm.matches });

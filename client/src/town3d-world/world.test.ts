@@ -575,7 +575,7 @@ describe("港の船", () => {
 });
 
 describe("自分の目線で足す、省いた面", () => {
-  test("港の横画面は 99 万三角形まで。ほかの場所でも描画回数と三角形の最大を増やさない", async () => {
+  test("描画回数と三角形の、8 方向の最大を増やさない。いちばん多い港の横画面で 90 万三角形", async () => {
     const { world, scene, shadowMap, build, finishAll } = town();
     world.showBelfry(0);
     build({ ...shop, members: 12 }, { ...shop, plot: 8, kind: "TM", members: 7 });
@@ -590,12 +590,12 @@ describe("自分の目線で足す、省いた面", () => {
     shadowMap.needsUpdate = false;
 
     // check-eyes.ts と同じ入口・画角・順番。町と遠景を数え、住人と影の更新は含めない。
-    // [描画回数, 三角形] は変更前の 8 方向の最大。港の横だけ 1,102,382 から下げる。
+    // [描画回数, 三角形] は、測った 8 方向の最大。
     for (const [name, x, y, tall, wide] of [
-      ["広場", 30, 27, [61, 429566], [83, 650310]],
-      ["港", 28, 43, [75, 720790], [101, 990000]],
-      ["酒場", 10, 27, [78, 585068], [109, 854954]],
-      ["図書館", 36, 23, [61, 563380], [89, 851960]],
+      ["広場", 30, 27, [61, 362382], [83, 551468]],
+      ["港", 28, 43, [75, 610464], [101, 902788]],
+      ["酒場", 10, 27, [77, 498106], [109, 722124]],
+      ["図書館", 36, 23, [61, 475332], [89, 733166]],
     ] as const) for (const [w, h, [calls, triangles]] of [[390, 844, tall], [844, 390, wide]] as const) {
       const camera = new PerspectiveCamera(eyesFov(w / h), w / h, 2, 9000);
       camera.layers.enable(EYES_LAYER);

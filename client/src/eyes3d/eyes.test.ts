@@ -1,8 +1,8 @@
-import { OUTDOOR, TOWN, withBuildings } from "@nutmeg/shared";
+import { type Motion, OUTDOOR, TOWN, distance, positionAt, walkEndsAt, withBuildings } from "@nutmeg/shared";
 import { Matrix4, Vector3 } from "three";
 import { expect, test } from "vitest";
-import { ELEVATION, FOV, type Pose, cameraOffset } from "../view3d";
-import { EYE_HEIGHT, Eyes, PREPARE_LIMIT, eyesFov, fovAt, nearOf, yawFromDoor } from "./eyes";
+import { ELEVATION, FOV, type Pose, VOXELS, cameraOffset } from "../view3d";
+import { DOOR_STOP, EYE_HEIGHT, Eyes, PREPARE_LIMIT, eyesFov, eyesTime, fovAt, nearOf, yawFromDoor } from "./eyes";
 
 const feet = new Vector3(460, 5, 300), above: Pose = { focus: feet.clone().setY(11), yaw: 0.7, elevation: ELEVATION, distance: 600 };
 const eyeOf = ({ focus, yaw, distance, elevation }: Pose) => focus.clone().add(cameraOffset(yaw, distance, elevation));
@@ -102,4 +102,14 @@ test("どの扉でも、くぐった先では、すぐ後ろが扉になる向�
   }
   expect(doors).toBeGreaterThan(10);
   expect(yawFromDoor(OUTDOOR, "nowhere" as never, { x: 20, y: 20 })).toBeUndefined();
+});
+
+test("扉へ歩くときだけ、扉の真ん中のすぐ手前で目を止める", () => {
+  const { tile } = OUTDOOR.doors[0]!, from = { x: tile.x, y: tile.y + 3 };
+  const walk = (to: typeof tile): Motion => ({ path: [from, to], startedAt: 1000, speed: 4 });
+  const toDoor = walk(tile), end = walkEndsAt(toDoor);
+  expect(eyesTime(OUTDOOR, toDoor, 1200)).toBe(1200);
+  expect(distance(positionAt(toDoor, eyesTime(OUTDOOR, toDoor, end - 1)), tile) * VOXELS).toBeCloseTo(DOOR_STOP);
+  const beside = walk({ x: tile.x, y: tile.y + 1 });
+  expect(eyesTime(OUTDOOR, beside, walkEndsAt(beside))).toBe(walkEndsAt(beside));
 });

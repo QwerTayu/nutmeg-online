@@ -1,9 +1,10 @@
-import { type Lot, OUTDOOR, TOWN, type Tile, type TownMap, WORLD_SCALE, type Workshop, holds, isWestWorkshop, mapOf, withBuildings } from "@nutmeg/shared";
+import { type Lot, OUTDOOR, TOWN, type Tile, type TownMap, WORLD_SCALE, type Workshop, clear, holds, isWestWorkshop, mapOf, withBuildings } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import type { Grid, Placement } from "../voxel/grid";
 import { type WorkshopStyle, mirrored, site, siteBoard, workshop } from "./buildings";
-import { SIZE, TILES, floorAt } from "./relief";
+import { SIZE, TILES, feetAt, floorAt } from "./relief";
+import { DOOR_STOP, nearOf } from "../eyes3d/eyes";
 import { EYE_HEIGHT } from "../view3d";
 import { BOATS, BUNTING, BUNTINGS, GULLS, HOUSES, TREES, BOARD, BUILDINGS, TOWER, centerOf, plotOf, scattered } from "./places";
 import { matrixOf } from "./scatter";
@@ -164,6 +165,69 @@ describe("円形闘技場", () => {
     expect(blockedAt(bulk, new Vector3(0, 20, -30), new Vector3(0, 20, -10))).toBeNull();
   });
 });
+
+// 格子の中を目から進み、初めて正面を向けて当たる面（ボクセルと法線）。目がボクセルの中なら、いったん外へ出るまでの面は裏を向いていて、描かれない。
+function faceAhead(grid: Grid, from: Vector3, way: Vector3): string | null {
+  const at = from.toArray(), to = way.toArray(), cell = at.map(Math.floor) as [number, number, number];
+  const next = to.map((w, k) => (w === 0 ? Infinity : ((w > 0 ? cell[k]! + 1 : cell[k]!) - at[k]!) / w)), delta = to.map(w => Math.abs(1 / w));
+  let solid = grid.get(...cell) !== 0;
+  for (let i = 0; i < 900; i++) {
+    const axis = next.indexOf(Math.min(...next));
+    cell[axis]! += Math.sign(to[axis]!);
+    next[axis]! += delta[axis]!;
+    if (cell[1] < grid.min[1]) return null;
+    const now = grid.get(...cell) !== 0;
+    if (now && !solid) return `${cell.join()} ${[0, 1, 2].map(k => (k === axis ? -Math.sign(to[k]!) : 0)).join()}`;
+    solid = now;
+  }
+  return null;
+}
+function unitFaces({ parts }: PackedShape, out = new Set<string>()): Set<string> {
+  for (const { position, normal, index } of parts) for (let k = 0; k < index.length; k += 6) {
+    const corners = [0, 1, 2, 5].map(i => index[k + i]! * 4), n = [0, 1, 2].map(axis => Math.sign(normal[corners[0]! + axis]!));
+    const [xs, ys, zs] = [0, 1, 2].map(axis => {
+      const all = corners.map(at => position[at + axis]!), low = Math.min(...all);
+      return n[axis] ? [n[axis]! > 0 ? low - 1 : low] : Array.from({ length: Math.max(...all) - low }, (_, i) => low + i);
+    }) as [number[], number[], number[]];
+    for (const x of xs) for (const y of ys) for (const z of zs) out.add(`${x},${y},${z} ${n.join()}`);
+  }
+  return out;
+}
+test.each(Object.entries(BUILDINGS).filter(([, [kind]]) => kind !== "arena"))("%s は、歩ける所のどこから見ても抜けがなく、地面にふさがれた内側は作らない", (name, recipe) => {
+  const grid = gridOf(recipe), lot = OUTDOOR.lots.find(l => l.name === name)!, [cx, cz] = centerOf(lot), base = floorAt(cx, cz);
+  const rest = JOBS.shape(recipe, true), faces = unitFaces(rest, unitFaces(JOBS.shape(recipe)));
+  const map = mapOf(TOWN, OUTDOOR.id), doors = map.doors.map(door => door.tile), eyes: Vector3[] = [];
+  // 歩ける所の目の場所。1/4 マスごとに、扉のマスの中（くぼみ・アーチ・軒下）は 1/8 マスごとに見る。
+  for (let y = lot.y - 3; y <= lot.y + lot.height + 2; y += 1 / 8) for (let x = lot.x - 3; x <= lot.x + lot.width + 2; x += 1 / 8) {
+    const spot = { x, y }, door = doors.find(tile => Math.abs(tile.x - x) <= 0.5 && Math.abs(tile.y - y) <= 0.5);
+    if (!clear(map, spot) || (!door && (x % 0.25 || y % 0.25))) continue;
+    // 扉のマスでは、真ん中に着くと中へ移る。斜めに歩いても、目は DOOR_STOP の √2 分の 1 より手前で止まる。
+    const deep = door && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) =>
+      !map.walkable({ x: door.x + dx!, y: door.y + dy! }) && ((x - door.x) * dx! + (y - door.y) * dy!) * TILE > -DOOR_STOP / Math.SQRT2);
+    if (!deep) eyes.push(feetAt(map.id, spot).sub(new Vector3(cx, base - EYE_HEIGHT, cz)));
+  }
+  const missing = new Set<string>();
+  let hits = 0;
+  const way = new Vector3();
+  eyes.forEach((eye, i) => {
+    for (let k = 0; k < 120; k++) {
+      // 全部の向きへ、むらなく。見上げる限度と見下ろす限度（0.7 と 0.9）に、画角の半分を足した範囲。
+      const up = 1 - (k + 0.5) / 60, turn = k * 2.399963 + i;
+      way.set(Math.cos(turn) * Math.sqrt(1 - up * up), up, Math.sin(turn) * Math.sqrt(1 - up * up));
+      // 近い面より手前は描かれない。画面の隅では、真ん中の 1.66 倍（横長の画面）まで離れる。
+      for (const near of [nearOf(1), nearOf(1) * 1.66]) {
+        const face = faceAhead(grid, eye.clone().addScaledVector(way, near), way);
+        if (face === null) continue;
+        hits++;
+        if (!faces.has(face)) missing.add(face);
+      }
+    }
+  });
+  expect(hits).toBeGreaterThan(5000);
+  expect([...missing]).toEqual([]);
+  // 内側を作ると、どの建物も 12,000 を超える。
+  expect(rest.faces).toBeLessThan(7500);
+}, 60_000);
 
 test("町で地面から目より高く浮く格子には最下段の下面がある", () => {
   function check(grid: Grid, height: number, shape: () => PackedShape, scale = 1, offset = 0) {
