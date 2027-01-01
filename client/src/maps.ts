@@ -18,7 +18,7 @@ export function mapOrigins(town: Town): ReadonlyMap<MapId, Point> {
   return origins;
 }
 
-// 全体マップでは扉の前で止まる。町では扉そのものか、入口が一つの建物を押すと中に入る。
+// 建物を押したときの行き先。町では、押したところからいちばん近い扉から中に入る。全体マップ（from を渡す）では、from からいちばん近い扉の前で止まる。
 export function buildingTarget(map: TownMap, tile: Tile, town: Town, from?: Tile): Tile | undefined {
   const lot = map.lots.find(l => l.built && holds(l, tile));
   if (!lot) return;
@@ -26,7 +26,7 @@ export function buildingTarget(map: TownMap, tile: Tile, town: Town, from?: Tile
   const far = (p: Tile) => distance(p, from ?? tile);
   const door = doors.sort((a, b) => far(a.tile) - far(b.tile))[0];
   if (!door) return;
-  if (!from && (doors.length === 1 || far(door.tile) === 0)) return door.tile;
+  if (!from) return door.tile;
   const exit = mapOf(town, door.to.map).doors.find(d => d.to.map === map.id && distance(d.to.tile, door.tile) === 1);
   return exit?.to.tile;
 }

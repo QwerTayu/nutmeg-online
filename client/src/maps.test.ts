@@ -46,9 +46,10 @@ describe("tapTarget", () => {
     expect(tapTarget(mapOf(withBuildings(TOWN, 4, []), OUTDOOR.id), tap)).toEqual({ x: 17, y: 18 });
   });
 
-  test("複数の入口がある建物では屋根から近い扉の前まで歩き、扉を押すと入る", () => {
-    expect(tapTarget(OUTDOOR, { x: 39, y: 18 })).toEqual({ x: 41, y: 18 });
-    expect(tapTarget(OUTDOOR, { x: 25, y: 40 })).toEqual({ x: 25, y: 43 });
+  test("複数の入口がある建物では、押したところからいちばん近い扉から入る", () => {
+    expect(tapTarget(OUTDOOR, { x: 39, y: 18 })).toEqual({ x: 40, y: 18 });
+    expect(tapTarget(OUTDOOR, { x: 37, y: 20 })).toEqual({ x: 38, y: 21 });
+    expect(tapTarget(OUTDOOR, { x: 25, y: 40 })).toEqual({ x: 25, y: 42 });
     for (const { tile } of OUTDOOR.doors) expect(tapTarget(OUTDOOR, tile)).toEqual(tile);
   });
 
