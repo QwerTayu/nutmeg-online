@@ -1,4 +1,4 @@
-import { workshopAt, withBuildings, standingAt, type MemberId, type MapId, type Motion, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
+import { workshopAt, withBuildings, standingAt, type MemberId, type MapId, type Motion, OUTDOOR, TOWN, type Tile, distance, mapOf, regionAt } from "@nutmeg/shared";
 import { advance, arrive, botTiles } from "./bots";
 import { describe, expect, test, vi } from "vitest";
 import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
@@ -63,6 +63,18 @@ describe("arrivalOf", () => {
     const next = advance(stuck, 0, () => 0, TOWN);
     expect(botTiles([next.bot], 0)).toEqual([front]);
     expect(next.messages).toContainEqual(expect.objectContaining({ t: "moved" }));
+  });
+
+  const rooms = [...TOWN.maps.values()].filter(map => map.id !== OUTDOOR.id);
+  test.each(rooms.flatMap(map => map.doors.map(({ tile }) => ({ map, tile }))))("$map.id の中の扉 $tile に残った人を、となりの床に立たせる", ({ map, tile }) => {
+    const places = [[0, 0], [-0.375, 0], [0.375, 0], [0, -0.375]].map(([dx = 0, dy = 0]) => ({ x: tile.x + dx, y: tile.y + dy }));
+    for (const place of places) {
+      const { spot, byShip } = arrivalOf(TOWN, stored(map.id, place));
+      expect(byShip).toBe(false);
+      expect(spot.map).toBe(map.id);
+      expect(map.walkable(spot.tile) && !map.doors.some(d => distance(d.tile, spot.tile) === 0)).toBe(true);
+      expect(distance(spot.tile, tile)).toBe(1);
+    }
   });
 
   test("市場が建つ前の区画（扉を含む）にいた人とボットを外の道に戻す", () => {

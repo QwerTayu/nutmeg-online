@@ -1,4 +1,4 @@
-import { type Path, type Point, clear, locate, onGrid, settle, type Presence, type Lot, holds, standingAt, tilesIn, workshopId, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
+import { type Path, type Point, clear, locate, onGrid, settle, type Presence, type Lot, holds, standingAt, tileOf, tilesIn, workshopId, type Spot, type Tile, type Town, mapIdIn, mapOf } from "@nutmeg/shared";
 
 const NEAR_SPAWN = 2;
 
@@ -58,7 +58,9 @@ export function arrivalOf(town: Town, stored: StoredSpot | null, random: () => n
   if (stored !== null && map !== null) {
     const saved = { x: stored.x, y: stored.y };
     const tile = map === town.spawn.map ? outsideBuilding(town, saved) : saved;
-    if (map.startsWith("workshop-") && onGrid(saved)) {
+    // 部屋の床だったマスに、あとから扉が付くことがある。扉のマスに立たせると、向こうへ出てしまう。
+    const { x, y } = tileOf(saved), onDoor = mapOf(town, map).doors.some(d => d.tile.x === x && d.tile.y === y);
+    if ((onDoor || map.startsWith("workshop-")) && onGrid(saved)) {
       return { spot: { map, tile: nearestGround(town, saved, map) }, byShip: false };
     }
     if (onGrid(tile) && clear(mapOf(town, map), tile)) return { spot: { map, tile }, byShip: false };
