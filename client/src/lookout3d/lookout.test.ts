@@ -226,12 +226,29 @@ test("町の組み立てが終わらなくても、上限の時間でできた�
   const screen = Object.assign(Object.create(Town3D.prototype), {
     town, scene: new Scene(), camera: new PerspectiveCamera(), here: mapOf(town.layout, "belfry-top" as MapId), loading: { over: true }, scenery: () => packed,
     top: { since: 0, ui: { frame: () => turn({ yaw: 0, pitch: 0 }, 0, 0), talk: nothing } },
-    minimap: { show: nothing }, rooms: { show: nothing }, display: { sail: nothing, enter: nothing }, renderer: { render: nothing },
+    minimap: { show: nothing }, rooms: { show: nothing }, display: { overlook: nothing, sail: nothing, enter: nothing }, renderer: { render: nothing },
     world: { built: false, reveal: nothing, showBelfry: nothing, sync: nothing, frame: nothing, tower: new Group(), smokeCloud: new Group() },
   }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void; top: { view?: unknown } };
   const at = (time: number) => { screen.overlook(time, 0.1, { width: 390, height: 844 }, 0, undefined); return screen.top.view !== undefined; };
   expect(at(BUILD_LIMIT - 1)).toBe(false);
   expect(at(BUILD_LIMIT)).toBe(true);
+});
+
+test("見晴らし台にいる間に届いた速報も、広場の掲示板に出す", () => {
+  page();
+  const { town } = visitor(4), shown = vi.fn();
+  const display = Object.assign(Object.create(Display3D.prototype), {
+    town, board: new Group(), closeUp: { drop: nothing }, news: { putAway: nothing, show: shown }, sign: { show: nothing }, people: { root: new Group() }, sail: nothing,
+  });
+  const screen = Object.assign(Object.create(Town3D.prototype), {
+    town, display, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
+  }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void };
+  const frame = () => screen.overlook(0, 0.1, { width: 390, height: 844 }, 0, undefined);
+  frame();
+  const news = [{ id: 1, at: 0, text: "octocat さんの PR がマージされた" }];
+  Object.assign(town, { news });
+  frame();
+  expect(shown).toHaveBeenLastCalledWith(news);
 });
 
 test("見晴らし台でも広場の掲示板は出したままにし、押しても寄らない", () => {

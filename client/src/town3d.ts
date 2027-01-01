@@ -335,13 +335,13 @@ export class Town3D {
     const canvas = this.renderer.domElement;
     if (!this.top) {
       this.held = this.continueAt = undefined;
-      this.display.overlook();
       this.top = {
         since: time,
         ui: controls(canvas, () => this.camera.fov / Math.max(1, canvas.clientHeight), () => this.walkTo({ x: 0, y: 1 }), () => this.top?.view !== undefined),
       };
     }
     const top = this.top;
+    this.display.overlook();
     this.minimap.show(this.town.members, this.town.you, now);
     this.display.sail(me, now, this.loading.over);
     if (me) {

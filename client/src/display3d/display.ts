@@ -102,6 +102,7 @@ export class Display3D {
     this.fade.play();
   }
 
+  // 見晴らし台にいる間、show の代わりに毎フレーム呼ぶ。届いた速報は、町から見るときと同じく掲示板に出す。
   // 見晴らし台からは掲示板に寄れない。押している途中でつなぎ直した場合も取り消す。
   overlook(): void {
     this.press = this.tapped = undefined;
