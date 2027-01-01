@@ -280,3 +280,13 @@ test("2D の見晴らし台は、高さが 0 のときになぞっても向き�
   view.frame(16);
   expect(view.yaw()).toBe(225);
 });
+
+test("遠景は、使う頂点だけを町の建物と同じ型で持ち、どこも透けない", () => {
+  for (const { position, normal, color, index } of Object.values(scenery())) {
+    const count = position.length / 3;
+    expect(new Set(index).size).toBe(count);
+    expect([normal.length, color.length]).toEqual([count * 4, count * 4]);
+    expect([normal.constructor, color.constructor]).toEqual([Int8Array, Uint16Array]);
+    expect(color.filter((_, i) => i % 4 === 3).every(alpha => alpha === 65535)).toBe(true);
+  }
+});

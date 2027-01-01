@@ -29,11 +29,13 @@ function pieces(grid: Grid, underside = false): BufferGeometry[] {
   );
 }
 
-// 見る場所は塔の中心だけ。そちらを向いた三角形の番号と頂点の配列だけを画面に渡す。
+// 見る場所は塔の中心だけ。そちらを向いた三角形と、それが使う頂点だけを画面に渡す。
+// 法線と色は、町の建物（town3d-world/shape.ts）と同じ整数の 4 つ組にする。色の 4 つ目は、three.js が不透明度として使う。
 function facing(parts: BufferGeometry[]) {
   const g = mergeGeometries(parts),
     pos = g.getAttribute("position"),
     nor = g.getAttribute("normal"),
+    col = g.getAttribute("color"),
     was = g.index!.array,
     keep: number[] = [];
   for (let i = 0; i < was.length; i += 3) {
@@ -43,7 +45,19 @@ function facing(parts: BufferGeometry[]) {
       z = TOWER[1] - pos.getZ(v);
     if (x * nor.getX(v) + y * nor.getY(v) + z * nor.getZ(v) > 0) keep.push(v, was[i + 1]!, was[i + 2]!);
   }
-  return { position: pos.array, normal: nor.array, color: g.getAttribute("color").array, index: new Uint32Array(keep) };
+  const used = [...new Set(keep)],
+    place = new Map(used.map((v, i) => [v, i])),
+    position = new Float32Array(used.length * 3),
+    normal = new Int8Array(used.length * 4),
+    color = new Uint16Array(used.length * 4).fill(65535);
+  used.forEach((v, i) => {
+    for (let k = 0; k < 3; k++) {
+      position[i * 3 + k] = pos.getComponent(v, k);
+      normal[i * 4 + k] = Math.round(nor.getComponent(v, k) * 127);
+      color[i * 4 + k] = Math.round(Math.min(1, col.getComponent(v, k)) * 65535);
+    }
+  });
+  return { position, normal, color, index: new Uint32Array(keep.map((v) => place.get(v)!)) };
 }
 
 type Bump = readonly [x: number, z: number, radius: number, height: number];

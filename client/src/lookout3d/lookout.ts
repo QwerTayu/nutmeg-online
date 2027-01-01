@@ -54,7 +54,8 @@ function dome(horizon: Color) {
 
 function mesh(data: ReturnType<typeof scenery>["land"], unlit = false) {
   const g = new BufferGeometry();
-  for (const key of ["position", "normal", "color"] as const) g.setAttribute(key, new BufferAttribute(data[key], 3));
+  g.setAttribute("position", new BufferAttribute(data.position, 3));
+  for (const key of ["normal", "color"] as const) g.setAttribute(key, new BufferAttribute(data[key], 4, true));
   g.setIndex(new BufferAttribute(data.index, 1));
   const Material = unlit ? MeshBasicMaterial : MeshLambertMaterial;
   const part = new Mesh(g, new Material({ vertexColors: true }));
