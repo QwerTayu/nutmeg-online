@@ -1,6 +1,7 @@
 import { type MapId, type Tile, type TownMap, type Workshop, workshopId } from "@nutmeg/shared";
 import type { Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
 import { makeBuilder } from "../town3d-world/builder";
+import { lantern } from "./lantern";
 import { type PackedRoom, type RoomOrder, packRoom } from "./pack";
 import { type Look, Room } from "./room";
 import { RoomShaders } from "./shaders";
@@ -54,6 +55,7 @@ export class Rooms {
   constructor(parent: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera, private readonly scene: Scene, others: Object3D) {
     this.shaders = new RoomShaders(renderer, camera, scene, others);
     this.shade.className = "room-shade";
+    this.shade.innerHTML = lantern();
     this.shade.hidden = true;
     parent.append(this.shade);
   }

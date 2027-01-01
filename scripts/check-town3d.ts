@@ -1005,6 +1005,7 @@ async function darkUntilBuilt(page: Page, id: MapId, walkIn: () => Promise<void>
     };
   })()`);
   check(hidden.covers && hidden.same && hidden.lifts === 0, "暗い間は、町も名前の札も、扉の幕と同じ色の面で隠し、まだ明るくしない", hidden);
+  check(await page.waitFor('Number(getComputedStyle(document.querySelector(".room-lantern")).opacity) === 1 && Number(getComputedStyle(document.querySelector(".room-lantern svg + svg")).opacity) > 0.7', 8000), "待つのが長いと、ランタンに火がともる");
   await shot(page, "room-waiting");
   await page.evaluate("window.heldRooms.splice(0).forEach((send) => send()), window.heldRooms = undefined, 0");
   check((await page.waitFor("window.town3d.room() !== null", 30000)) && (await page.evaluate<boolean>('document.querySelector(".room-shade").hidden')), "組み上がると、部屋を出す", await room(page));

@@ -1,2 +1,13 @@
 /* 部屋の組み立てが間に合わない間、町と名前の札を隠す（client/src/rooms3d/indoors.ts）。扉の暗い幕（client/src/display3d/door-fade.css）の、いちばん暗いところと同じ見た目。 */
 .room-shade { position: absolute; inset: 0; background: var(--nm-role-surface-well); pointer-events: none; }
+/* 2 秒たっても入れないときだけ、ランタン（client/src/rooms3d/lantern.ts）に火をともす。幕を出すたびに、初めから動く。 */
+.room-lantern { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--nm-role-text); font-size: var(--nm-font-body); font-weight: 600; opacity: 0; animation: room-lantern-in .4s 2s forwards; }
+.room-lantern-art { position: relative; width: 126px; height: 180px; }
+.room-lantern-art > * { position: absolute; inset: 0; width: 100%; height: 100%; }
+.room-lantern-art > i { inset: -40px -67px; width: 260px; height: 260px; background: radial-gradient(closest-side, var(--nm-color-accent-gold), transparent); opacity: 0; animation: room-lantern-glow 1.2s 2.4s forwards, room-lantern-sway 1.7s 3.6s ease-in-out infinite alternate; }
+.room-lantern-art > svg + svg { opacity: 0; animation: room-lantern-in 1.2s 2.4s forwards, room-lantern-flicker .9s 3.6s ease-in-out infinite alternate; }
+@keyframes room-lantern-in { to { opacity: 1; } }
+@keyframes room-lantern-glow { from { opacity: 0; transform: scale(.4); } to { opacity: .3; transform: scale(.92); } }
+@keyframes room-lantern-sway { from { opacity: .3; transform: scale(.92); } 40% { opacity: .24; transform: scale(.88); } to { opacity: .34; transform: scale(1); } }
+@keyframes room-lantern-flicker { from { opacity: 1; } 30% { opacity: .82; } 55% { opacity: .95; } to { opacity: .78; } }
+@media (prefers-reduced-motion: reduce) { .room-lantern-art > i, .room-lantern-art > svg + svg { animation: none; opacity: 1; } .room-lantern-art > i { opacity: .3; } }
