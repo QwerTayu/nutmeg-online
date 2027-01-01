@@ -5,6 +5,8 @@ import { ELEVATION, FOV } from "../view3d";
 import { workshop } from "./buildings";
 import { BULK, type PackedShape, blockedAt, bulkOf, coarsened, joinShapes, unpackShape, packShape } from "./shape";
 import { JOBS, guildRamp } from "./shapes";
+import { distantTree, farTree } from "./harbor";
+import { hillWall } from "./land";
 
 type Three = readonly [number, number, number];
 const face = (voxel: Three, normal: Three) => `${voxel.join()} ${normal.join()}`;
@@ -98,6 +100,29 @@ describe("省いた面だけを作る（自分の目線で足す分）", () => {
       expect(far!.faces).toBeLessThan(near.faces / 6);
     }
     expect(JOBS.around(["lamp"]).far).toBeNull();
+  });
+  test("丘の木は遠くでも幹から先端まで残し、斜め上と見晴らし台の形を変えない", () => {
+    for (const kind of [0, 1] as const) {
+      const grid = farTree(kind), simple = distantTree(kind), recipe = ["farTree", kind] as const;
+      const { near, far } = JOBS.around(recipe);
+      expect(JOBS.shape(recipe)).toEqual(packShape(grid));
+      expect(near).toEqual(packShape(grid, {}, false, undefined, "all"));
+      expect(far!.faces).toBeLessThan(near.faces / 3);
+      expect(facesOf(far!)).toEqual(facesOf(packShape(simple, {}, false, undefined, "all")));
+      for (let y = 0; y < grid.size[1]; y++) {
+        const layer = (g: Grid) => g.names[g.get(0, y, 0)]?.split(":")[0];
+        expect(layer(simple)).toBe(layer(grid));
+      }
+    }
+  });
+  test("丘の壁は自分の目線だけで、地中を向いた裏面だけを落とす", () => {
+    for (const ivy of [0, 1, 2] as const) {
+      const grid = hillWall(ivy), full = facesOf(packShape(grid, {}, false, undefined, "all"));
+      const kept = facesOf(JOBS.around(["hillWall", ivy]).near);
+      expect(kept.size).toBeLessThan(full.size);
+      expect(kept).toEqual(new Set([...full].filter(key => !key.endsWith(",0 0,0,-1"))));
+      expect(JOBS.shape(["hillWall", ivy])).toEqual(packShape(grid));
+    }
   });
   test("閉じた部屋の内側は、どこからも見えないので作らない。窓を開けると作る", () => {
     const room = () => new Grid(0, 0, 0, 9, 9, 9).box(0, 0, 0, 9, 9, 9, "lime:2").cut(1, 1, 1, 8, 8, 8);

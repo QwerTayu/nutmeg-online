@@ -157,7 +157,7 @@ function occupancy({ size: [w, h, d], data, names }: Grid): Occupancy {
 export type Cull = (x: number, z: number, nx: number, ny: number, nz: number, y: number) => boolean;
 
 // 1 つの種類の、見える面だけの形。同じ色と陰の面は 1 枚の四角にまとめる。その種類がなければ null。
-function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy, cull: Cull | undefined, share: boolean): BufferGeometry | null {
+function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupancy, cull: Cull | undefined, share: boolean, flat: boolean): BufferGeometry | null {
   const { size, min, data, names } = grid, has = slices[kind], glow = kind !== "solid";
   if (!has[1].includes(1)) return null;
   const pos: number[] = [], nor: number[] = [], col: number[] = [], idx: number[] = [];
@@ -191,7 +191,7 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
             if (cull(x + min[0], z + min[2], ax === 0 ? dir : 0, ax === 1 ? dir : 0, ax === 2 ? dir : 0, y + min[1])) continue;
           }
           any = true;
-          if (glow) { mask[k] = (id << 8) | 255; continue; }
+          if (glow || flat) { mask[k] = (id << 8) | 255; continue; }
           const E = full[p + pu]!, W = full[p - pu]!, N = full[p + pv]!, S = full[p - pv]!;
           mask[k] = (id << 8) | ao(W, S, full[p - pu - pv]!) | (ao(E, S, full[p + pu - pv]!) << 2) | (ao(E, N, full[p + pu + pv]!) << 4) | (ao(W, N, full[p - pu + pv]!) << 6);
         }
@@ -251,11 +251,12 @@ function geometry(grid: Grid, kind: Kind, { full, has: slices, kinds }: Occupanc
 export type VoxelGroup = Group & { faces: number };
 
 // 格子 1 つを、置ける形にする。中身は、塗り方の種類ごとに 1 つの Mesh（多くて 3 つ）。
-export function solidify(grid: Grid, materials: VoxelMaterials, cull?: Cull, share = cull !== undefined): VoxelGroup {
+// flat なら、角の陰だけが違う同じ色の面もつなげる。
+export function solidify(grid: Grid, materials: VoxelMaterials, cull?: Cull, share = cull !== undefined, flat = false): VoxelGroup {
   const out: VoxelGroup = Object.assign(new Group(), { faces: 0 });
   const filled = occupancy(grid);
   for (const kind of KINDS) {
-    const geo = geometry(grid, kind, filled, cull, share);
+    const geo = geometry(grid, kind, filled, cull, share, flat);
     if (!geo) continue;
     const mesh = new Mesh(geo, materials[kind]);
     mesh.castShadow = mesh.receiveShadow = kind === "solid";

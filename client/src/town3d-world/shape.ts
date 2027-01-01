@@ -1,6 +1,6 @@
 import type { Ramp } from "@nutmeg/shared";
 import { BufferAttribute, BufferGeometry, Color, Group, Mesh, type Vector3 } from "three";
-import { Grid, type VoxelGroup, type VoxelMaterials, color, createMaterials, solidify } from "../voxel/grid";
+import { type Cull, Grid, type VoxelGroup, type VoxelMaterials, color, createMaterials, solidify } from "../voxel/grid";
 
 // ボクセルの格子から、町に置く形を作る。solidify（client/src/voxel/grid.ts）で見える面だけの形にしたあと、
 // 町のカメラからは決して見えない面を捨て、頂点を小さい型に詰め直す。見た目は変わらない。
@@ -155,11 +155,13 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
 const KINDS = ["solid", "glow", "pane"] as const;
 // 格子 1 つを、町に置く形の頂点にする。whole が true なら全部、数ならその高さを超える部分だけ裏側も残す。
 // rest が true なら、逆に、残さなかった面のうち、近くから見上げると見えるものだけにする（自分の目線で足す分）。"all" なら、残した面も合わせて返す。
-export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number = false, hide?: Seam, rest: boolean | "all" = false): PackedShape {
+// "far" は "all" と同じ面を残し、遠くの木で見分けられない角の陰を省いて四角を大きくまとめる。
+export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number = false, hide?: Cull, rest: boolean | "all" | "far" = false): PackedShape {
   // 全部の面を残す形には、足す分がない。
   if (whole === true && rest === true) return { parts: [], faces: 0, bulk: bulkOf(grid) };
   // trim は四角ごとに 4 頂点を読むので、継ぎ目を除くときも頂点を共有しない。
-  const materials = createMaterials(), group = solidify(grid, materials, hide, false), open = whole === true || rest === "all" ? null : openCells(grid), air = rest ? airCells(grid) : null, parts: PackedPart[] = [];
+  const materials = createMaterials(), group = solidify(grid, materials, hide, false, rest === "far");
+  const open = whole === true || typeof rest === "string" ? null : openCells(grid), air = rest ? airCells(grid) : null, parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
     const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint, typeof whole === "number" ? whole : Infinity, air);
@@ -206,8 +208,7 @@ export function joinShapes(a: PackedShape, ...others: PackedShape[]): PackedShap
   return { parts, faces: shapes.reduce((sum, shape) => sum + shape.faces, 0), bulk: a.bulk };
 }
 
-type Seam = (x: number, z: number, nx: number) => boolean;
-export type GridPiece = readonly [grid: Grid, x?: number, y?: number, z?: number, turn?: number, hide?: Seam | undefined];
+export type GridPiece = readonly [grid: Grid, x?: number, y?: number, z?: number, turn?: number, hide?: Cull | undefined];
 
 // 見本（PR #11 の arena.js の bake）。継ぎ目は回す前に判定する。
 // 斜めの面と重なりを避ける微小な高さの差を保つため、ここだけ頂点を小数にする。

@@ -151,6 +151,16 @@ export function farTree(kind: 0 | 1): Grid {
   }
   return g;
 }
+// 遠くの丘の木。幹と樹冠の高さを保ち、葉の色を数段にまとめる。
+export function distantTree(kind: 0 | 1): Grid {
+  const g = new Grid(-4, 0, -4, 3, 20, 3);
+  if (kind) return g.box(-1, 0, -1, 0, 4, 0, "leather:1")
+    .box(-3, 5, -3, 2, 8, 2, "grass:1.5").box(-3, 9, -3, 2, 9, 2, "grass:2").box(-2, 10, -2, 1, 10, 1, "grass:2.25");
+  return g.box(-1, 0, -1, 0, 1, 0, "leather:1")
+    .box(-2, 2, -2, 1, 7, 1, "green:1").box(-2, 8, -2, 1, 14, 1, "green:1.5")
+    .box(-2, 15, -2, 1, 18, 1, "green:2").box(-1, 19, -1, 0, 20, 0, "green:2.25");
+}
+
 // 水際の岩。4 マスの塊で積み、上の面だけ明るくする
 export function crag(seed = 0): Grid {
   const g = new Grid(-20, 0, -16, 19, 24, 15), n = 4;

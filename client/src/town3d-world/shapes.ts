@@ -6,10 +6,10 @@ import { arena } from "./arena";
 import { Color } from "three";
 import { type Ramp, colorHex } from "@nutmeg/shared";
 import { packRoom, roomExtras } from "../rooms3d/pack";
-import type { Grid } from "../voxel/grid";
+import type { Cull, Grid } from "../voxel/grid";
 import { belfry, board, cypress, flowers, hedge, lamp, sign, tree } from "../voxel/pieces";
 import { GUILD_PAINT, type WorkshopStyle, mirrored, office, site, siteBoard, tavern, workshop } from "./buildings";
-import { boat, bunting, caravel, cargo, crag, farHouse, farTree, gull, jetty, pole } from "./harbor";
+import { boat, bunting, caravel, cargo, crag, distantTree, farHouse, farTree, gull, jetty, pole } from "./harbor";
 import { beach, carpet, hillWall, outskirts, pierEdge, quay, shoreline, stairs, turf } from "./land";
 import { type GridPiece, type PackedShape, packPieces, type Tint, coarsened, joinShapes, packShape } from "./shape";
 
@@ -37,9 +37,8 @@ export function gridsOf([name, ...args]: Recipe): Grid | GridPiece[] {
   return (GRIDS[name] as (...a: unknown[]) => Grid | GridPiece[])(...args);
 }
 
-// 面が多く、遠くでは粗い形で足りる物と、何ボクセル角を 1 つにまとめるか。木の葉は 4 ボクセル角の塊なので、4 でも輪郭は変わらず、塊の中の色のむらだけがなくなる。
-// 1 は、まとめずに、斜め上から見える面だけにする。
-const DENSE: { readonly [K in GridName]?: number } = { tree: 4, cypress: 4, farTree: 1 };
+// 丘の壁のうち、地中を向いた石の裏面。上端の張り出しと、壁の手前のツタの面は残す。
+const buried: Cull = (_x, z, _nx, _ny, nz) => z === 0 && nz < 0;
 
 // 町の物の形は、最後に rest を渡すと、斜め上から見えないので捨てた面だけを返す（shape.ts の packShape）。
 export const JOBS = {
@@ -56,8 +55,15 @@ export const JOBS = {
   around: (recipe: Recipe): { readonly near: PackedShape; readonly far: PackedShape | null; readonly coarse: number } => {
     const grid = gridsOf(recipe);
     if (Array.isArray(grid)) throw new Error(`たくさん置けない形: ${recipe[0]}`);
-    const pack = (from: Grid) => packShape(from, {}, false, undefined, "all"), coarse = DENSE[recipe[0]];
-    return { near: pack(grid), far: coarse === undefined ? null : coarse === 1 ? packShape(grid) : pack(coarsened(grid, coarse)), coarse: coarse ?? 1 };
+    const near = packShape(grid, {}, false, recipe[0] === "hillWall" ? buried : undefined, "all");
+    // 町の木は葉の塊に合わせて 4 倍。丘の木は元の格子が小さく、まとめると幹が消えるので専用の形にする。
+    const far = (from: Grid) => packShape(from, {}, false, undefined, "far");
+    switch (recipe[0]) {
+      case "farTree": return { near, far: far(distantTree(recipe[1])), coarse: 1 };
+      case "tree":
+      case "cypress": return { near, far: far(coarsened(grid, 4)), coarse: 4 };
+      default: return { near, far: null, coarse: 1 };
+    }
   },
   // west なら左右を裏返す（扉のマスが右に寄る工房）。
   workshop: (style: WorkshopStyle, guild: string, west: boolean, rest = false): PackedShape => {
