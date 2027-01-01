@@ -1,7 +1,7 @@
 import { type MapId, OUTDOOR, type Placed, TOWN, type Tile, type TownMap, clear, distance, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene, Vector3 } from "three";
 import { afterEach, expect, test, vi } from "vitest";
-import { Eyes } from "./eyes3d/eyes";
+import { Eyes, yawFromDoor } from "./eyes3d/eyes";
 import { chair, stool } from "./rooms3d/furniture";
 import { type RoomOrder, packRoom, planOf, roomExtras } from "./rooms3d/pack";
 import { Room } from "./rooms3d/room";
@@ -23,7 +23,7 @@ type Glue = {
 function glue() {
   const layout = withBuildings(TOWN, 4, []), walked: (Tile | undefined)[] = [], eyes = new Eyes(), keys = { sync: vi.fn(), release: vi.fn() };
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    eyes, loading: { over: true }, display: { sailing: false }, world: { fillIn: nothing, reveal: nothing },
+    eyes, loading: { over: true }, display: { sailing: false }, world: { fillIn: nothing, reveal: nothing, filledIn: true }, horizon: { prepare: () => true }, daylight: {},
     here: mapOf(layout, OUTDOOR.id), camera: new PerspectiveCamera(), feet: new Vector3(), scene: new Scene(),
     calm: { matches: false }, yaw: 0, turns: 0, lastFrame: 0, scenery: nothing, drawGround: nothing, seeFar: nothing, parked: false, keys,
     walkByKey: (step?: Tile) => { walked.push(step); },
@@ -56,6 +56,18 @@ test("目線で後ろ向きに扉をくぐり、押したまま上からの見�
   screen.push({ x: 1, y: 0 });
   screen.push({ x: 0, y: -1 });
   expect(walked).toEqual([{ x: 1, y: 0 }, { x: 0, y: -1 }]);
+});
+
+test("用意を待つ間に見晴らし台へ上がり、用意が終わってから降りると、扉を背にした目線で始まる", () => {
+  const { screen, eyes } = glue(), layout = withBuildings(TOWN, 4, []), top = mapOf(layout, "belfry-top" as MapId), { to } = top.doors[0]!;
+  screen.switchEyes();
+  screen.enter(top);
+  expect([eyes.waiting, eyes.on, eyes.share]).toEqual([true, false, 0]);
+  Object.assign(screen, { yaw: 2 });
+  const belfry = mapOf(layout, to.map), me: Placed = { map: to.map, motion: standingAt(to.tile, 0) };
+  screen.enter(belfry, me);
+  expect([eyes.waiting, eyes.on, eyes.share]).toEqual([false, true, 1]);
+  expect(screen.yaw).toBe(yawFromDoor(belfry, top.id, to.tile));
 });
 
 test("前へ歩いて扉をくぐったなら、押したまま上からの見え方に戻しても、そのまま歩く", () => {

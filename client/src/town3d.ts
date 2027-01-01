@@ -478,6 +478,8 @@ export class Town3D {
     this.here = map;
     // 見晴らし台は、上からの見え方のカメラのまま開く。降りたら、目線に戻る。
     const open = map.id !== "belfry-top";
+    // 見晴らし台にいる間は、用意が終わっても advance を呼ばない。降りるときに調べ、扉を背にした目線で出す。
+    if (open) this.eyes.prepare(this.lastFrame, this.prepareEyes());
     this.eyes.jump(open);
     if (this.eyes.on) {
       this.yaw = (me && yawFromDoor(map, from, me.motion.path[0])) ?? this.yaw;

@@ -66,9 +66,14 @@ export class Eyes {
     if (this.waiting) this.since = time;
   }
 
+  // 用意を待っているなら、待ち終えたかを調べる。ready は用意ができたか。
+  prepare(time: number, ready: boolean): void {
+    if (this.waiting && (ready || time - (this.since ??= time) >= PREPARE_LIMIT)) this.prepared = true;
+  }
+
   // 毎フレーム、人を動かす前に呼ぶ。ready は用意ができたか、open は今いるところで使えるか（船に乗っている間は使えない）。calm なら、移る動きを見せない。
   advance(time: number, seconds: number, { ready, open, calm }: { readonly ready: boolean; readonly open: boolean; readonly calm: boolean }): void {
-    if (this.waiting && (ready || time - (this.since ??= time) >= PREPARE_LIMIT)) this.prepared = true;
+    this.prepare(time, ready);
     this.on = this.wanted && this.prepared && open;
     const step = calm ? 1 : seconds / SECONDS;
     this.progress = MathUtils.clamp(this.progress + (this.on ? step : -step), 0, 1);
