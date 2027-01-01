@@ -1,6 +1,7 @@
 import type { Workshop } from "@nutmeg/shared";
-import { type BufferGeometry, type Material, Raycaster, Mesh, MeshLambertMaterial, Vector3 } from "three";
+import { type BufferGeometry, type Material, Raycaster, Mesh, type MeshBasicMaterial, MeshLambertMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { type Light, NOON, daylight } from "../daylight";
 import { cameraOffset } from "../view3d";
 import { accentOf } from "./accent";
 import { packRoom } from "./pack";
@@ -91,6 +92,24 @@ describe("Room", () => {
     expect(plain.gone).toEqual(plain.all);
     expect(faded.gone).toEqual(faded.all);
   });
+});
+
+test("中にいる間に日が暮れると、窓の外・窓の灯り・点の光が替わる。透かした壁の窓も一緒に替わる", () => {
+  const night = daylight(Date.parse("2026-12-22T00:00+09:00"));
+  // 硝子の窓があるのは酒場、光るボクセルの窓があるのは闘技場。
+  const tavern = new Room(packRoom("tavern")), arena = new Room(packRoom("arena"));
+  const coat = (room: Room, plain: Material) => Object.values(room["coats"].get(plain)!);
+  const look = () => [
+    coat(tavern, tavern["glass"]).map(glass => (glass as MeshBasicMaterial).color.getHexString()),
+    coat(arena, arena["voxels"].pane).map(pane => (pane as MeshLambertMaterial).emissiveIntensity),
+    tavern["glows"].map(({ light }) => light.intensity),
+  ];
+  const sky = (light: Light) => light.mid.getHexString();
+  // 酒場の点の光の 1 つ目は、昼も燃えている暖炉。
+  expect(look()).toEqual([[sky(NOON), sky(NOON)], [0, 0], [1.3 * 30, 12, 0.9 * 12, 0.9 * 12]]);
+  for (const room of [tavern, arena]) room.shine(night);
+  expect(look()).toEqual([[sky(night), sky(night)], [night.pane, night.pane], [1.3 * 120, 162, 0.9 * 162, 0.9 * 162]]);
+  for (const room of [tavern, arena]) room.dispose();
 });
 
 test("闘技場の胸壁の歯を横から見ても、側面が残る", () => {

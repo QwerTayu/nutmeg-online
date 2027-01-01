@@ -32,7 +32,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { TownConnection } from "./connection";
-import { Daylight, askedTime, hazeOf } from "./daylight";
+import { Daylight, NOON, askedTime, hazeOf } from "./daylight";
 import { element } from "./element";
 import { Display3D } from "./display3d/display";
 import { type Covered, type Size, coveredByBars } from "./framing";
@@ -328,12 +328,15 @@ export class Town3D {
     const { daylight: { light }, hemi, key } = this;
     hemi.color.copy(light.skyC);
     hemi.groundColor.copy(light.gnd);
-    hemi.intensity = light.hemi;
+    // 部屋には、屋外の空の光が差さない所が多い。夜も家具と人を見分けられるように、全体の光の強さは昼より下げず、色だけを替える。
+    hemi.intensity = this.outdoor ? light.hemi : NOON.hemi;
     key.color.copy(light.keyC);
     key.intensity = light.key;
     this.sky.copy(light.mid);
     this.fog.color.copy(hazeOf(light));
     this.world.shine(light);
+    this.rooms.shine(light);
+    this.people.shine(hemi.intensity + key.intensity);
   }
 
   // ほかのマップを描き始める。見晴らし台にいたなら、そこの物を片付ける。
@@ -431,6 +434,9 @@ export class Town3D {
     this.camera.updateMatrixWorld();
   }
 
+  // 屋外の町を見せているか。見晴らし台からも見える。
+  private get outdoor(): boolean { return this.here.id === OUTDOOR.id || this.here.id === "belfry-top"; }
+
   // 自分のいるマップの地面を描き直す。1 マスを 1 画素にした絵を、マップの大きさの面に貼る。
   private drawGround(): void {
     if (this.ground !== undefined) {
@@ -439,10 +445,11 @@ export class Town3D {
       this.ground.material.map?.dispose();
       this.ground.material.dispose();
     }
-    const outdoor = this.here.id === OUTDOOR.id || this.here.id === "belfry-top";
+    const { outdoor } = this;
     this.world.show(outdoor);
     this.scene.fog = outdoor ? this.fog : null;
     this.scene.background = outdoor ? this.sky : this.well;
+    this.shine();
     if (this.here.id === "belfry-top") {
       this.ground = undefined;
       return;

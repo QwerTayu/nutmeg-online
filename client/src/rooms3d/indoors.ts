@@ -1,5 +1,6 @@
 import { type MapId, type Tile, type TownMap, type Workshop, workshopId } from "@nutmeg/shared";
 import type { Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
+import { type Light, NOON } from "../daylight";
 import { makeBuilder } from "../town3d-world/builder";
 import { lantern } from "./lantern";
 import { type PackedRoom, type RoomOrder, packRoom } from "./pack";
@@ -43,6 +44,7 @@ export class Rooms {
   private readonly shade = document.createElement("div");
   // 新しく使ったものほど後ろ。
   private readonly kept = new Map<string, Kept>();
+  private light = NOON;
   // 今いるマップと行き先（show に前に渡されたもの）。
   private map: TownMap | undefined;
   private goal: Tile | undefined;
@@ -84,6 +86,12 @@ export class Rooms {
     this.settle();
     this.shade.hidden = !this.waiting && !waitingOutside;
     return this.wanted !== undefined;
+  }
+
+  // 時刻の光にする。次に出す部屋も、この光で出す。
+  shine(light: Light): void {
+    this.light = light;
+    this.shown?.room.shine(light);
   }
 
   // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。
@@ -166,7 +174,7 @@ export class Rooms {
     if (entry.lost || waited >= BUILD_LIMIT) entry.packed ??= packRoom(wanted.room);
     if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || waited >= SHADER_LIMIT)) return;
     this.clear();
-    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed), waited };
+    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed, this.light), waited };
     this.scene.add(this.shown.room.group);
   }
 

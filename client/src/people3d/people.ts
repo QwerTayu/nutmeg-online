@@ -101,6 +101,10 @@ export function turnToward(facing: number, heading: number, rate: number): numbe
   return facing + Math.atan2(Math.sin(apart), Math.cos(apart)) * rate;
 }
 
+// 住人に当たる光（主の光と全体の光の強さの和）がこれより暗いときは、暗い分だけ、住人の色を明るくする。
+// 夜の屋外（2.1）だけが大きく下回る。夜の住人は、夕方の住人に近い明るさになる。
+const ENOUGH = 3.6;
+
 export class People {
   // 住人と、自分の足元の輪。掲示板に寄っている間は、まとめて隠す（client/src/display3d/display.ts）。
   readonly root = new Group();
@@ -135,6 +139,11 @@ export class People {
     this.root.add(this.crowd.mesh, this.ring);
     scene.add(this.root);
     this.listen(canvas);
+  }
+
+  // strength は、住人に当たる光の強さ。
+  shine(strength: number): void {
+    this.crowd.brighten(Math.max(1, ENOUGH / strength));
   }
 
   // 全員を、今いるところに置く。自分と違うマップにいる人（建物の中と外）は描かない。町を出た人は消す。
