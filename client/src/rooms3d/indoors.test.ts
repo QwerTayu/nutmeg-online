@@ -3,7 +3,11 @@ import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { daylight } from "../daylight";
 import { type Job, work } from "../town3d-world/shapes";
+import { Eyes } from "../eyes3d/eyes";
+import { feetAt } from "../town3d-world/relief";
+import { ELEVATION, EYE_HEIGHT, FOCUS_HEIGHT, cameraDistance, cameraOffset } from "../view3d";
 import { Rooms } from "./indoors";
+import { packRoom } from "./pack";
 
 // 部屋の出し入れ。Worker の代わりに、頼まれた仕事を queue にため、テストが好きなときに終わらせる。
 
@@ -292,6 +296,49 @@ test("下面を待たずに入れ、退室後に届いた下面は次の目線�
   expect(queue).toHaveLength(0);
   outside();
   expect(gone).toHaveBeenCalledTimes(count);
+});
+
+test("見え方を切り替える途中で、カメラが天井より上にある間は、天井も手前の壁も出さない。目の高さでは、どこに立っても出す", async () => {
+  const shown = (rooms: Rooms) => rooms["shown"]!.room;
+  for (const id of ["tavern", "library", "market", "belfry", "arena"] as TownMap["id"][]) {
+    const { rooms, inside, finishAll } = visit(), map = mapOf(withBuildings(TOWN, 4, []), id), { ceiling } = packRoom(id as "tavern");
+    inside(id);
+    await finishAll();
+    inside(id);
+    const spots = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) })).filter(tile => map.walkable(tile));
+    const feet = feetAt(id, spots[0]!), me = feet.clone().setY(feet.y + FOCUS_HEIGHT);
+    const standing = feet.clone().setY(feet.y + EYE_HEIGHT);
+    // 天井と下面は、初めて目線で見たときに頼み、届いた次のフレームで付く。
+    rooms.look(standing, me, true);
+    await finishAll();
+    rooms.look(standing, me, true);
+    for (const [w, h] of [[390, 844], [844, 390]] as const) for (const away of [false, true]) {
+      const above = { focus: me, yaw: 0, elevation: ELEVATION, distance: cameraDistance(h) }, eyes = new Eyes();
+      eyes.press(0);
+      if (away) {
+        eyes.advance(0, 1, { ready: true, open: true, calm: true });
+        eyes.press(0);
+      }
+      const seen = new Set<boolean>();
+      for (let i = 1; i < 80; i++) {
+        eyes.advance(i * 16, 0.016, { ready: true, open: true, calm: false });
+        const pose = eyes.view(above, feet), eye = pose.focus.clone().add(cameraOffset(pose.yaw, pose.distance, pose.elevation));
+        rooms.look(eye, me, eyes.inside);
+        const whole = shown(rooms)["extras"]!.visible;
+        seen.add(whole);
+        if (ceiling === undefined) expect(whole).toBe(eyes.inside);
+        else if (whole) expect(eye.y, `${id} ${w}x${h}`).toBeLessThan(ceiling - 7);
+        if (!whole && ceiling !== undefined) expect(rooms.drawn(eye, me)!.looks).toContain("hidden");
+      }
+      expect([...seen].sort()).toEqual([false, true]);
+    }
+    for (const tile of spots) {
+      const stand = feetAt(id, tile);
+      rooms.look(stand.clone().setY(stand.y + EYE_HEIGHT), stand, true);
+      expect(shown(rooms)["extras"]!.visible, `${id} ${tile.x},${tile.y}`).toBe(true);
+    }
+    vi.unstubAllGlobals();
+  }
 });
 
 test("中にいる間に時刻の光が替わると、いまの部屋も、次に入る部屋も、その光になる", async () => {

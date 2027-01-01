@@ -53,6 +53,15 @@ export function lookOf({ from, to, height, inward }: Screen, eye: Vector3, me: V
   return s > 0 && s < 1 && u > -half && u < length + half && me.y + (eye.y - me.y) * s < height ? "faded" : "shown";
 }
 
+// 天井の梁とカメラの近い面の分。カメラが天井からこれだけ下に来るまで、天井と、見る側の壁を出さない。
+const UNDER_CEILING = 12;
+
+// 壁 screen が、部屋の中の自分（me）と、外のカメラ（eye）の間にあるか。
+const between = ({ from, inward }: Screen, eye: Vector3, me: Vector3): boolean => {
+  const side = ({ x, z }: Vector3) => inward === undefined ? 0 : inward[0] * (x - from[0]) + inward[1] * (z - from[1]);
+  return side(eye) < 0 && side(me) > 0;
+};
+
 const UP = new Vector3(0, 1, 0);
 
 // ふだんの材質と、透かしたときの材質。
@@ -81,7 +90,11 @@ export class Room {
   private readonly glows: readonly { readonly light: PointLight; readonly power: number; readonly always: boolean }[];
   private readonly coats = new Map<Material, Coat>();
 
+  // 天井の高さ。天井のない部屋では undefined。
+  private readonly ceiling: number | undefined;
+
   constructor(room: PackedRoom, light = NOON) {
+    this.ceiling = room.ceiling;
     for (const part of room.parts) {
       const { group, skins } = this.build(part);
       if (part.screens.length > 0) this.covers.push({ group, skins, screens: part.screens, look: "shown" });
@@ -112,12 +125,18 @@ export class Room {
     for (const { light, power, always } of this.glows) light.intensity = power * (always ? 30 + lamp * 90 : 12 + lamp * 150);
   }
 
+  // カメラ（eye）が天井より下にあるか。見え方を切り替える途中で、上から天井を出すと、部屋がふたで隠れる。
+  under(eye: Vector3): boolean {
+    return this.ceiling === undefined || eye.y < this.ceiling - UNDER_CEILING;
+  }
+
   // カメラ（eye）から見て、部屋の中をふさぐ壁を消し、自分（me）を隠す物を透かす。
-  // whole なら（自分の目線）、どの壁も消さず、何も透かさない。
+  // whole なら（自分の目線）、どの壁も消さず、何も透かさない。ただし、見え方を切り替える途中で、カメラがまだ壁の外にある間は、その壁を出さない。
   look(eye: Vector3, me: Vector3, whole = false): void {
     if (this.extras) this.extras.visible = whole;
     for (const cover of this.covers) {
-      const looks = whole ? [] : cover.screens.map(screen => lookOf(screen, eye, me));
+      const looks = !whole ? cover.screens.map(screen => lookOf(screen, eye, me))
+        : this.ceiling !== undefined && cover.screens.some(screen => between(screen, eye, me)) ? ["hidden"] : [];
       const look = looks.includes("hidden") ? "hidden" : looks.includes("faded") ? "faded" : "shown";
       if (look === cover.look) continue;
       cover.look = look;

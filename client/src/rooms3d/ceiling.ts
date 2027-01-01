@@ -72,12 +72,17 @@ function lantern(drop: number): Grid {
   return g;
 }
 
+// 天井の高さ。壁の上の端にそろえる。屋根のない闘技場には天井がない。
+export const ceilingHeight = (order: RoomOrder, { parts }: RoomPlan): number | undefined =>
+  order === "arena" ? undefined : parts.flatMap(part => part.screens).find(screen => screen.inward)!.height;
+
 export function ceiling(order: RoomOrder, plan: RoomPlan): Part | undefined {
-  if (order === "arena") return undefined;
+  const height = ceilingHeight(order, plan);
+  if (order === "arena" || height === undefined) return undefined;
   const part = loose(), shop = typeof order !== "string";
   const [board, beam] = shop || order === "belfry" || order === "tavern" ? finishes.wood : finishes[order];
   const walls = plan.parts.flatMap(p => p.screens).filter(s => s.inward);
-  const height = walls[0]!.height, rects = spans(plan, shop);
+  const rects = spans(plan, shop);
   for (const rect of rects) put(part, boards(rect, height, board, beam), 0, 0, 0);
   if (shop) closeWorkshop(part, rects[2], walls, height);
   for (const { at: [x, y, z], always, hangerX } of plan.glows) {

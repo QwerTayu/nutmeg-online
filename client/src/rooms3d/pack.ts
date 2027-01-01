@@ -7,7 +7,7 @@ import { type Placement, type VoxelMaterials, createMaterials, solidify } from "
 import { EYE_HEIGHT } from "../view3d";
 import { market } from "./market";
 import { arena } from "./arena";
-import { ceiling } from "./ceiling";
+import { ceiling, ceilingHeight } from "./ceiling";
 import { type Part, type Piece, type RoomPlan, office, tavern, workshop } from "./rooms";
 
 // 部屋の組み立て図（rooms.ts）から、GPU に渡す頂点を作る。速い機械でも、案内所で 0.1 秒、闘技場で 1 秒かかるので、Worker の中でする
@@ -27,13 +27,16 @@ export type PackedSkin = {
   readonly sphere: { readonly center: readonly [number, number, number]; readonly radius: number };
 };
 export type PackedPart = Omit<Part, "pieces"> & { readonly skins: readonly PackedSkin[]; readonly ceiling?: true };
-export type PackedRoom = { readonly parts: readonly PackedPart[]; readonly glows: RoomPlan["glows"] };
+export type PackedRoom = { readonly parts: readonly PackedPart[]; readonly glows: RoomPlan["glows"]; readonly ceiling?: number | undefined };
 
 const UP = new Vector3(0, 1, 0), KINDS = ["solid", "glow", "pane"] as const;
 
 const plans = { belfry, office, tavern, arena, library, market };
 export const planOf = (order: RoomOrder): RoomPlan => typeof order === "string" ? plans[order]() : workshop(order);
-export const packRoom = (order: RoomOrder): PackedRoom => pack(planOf(order));
+export function packRoom(order: RoomOrder): PackedRoom {
+  const plan = planOf(order);
+  return { ...pack(plan), ceiling: ceilingHeight(order, plan) };
+}
 
 // 自分の目線だけで足す部品。壁と同じ場所に置くが、硝子・看板・光は本体にある。
 // 闘技場の柱間の継ぎ目と舞台裏は、目の高さでも見えないので戻さない。

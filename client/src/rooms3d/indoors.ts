@@ -96,7 +96,7 @@ export class Rooms {
     this.shown?.room.shine(light);
   }
 
-  // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。whole は、自分の目線で見ているか（壁を消さない）。
+  // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。whole は、自分の目線で見ているか。カメラが天井より下にある間は、壁を消さず、天井を出す。
   look(eye: Vector3, me: Vector3, whole = false): void {
     if (!this.shown) return;
     const shown = this.shown, { entry, room } = shown;
@@ -116,7 +116,7 @@ export class Rooms {
         });
       }
     }
-    room.look(eye, me, whole);
+    room.look(eye, me, whole && room.under(eye));
   }
 
   get extrasReady(): boolean {

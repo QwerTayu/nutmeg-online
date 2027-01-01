@@ -2,7 +2,7 @@ import type { Workshop } from "@nutmeg/shared";
 import { type BufferGeometry, type Material, Raycaster, Mesh, type MeshBasicMaterial, MeshLambertMaterial, Vector3 } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Light, NOON, daylight } from "../daylight";
-import { cameraOffset } from "../view3d";
+import { EYE_HEIGHT, cameraOffset } from "../view3d";
 import { accentOf } from "./accent";
 import { type PackedPart, packRoom, roomExtras } from "./pack";
 import { Room, lookOf } from "./room";
@@ -135,11 +135,24 @@ describe("Room", () => {
     room.look(eye, me);
     const above = room.looks();
     expect(above).toContain("hidden");
-    room.look(eye, me, true);
+    room.look(me.clone().setY(EYE_HEIGHT), me, true);
     expect(new Set(room.looks())).toEqual(new Set(["shown"]));
     room.group.traverse(o => { expect(o.visible && !(o instanceof Mesh && (o.material as Material).transparent)).toBe(true); });
     room.look(eye, me);
     expect(room.looks()).toEqual(above);
+    room.dispose();
+  });
+
+  test("自分の目線に移る途中で、カメラがまだ手前の壁の外にある間は、その壁だけを出さない", () => {
+    const room = new Room(packRoom("tavern")), me = new Vector3(8.5 * 23, 6, 14.5 * 23), eye = me.clone().setY(30);
+    room.look(eye.clone().setZ(15 * 23 + 12), me, true);
+    expect(room.looks().filter(look => look !== "shown")).toEqual(["hidden"]);
+    room.look(eye, me, true);
+    expect(new Set(room.looks())).toEqual(new Set(["shown"]));
+    // 戸口に立って、壁の線の外に出ても、消さない。
+    const door = me.clone().setZ(15 * 23 + 3);
+    room.look(door.clone().setY(30), door, true);
+    expect(new Set(room.looks())).toEqual(new Set(["shown"]));
     room.dispose();
   });
 
