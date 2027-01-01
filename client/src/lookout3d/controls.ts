@@ -24,7 +24,8 @@ export function recent(people: Iterable<Pick<Presence, "memberId" | "name">>, sa
     .slice(0, 3);
 }
 
-export function controls(surface: HTMLElement, degrees: () => number, down: () => void) {
+// ready が false の間（景色がまだ出ていない）は、見回せない。降りるボタンは効く。
+export function controls(surface: HTMLElement, degrees: () => number, down: () => void, ready = () => true) {
   const motion = new Turning(),
     calm = matchMedia("(prefers-reduced-motion: reduce)");
   const bar = document.createElement("div"),
@@ -46,6 +47,7 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
     });
   }
   function rotate(by: number) {
+    if (!ready()) return;
     motion.stop();
     motion.view = turn(motion.view, by, 0);
   }
@@ -79,7 +81,7 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
   surface.addEventListener(
     "pointerdown",
     (e) => {
-      if (last || e.button !== 0) return;
+      if (last || e.button !== 0 || !ready()) return;
       surface.setPointerCapture(e.pointerId);
       motion.stop();
       last = e;

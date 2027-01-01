@@ -338,7 +338,7 @@ export class Town3D {
       this.display.overlook();
       this.top = {
         since: time,
-        ui: controls(canvas, () => this.camera.fov / Math.max(1, canvas.clientHeight), () => this.walkTo({ x: 0, y: 1 })),
+        ui: controls(canvas, () => this.camera.fov / Math.max(1, canvas.clientHeight), () => this.walkTo({ x: 0, y: 1 }), () => this.top?.view !== undefined),
       };
     }
     const top = this.top;
@@ -348,9 +348,10 @@ export class Town3D {
       this.world.showBelfry(this.town.facility.stage);
       this.world.sync(this.town.layout, this.town.workshops);
     }
-    const packed = this.scenery?.(time - top.since >= BUILD_LIMIT);
+    // 部屋と同じ時間だけ待ち、そのあとは町も遠景も、できた分だけで開く。
+    const late = time - top.since >= BUILD_LIMIT, packed = this.scenery?.(late);
     // 一度見えたら、工房や鐘楼の建て替えで再び隠さない。
-    if (!top.view && packed && this.world.built) {
+    if (!top.view && packed && (this.world.built || late)) {
       top.view = lookout(this.scene, this.camera, this.world, packed);
       this.world.reveal();
       this.entering = false;

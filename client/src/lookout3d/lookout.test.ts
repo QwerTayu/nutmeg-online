@@ -5,9 +5,10 @@ import type { Builder } from "../town3d-world/builder";
 import { TOWER } from "../town3d-world/places";
 import { Grid } from "../voxel/grid";
 import { packShape } from "../town3d-world/shape";
+import { BUILD_LIMIT } from "../rooms3d/indoors";
 import { Town3D } from "../town3d";
 import { TownScene } from "../town-scene";
-import { recent } from "./controls";
+import { controls, recent } from "./controls";
 import { lookout, prepareScenery } from "./lookout";
 import { scenery } from "./scenery";
 import { Turning, fov, turn } from "./turn";
@@ -163,4 +164,67 @@ test("2D で、見晴らし台にいる間に鐘楼がなくなったら、片�
   expect(dispose).toHaveBeenCalledOnce();
   expect(scene.top).toBeUndefined();
   expect(scene.here).toBe(mapOf(town.layout, OUTDOOR.id));
+});
+
+// controls と picture が触る所だけの、画面の部品の代わり。
+class El extends EventTarget {
+  className = "";
+  textContent = "";
+  hidden = false;
+  clientWidth = 390;
+  clientHeight = 844;
+  onclick = nothing;
+  children: El[] = [];
+  readonly style: Record<string, string> = {};
+  readonly classList = { add: nothing, remove: nothing };
+  append(...more: El[]) { this.children.push(...more); }
+  remove() {}
+  setAttribute() {}
+  insertAdjacentHTML() {}
+  setPointerCapture() {}
+  hasPointerCapture() { return false; }
+}
+function page() {
+  const body = new El(), win = new EventTarget(), opened = { panel: "" };
+  vi.stubGlobal("window", win);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("document", { body, createElement: () => new El(), querySelector: (selector: string) => (opened.panel && selector.includes(opened.panel) ? {} : null) });
+  const point = (on: EventTarget, type: string, x: number, at: number) => {
+    const event = Object.assign(new Event(type), { pointerId: 1, button: 0, clientX: x, clientY: 200 });
+    Object.defineProperty(event, "timeStamp", { value: at });
+    on.dispatchEvent(event);
+  };
+  // 右へ 100 px なぞる。
+  const drag = (on: EventTarget, at = 0) => { point(on, "pointerdown", 100, at); point(on, "pointermove", 200, at + 20); point(on, "pointerup", 200, at + 200); };
+  const key = (name: string) => win.dispatchEvent(Object.assign(new Event("keydown"), { key: name }));
+  return { body, opened, point, drag, key };
+}
+
+test("景色が出るまでは、ボタンでもキーでもなぞっても見回せず、降りることはできる", () => {
+  const { body, drag, key } = page(), surface = new El(), down = vi.fn();
+  let ready = false;
+  const ui = controls(surface as unknown as HTMLElement, () => 0.1, down, () => ready);
+  const [back, left] = body.children[0]!.children;
+  const all = () => { left!.onclick(); key("ArrowLeft"); drag(surface); };
+  all();
+  expect(ui.frame(16).yaw).toBe(180);
+  back!.onclick();
+  expect(down).toHaveBeenCalledOnce();
+  ready = true;
+  all();
+  expect(ui.frame(16).yaw).toBe(80);
+});
+
+test("町の組み立てが終わらなくても、上限の時間でできた分だけの見晴らし台を開く", () => {
+  page();
+  const { town } = visitor(4), packed = scenery();
+  const screen = Object.assign(Object.create(Town3D.prototype), {
+    town, scene: new Scene(), camera: new PerspectiveCamera(), here: mapOf(town.layout, "belfry-top" as MapId), loading: { over: true }, scenery: () => packed,
+    top: { since: 0, ui: { frame: () => turn({ yaw: 0, pitch: 0 }, 0, 0), talk: nothing } },
+    minimap: { show: nothing }, rooms: { show: nothing }, display: { sail: nothing, enter: nothing }, renderer: { render: nothing },
+    world: { built: false, reveal: nothing, showBelfry: nothing, sync: nothing, frame: nothing, tower: new Group(), smokeCloud: new Group() },
+  }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void; top: { view?: unknown } };
+  const at = (time: number) => { screen.overlook(time, 0.1, { width: 390, height: 844 }, 0, undefined); return screen.top.view !== undefined; };
+  expect(at(BUILD_LIMIT - 1)).toBe(false);
+  expect(at(BUILD_LIMIT)).toBe(true);
 });
