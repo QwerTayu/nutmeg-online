@@ -100,6 +100,16 @@ export class Display3D {
     this.fade.play();
   }
 
+  // 見晴らし台からは掲示板に寄れない。押している途中でつなぎ直した場合も取り消す。
+  overlook(): void {
+    this.press = this.tapped = undefined;
+    this.closeUp.drop();
+    this.news.putAway();
+    this.board.visible = false;
+    this.sign.show(undefined, false, this.camera);
+    this.people.root.visible = false;
+  }
+
   // カメラの置き方。follow は人を追う置き方で、掲示板に寄っていなければ、そのまま返す。
   // 毎フレーム、follow と寄った割合から決め直すので、途中で画面の大きさや自分の場所が変わっても、おかしな所に残らない。
   view(follow: Pose, size: Size, covered: Covered, seconds: number): Pose {

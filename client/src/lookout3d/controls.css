@@ -15,7 +15,7 @@
 }
 .lookout-lines {
   bottom: calc(80px + var(--nm-size-touch) + env(safe-area-inset-bottom));
-  right: calc(10px + env(safe-area-inset-right));
+  right: calc(140px + env(safe-area-inset-right));
   flex-direction: column-reverse;
   align-items: flex-start;
   pointer-events: none;
@@ -29,4 +29,17 @@
   color: var(--nm-role-text);
   font: 500 var(--nm-font-label)/1.4 var(--nm-font-family);
   overflow-wrap: anywhere;
+}
+body:has(.lookout-controls) :is(#turn, #stick, #stick-hint, .nameplates, .talks),
+body:has(:is(#palette, .audio-panel, #menu, #online-list):not([hidden])) :is(.lookout-controls, .lookout-lines),
+[data-keyboard] .lookout-controls { display: none; }
+
+@media (max-height: 500px) {
+  .lookout-lines { gap: 4px; }
+  .lookout-lines div {
+    padding-block: var(--nm-space-1);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }

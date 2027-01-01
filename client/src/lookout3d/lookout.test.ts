@@ -6,7 +6,7 @@ import { TOWER } from "../town3d-world/places";
 import { Grid } from "../voxel/grid";
 import { packShape } from "../town3d-world/shape";
 import { recent } from "./controls";
-import { lookout } from "./lookout";
+import { lookout, prepareScenery } from "./lookout";
 import { scenery } from "./scenery";
 import { Turning, fov, turn } from "./turn";
 
@@ -54,9 +54,22 @@ test("目より高い下面だけを残す", () => {
   expect(packShape(g, {}, 2).faces).toBe(packShape(g).faces + 1);
 });
 
+test("遠景が時間切れなら画面で作り、遅れて届いた形で上書きしない", async () => {
+  let finish!: (data: ReturnType<typeof scenery>) => void;
+  const job = new Promise<ReturnType<typeof scenery>>(resolve => { finish = resolve; });
+  const read = prepareScenery((() => job) as Builder);
+  expect(read(false)).toBeUndefined();
+  const packed = read(true)!;
+  expect(packed.rail.index.length).toBeGreaterThan(0);
+  finish({ ...packed });
+  await job;
+  expect(read(false)).toBe(packed);
+});
+
 test("遠景と手すりは空を含めて 4 回、14 万三角形以内。降りたら町とカメラを戻す", async () => {
   const scene = new Scene(),
-    camera = new PerspectiveCamera(40, 0.5, 4, 9000);
+    camera = new PerspectiveCamera(40, 0.5, 4, 3000);
+  camera.setViewOffset(390, 844, 0, -20, 390, 844);
   const fog = (scene.fog = new Fog(new Color())),
     background = (scene.background = new Color());
   const world = { tower: new Group(), smokeCloud: new Group() };
@@ -82,7 +95,12 @@ test("遠景と手すりは空を含めて 4 回、14 万三角形以内。降�
   expect(scene.fog).toBe(fog);
   expect(scene.background).toBe(background);
   expect(camera.fov).toBe(40);
+  expect(camera.far).toBe(3000);
+  expect(camera.view).toMatchObject({ enabled: true, offsetY: -20 });
   expect(world.tower.visible && world.smokeCloud.visible).toBe(true);
+  const again = lookout(scene, camera, world, result);
+  expect(scene.children).toHaveLength(4);
+  again.dispose();
   const quick = lookout(scene, camera, world, (() => Promise.resolve(result)) as Builder);
   quick.dispose();
   await quick.ready;

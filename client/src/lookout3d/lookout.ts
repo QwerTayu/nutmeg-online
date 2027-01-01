@@ -17,7 +17,7 @@ import {
 import { TOWER } from "../town3d-world/places";
 import type { TownWorld } from "../town3d-world/world";
 import type { Builder } from "../town3d-world/builder";
-import type { scenery } from "./scenery";
+import { scenery } from "./scenery";
 import { EYE, fov, south, type View } from "./turn";
 
 const DAY = DAYLIGHT.day;
@@ -62,12 +62,27 @@ function mesh(data: ReturnType<typeof scenery>["land"], unlit = false) {
   return part;
 }
 
+type Packed = ReturnType<typeof scenery>;
+
+// 階段で先に頼み、頂点だけを次の登りにも使う。部屋と同じく、失敗や時間切れのときは画面で作る。
+export function prepareScenery(builder: Builder) {
+  let packed: Packed | undefined, lost = false;
+  void builder("scenery").then(data => { packed ??= data; }, error => {
+    console.error(error);
+    lost = true;
+  });
+  return (expired: boolean) => {
+    if (lost || expired) packed ??= scenery();
+    return packed;
+  };
+}
+
 // 入ってから出るまでの 1 回分。Worker の返事を待つ間に降りても、あとで町に形を足さない。
 export function lookout(
   scene: Scene,
   camera: PerspectiveCamera,
   { tower, smokeCloud }: Pick<TownWorld, "tower" | "smokeCloud">,
-  builder: Builder,
+  source: Builder | Packed,
 ) {
   const { fog, background } = scene,
     old = camera.clone();
@@ -108,15 +123,19 @@ export function lookout(
     smokeCloud.visible = smokeShown;
     camera.copy(old);
   }
-  const ready = builder("scenery")
-    .then(({ land, clouds, rail }) => {
-      if (closed) return;
-      parts.push(mesh(land), mesh(clouds, true), mesh(rail));
-      scene.add(...parts);
-    })
-    .catch((error) => {
+  function add({ land, clouds, rail }: Packed) {
+    if (closed) return;
+    parts.push(mesh(land), mesh(clouds, true), mesh(rail));
+    scene.add(...parts);
+  }
+  async function build() {
+    try {
+      add(typeof source === "function" ? await source("scenery") : source);
+    } catch (error) {
       dispose();
       throw error;
-    });
+    }
+  }
+  const ready = build();
   return { frame, ready, dispose };
 }

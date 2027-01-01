@@ -1,10 +1,15 @@
-import { type MemberId, type Presence, SAY_SHOWN_MS } from "@nutmeg/shared";
+import type { TownConnection } from "../connection";
+import { settle, type MemberId, type Presence, SAY_SHOWN_MS } from "@nutmeg/shared";
 import type { Said } from "../connection";
 import { keysBlocked } from "../keys";
 import { fade } from "../talk-time";
 import { Turning, turn } from "./turn";
 import "../town3d.css";
 import "./controls.css";
+
+export function upstairs(town: TownConnection, now: number) {
+  return [...town.members.values()].filter(person => settle(town.layout, person, now).map === "belfry-top");
+}
 
 // 渡すのはこの地図にいる人だけ。新しい 3 件を下から並べる。
 export function recent(people: Iterable<Pick<Presence, "memberId" | "name">>, said: ReadonlyMap<MemberId, Said>, now: number) {
