@@ -12,6 +12,7 @@ import { TownScene } from "../town-scene";
 import { controls, recent } from "./controls";
 import { lookout, prepareScenery } from "./lookout";
 import { scenery } from "./scenery";
+import { picture } from "./picture";
 import { Turning, fov, turn } from "./turn";
 
 vi.mock("phaser", () => ({ default: { Scene: class {}, Display: { Color: { ValueToColor: () => ({}) } } } }));
@@ -266,4 +267,16 @@ test.each(["#menu", "#online-list", "#palette", ".audio-panel"])("%s を開い�
   expect(ui.frame(16).yaw).toBe(180);
   drag(surface, 400);
   expect(ui.frame(16).yaw).toBe(170);
+});
+
+test("2D の見晴らし台は、高さが 0 のときになぞっても向きを保ち、あとで見回せる", () => {
+  const { drag, key } = page(), parent = new El(), view = picture(parent as unknown as HTMLElement, nothing), surface = parent.children[0]!;
+  surface.clientHeight = 0;
+  drag(surface);
+  surface.clientHeight = 844;
+  view.frame(16);
+  expect(view.yaw()).toBe(180);
+  key("ArrowRight");
+  view.frame(16);
+  expect(view.yaw()).toBe(225);
 });

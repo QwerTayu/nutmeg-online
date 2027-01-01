@@ -8,7 +8,8 @@ export function picture(parent: HTMLElement, down: () => void) {
     "position:absolute;inset:0;background-image:url(/lookout.webp);background-repeat:repeat-x;background-position:center";
   surface.style.backgroundColor = "var(--nm-role-surface-well)";
   parent.append(surface);
-  const degrees = () => fov(surface.clientWidth / surface.clientHeight) / surface.clientHeight;
+  // 画面が隠れて高さが 0 の間は、なぞっても動かさない。
+  const degrees = () => surface.clientHeight && fov(surface.clientWidth / surface.clientHeight) / surface.clientHeight;
   const ui = controls(surface, degrees, down);
   let heading = 180;
   function frame(ms: number) {
