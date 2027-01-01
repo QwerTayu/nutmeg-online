@@ -262,6 +262,7 @@ export class Town3D {
         people: () => this.people.drawn(),
         // 今出している部屋（屋外と、部屋ができるのを待っている間は null）と、id の部屋に入ったらその場で出せるか。
         room: () => this.rooms.drawn(this.camera.position, this.focus),
+        roomExtrasReady: () => this.rooms.extrasReady,
         roomReady: (id: TownMap["id"]) => this.rooms.prepared(id, this.town.workshops),
         // GPU にある形と絵の数。画面にまだ映っていない屋外の物は、初めて映ったときに載る。先に全部を 1 回描いて、数をそろえる。
         memory: () => {

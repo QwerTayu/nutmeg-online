@@ -62,6 +62,17 @@ export const fadedOf = (plain: Material): Material => Object.assign(plain.clone(
 
 export class Room {
   readonly group = new Group();
+  private extras?: Group;
+
+  get extended(): boolean { return this.extras !== undefined; }
+
+  // 本体と同じ材質を使い、部屋を出たら非表示の部品もまとめて dispose する。
+  extend(parts: readonly PackedPart[]): void {
+    if (this.extras) return;
+    this.extras = new Group();
+    for (const part of parts) this.extras.add(this.build(part).group);
+    this.group.add(this.extras);
+  }
   // 自分を隠すことのあるひとまとまり。look が今の見せ方。
   private readonly covers: { readonly group: Group; readonly skins: readonly Skin[]; readonly screens: readonly Screen[]; look: Look }[] = [];
   private readonly voxels = createMaterials();
@@ -104,6 +115,7 @@ export class Room {
   // カメラ（eye）から見て、部屋の中をふさぐ壁を消し、自分（me）を隠す物を透かす。
   // whole なら（自分の目線）、どの壁も消さず、何も透かさない。
   look(eye: Vector3, me: Vector3, whole = false): void {
+    if (this.extras) this.extras.visible = whole;
     for (const cover of this.covers) {
       const looks = whole ? [] : cover.screens.map(screen => lookOf(screen, eye, me));
       const look = looks.includes("hidden") ? "hidden" : looks.includes("faded") ? "faded" : "shown";

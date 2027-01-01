@@ -1,5 +1,5 @@
 import { OUTDOOR, TOWN, type Tile, type TownMap, type Workshop, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
-import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PointLight, Scene, type WebGLRenderer } from "three";
+import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PointLight, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { daylight } from "../daylight";
 import { type Job, work } from "../town3d-world/shapes";
@@ -251,6 +251,47 @@ describe("組み立てが間に合わないとき", () => {
     inside(id);
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
   });
+});
+
+test("下面を待たずに入れ、退室後に届いた下面は次の目線でだけ使って片付ける", async () => {
+  const { rooms, inside, outside, queue, finishAll, standing, canvas } = visit();
+  const look = (whole: boolean) => rooms.look(new Vector3(0, 24, 100), new Vector3(), whole);
+  inside(MARKET);
+  await finishAll();
+  inside(MARKET);
+  look(false);
+  expect(queue).toHaveLength(0);
+  look(true);
+  look(true);
+  expect(queue.map(q => q.job)).toEqual([["roomExtras", MARKET]]);
+  expect(rooms.waiting).toBe(false);
+  outside();
+  await finishAll();
+  expect(standing()).toHaveLength(0);
+  inside(MARKET);
+  look(false);
+  expect(rooms.extrasReady).toBe(false);
+  const root = standing()[0]!, original = [...root.children];
+  look(true);
+  const extra = root.children.find(child => !original.includes(child))!;
+  const gone = vi.fn();
+  let count = 0;
+  extra.traverse(o => {
+    if (o instanceof Mesh) {
+      count++;
+      o.geometry.addEventListener("dispose", gone);
+    }
+  });
+  expect(count).toBeGreaterThan(0);
+  canvas.dispatchEvent(new Event("webglcontextrestored"));
+  look(true);
+  expect(extra.visible).toBe(true);
+  look(false);
+  expect(extra.visible).toBe(false);
+  expect(root.children).toHaveLength(original.length + 1);
+  expect(queue).toHaveLength(0);
+  outside();
+  expect(gone).toHaveBeenCalledTimes(count);
 });
 
 test("中にいる間に時刻の光が替わると、いまの部屋も、次に入る部屋も、その光になる", async () => {

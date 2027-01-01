@@ -3,7 +3,7 @@ import type { Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 
 import { type Light, NOON } from "../daylight";
 import { makeBuilder } from "../town3d-world/builder";
 import { lantern } from "./lantern";
-import { type PackedRoom, type RoomOrder, packRoom } from "./pack";
+import { type PackedPart, type PackedRoom, type RoomOrder, needsExtras, packRoom } from "./pack";
 import { type Look, Room } from "./room";
 import { RoomShaders } from "./shaders";
 import "./indoors.css";
@@ -34,11 +34,13 @@ function orderOf(id: MapId, workshops: readonly Workshop[]): Order | undefined {
 }
 
 // 頼んだ部屋。packed は届いた頂点。lost は、Worker で組み立てられなかった。
-type Kept = { readonly room: RoomOrder; packed?: PackedRoom; lost?: true };
+type Kept = { readonly room: RoomOrder; packed?: PackedRoom; lost?: true; extras?: PackedPart[]; fetching?: boolean };
 
 export class Rooms {
   // 町を組み立てる Worker とは分ける。町に入ってすぐは、そちらに仕事がたまっていて、部屋の番がなかなか来ない。
   private readonly builder = makeBuilder(1);
+  // 下面の完成を次の部屋が待たないようにする。初めて必要になったときに起動する。
+  private readonly extraBuilder = makeBuilder(1);
   private busy = false;
   private readonly shaders: RoomShaders;
   private readonly shade = document.createElement("div");
@@ -51,7 +53,7 @@ export class Rooms {
   // 自分のいる部屋と、入った時刻。屋外では undefined。
   private wanted: (Order & { readonly id: MapId; readonly since: number }) | undefined;
   // 今出している部屋。waited は、入ってから出すまでにかかった時間（ms）。
-  private shown: { readonly id: MapId; readonly key: string; readonly room: Room; readonly waited: number } | undefined;
+  private shown: { readonly id: MapId; readonly key: string; readonly room: Room; readonly waited: number; readonly entry: Kept; failed?: boolean } | undefined;
 
   // others は、部屋の中でも描く物（住人）。parent には、扉の幕より後に作って、幕の上に重ねる。
   constructor(parent: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera, private readonly scene: Scene, others: Object3D) {
@@ -96,7 +98,29 @@ export class Rooms {
 
   // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。whole は、自分の目線で見ているか（壁を消さない）。
   look(eye: Vector3, me: Vector3, whole = false): void {
-    this.shown?.room.look(eye, me, whole);
+    if (!this.shown) return;
+    const shown = this.shown, { entry, room } = shown;
+    if (!whole) shown.failed = false;
+    if (whole && !room.extended && needsExtras(entry.room)) {
+      // 返事は頼んだ形のキャッシュにだけ保存する。退室・建て替えの後に古い部品を載せない。
+      if (entry.extras) room.extend(entry.extras);
+      else if (!entry.fetching && !shown.failed) {
+        entry.fetching = true;
+        this.extraBuilder("roomExtras", entry.room).then(parts => {
+          entry.extras = parts;
+          entry.fetching = false;
+        }, (error: unknown) => {
+          console.error(error);
+          shown.failed = true;
+          entry.fetching = false;
+        });
+      }
+    }
+    room.look(eye, me, whole);
+  }
+
+  get extrasReady(): boolean {
+    return !!this.shown && (!needsExtras(this.shown.entry.room) || this.shown.room.extended);
   }
 
   // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・入ってから出すまでにかかった時間（ms）・塗ってある光。屋外と、出せるのを待っている間は null。
@@ -174,7 +198,7 @@ export class Rooms {
     if (entry.lost || waited >= BUILD_LIMIT) entry.packed ??= packRoom(wanted.room);
     if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || waited >= SHADER_LIMIT)) return;
     this.clear();
-    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed, this.light), waited };
+    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed, this.light), waited, entry };
     this.scene.add(this.shown.room.group);
   }
 
