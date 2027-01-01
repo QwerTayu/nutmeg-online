@@ -3,7 +3,8 @@ import { Color, type DataTexture, MeshLambertMaterial } from "three";
 import { expect, test } from "vitest";
 import { NOON, daylight } from "../daylight";
 import { lamplight } from "./lamplight";
-import { LIGHTS, centerOf, scattered } from "./places";
+import { worldOf } from "../view3d";
+import { LIGHTS, scattered } from "./places";
 import { SIZE } from "./relief";
 
 const NIGHT = daylight(Date.parse("2026-12-22T00:00+09:00"));
@@ -45,13 +46,15 @@ test("昼は、にじみも光だまりも出さない。地面があとから�
   expect([halos.visible, early.lightMapIntensity, late.lightMapIntensity]).toEqual([false, 0, 0]);
 });
 
-test("灯りは、町に立てた街灯の全部と、酒場と港の案内所の扉のわきにある", () => {
+test("灯りは、町に立てた街灯の全部と、酒場・港の案内所・図書館の扉のわきにある", () => {
   const posts = scattered().filter(({ recipe }) => recipe[0] === "lamp").flatMap(({ at }) => at);
   expect(LIGHTS.slice(0, posts.length)).toEqual(posts.map(([x, y, z]) => [x, y + 47, z]));
-  const doors = LIGHTS.slice(posts.length);
-  expect(doors).toHaveLength(4);
-  for (const name of ["酒場", "港の案内所"]) {
-    const [x] = centerOf(OUTDOOR.lots.find(lot => lot.name === name)!);
-    expect(doors.filter(([at]) => Math.abs(at - x) < 50)).toHaveLength(2);
+  expect(LIGHTS.slice(posts.length)).toHaveLength(8);
+  // 夜は、どの扉の前も、灯りのない地面の 2 倍より明るい。
+  const { open, at } = ground(), doors = OUTDOOR.doors.filter(({ to }) => ["tavern", "harbor-office", "library"].includes(to.map));
+  expect(new Set(doors.map(({ to }) => to.map)).size).toBe(3);
+  for (const { to, tile } of doors) {
+    const { x, z } = worldOf(tile);
+    expect(bright(at(x, z)) / bright(open), `${to.map} ${tile.x},${tile.y}`).toBeGreaterThan(2);
   }
 });
