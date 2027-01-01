@@ -68,6 +68,10 @@ class Row {
 // 自分の目線で見ているときの、目の場所と、ボクセルの形を見分けられる距離。
 export type Gaze = { readonly eye: Vector3; readonly sharp: number };
 
+// 離れるときは 1 ボクセルが 1.4 CSS px を切った所で粗くする。戻るときは約 1.52 px まで待つ。
+// 横 844×390 で等倍の木なら、切り替えの間隔は約 20 ボクセル（ほぼ 1 マス）。
+const RETURN = 0.92;
+
 // 同じ形をたくさん置く。画面に映る分だけを、1 回でまとめて描く。
 // three.js の InstancedMesh は、全部を描くか何も描かないかなので、映るものの行列だけを前に詰めて、数を減らす。
 export class Scatter {
@@ -84,9 +88,9 @@ export class Scatter {
   private readonly above: Row;
   // 自分の目線で見る形の並び（fillIn）。near は近くの物、far は遠くの粗い物。
   private near: Row | undefined;
-  private far: Row | undefined;
-  // 前に並べたときに、自分の目線の形を使ったか。
-  private gazed = false;
+  private far: { row: Row; active: Uint8Array } | undefined;
+  // 同じ縦横比のまま画面の高さだけ変わっても、距離を判定し直す。
+  private sharp: number | undefined;
   // 別に描くものが変わって、並べ直しが要るか。
   private stale = true;
 
@@ -128,7 +132,10 @@ export class Scatter {
       return made;
     };
     this.near = row(near, this.matrices);
-    this.far = far === null ? undefined : row(far, this.matrices.map(m => m.clone().scale(new Vector3(coarse, coarse, coarse))));
+    this.far = far === null ? undefined : {
+      row: row(far, this.matrices.map(m => m.clone().scale(new Vector3(coarse, coarse, coarse)))),
+      active: new Uint8Array(this.matrices.length),
+    };
     this.stale = true;
   }
 
@@ -136,22 +143,28 @@ export class Scatter {
   // 放置して立っている間は、何も計算せず、何も送らない。
   cull(frustum: Frustum, moved: boolean, gaze?: Gaze): void {
     const { above, near, far } = this, gazing = gaze !== undefined && near !== undefined;
-    if (!moved && !this.stale && gazing === this.gazed) return;
+    const sharp = gazing ? gaze.sharp : undefined;
+    if (!moved && !this.stale && sharp === this.sharp) return;
     this.stale = false;
-    this.gazed = gazing;
+    if (!gazing && this.sharp !== undefined) far?.active.fill(0);
+    this.sharp = sharp;
     above.begin();
     near?.begin();
-    far?.begin();
+    far?.row.begin();
     this.spheres.forEach((sphere, i) => {
       if (this.apart.has(i) || !frustum.intersectsSphere(sphere)) return;
       if (!gazing) above.push(i);
       // 大きくして置いた物は、その分、遠くからでもボクセルの形が分かる。
-      else if (far !== undefined && sphere.center.distanceTo(gaze.eye) - sphere.radius > gaze.sharp * this.sizes[i]!) far.push(i);
-      else near!.push(i);
+      else if (far) {
+        const limit = gaze.sharp * this.sizes[i]! * (far.active[i] ? RETURN : 1);
+        const distant = sphere.center.distanceTo(gaze.eye) - sphere.radius > limit;
+        far.active[i] = Number(distant);
+        (distant ? far.row : near).push(i);
+      } else near.push(i);
     });
     above.end();
     near?.end();
-    far?.end();
+    far?.row.end();
   }
 
   private fade(i: number, opacity: number): void {

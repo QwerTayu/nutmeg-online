@@ -37,6 +37,34 @@ function frustumAt(x: number, z: number): Frustum {
   return new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
 }
 
+test("同じ木を境界で行き来しても、近い形と遠い形が交互に出ない", () => {
+  const { scatter } = boxes(), frustum = frustumAt(0, 0);
+  const shape = () => new Group().add(new Mesh(new BoxGeometry(10, 10, 10)));
+  scatter.fillIn(shape(), shape(), 2);
+  const [near, far] = scatter.group.children.slice(-2) as [InstancedMesh, InstancedMesh];
+  const matrix = new Matrix4(), center = new Vector3();
+  // 原点の箱が、どちらの並びに何度入っているか。球の表面までの距離で測る。
+  const count = (mesh: InstancedMesh) => {
+    let n = 0;
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix);
+      if (center.setFromMatrixPosition(matrix).lengthSq() === 0) n++;
+    }
+    return n;
+  };
+  const at = (distance: number, sharp = 250, moved = true) => {
+    scatter.cull(frustum, moved, { eye: new Vector3(0, 0, distance + Math.hypot(5, 5, 5)), sharp });
+    return [count(near), count(far)];
+  };
+  expect(at(249)).toEqual([1, 0]);
+  for (const distance of [251, 249, 251, 231]) expect(at(distance)).toEqual([0, 1]);
+  expect(at(229)).toEqual([1, 0]);
+  expect(at(249)).toEqual([1, 0]);
+  expect(at(249, 200, false)).toEqual([0, 1]);
+  scatter.cull(frustum, false);
+  expect(at(249, 250, false)).toEqual([1, 0]);
+});
+
 test("画面に映る物だけを描き、GPU には、並びが変わった分だけを送る", () => {
   const { scatter, mesh, drawn, send, sent } = boxes();
   const radius = Math.hypot(5, 5, 5);
