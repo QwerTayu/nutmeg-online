@@ -41,8 +41,8 @@ type Where = { map: string; tile: Tile } | null;
 // 入口で縦画面のカメラを 8 方向に向け、さらに奥を見上げたときも含めた Three.js の描画数と三角形の最大値。
 // 工房の見本は PJ が 12 人、TM が 7 人。どちらも 1 段目。
 const measured = {
-  "harbor-office": [13, 19504], tavern: [14, 87190], arena: [33, 194076], library: [16, 83684],
-  market: [19, 42140], PJ: [12, 38600], TM: [13, 24266], belfry: [12, 47190],
+  "harbor-office": [14, 19516], tavern: [14, 87204], arena: [33, 197896], library: [16, 83694],
+  market: [21, 42172], PJ: [12, 38896], TM: [13, 24582], belfry: [12, 47606],
 } as const;
 
 // 計測した机の数を超えない工房を選ぶ。足りない種類だけ空き区画に建てる。
