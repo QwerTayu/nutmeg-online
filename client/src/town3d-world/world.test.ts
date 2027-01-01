@@ -114,6 +114,25 @@ test("半透明にした建物の窓の灯りも、半透明のまま時刻に�
   expect(faint()).toEqual([NIGHT.pane]);
 });
 
+test("半透明の間に時刻の光が替わっても、元に戻した看板と掲示板の字は、今の明るさで光る", async () => {
+  const { world, scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "工房 4")!);
+  world.board.add(newsFace(new CanvasTexture(document.createElement("canvas"))));
+  build(shop);
+  await finishAll();
+  const glows = (name: string) => [...new Set(meshes(scene).filter(({ material }) => material.name === name).map(({ material }) => material.emissiveIntensity))];
+  for (const [name, spot, north] of [["sign", at, 70], ["news", BOARD, 40]] as const) {
+    world.shine(NOON);
+    standBehind(spot, north);
+    const faint = meshes(scene).filter(({ material }) => material.name === name && material.transparent);
+    expect(faint.length).toBeGreaterThan(0);
+    world.shine(NIGHT);
+    const lit = glows(name);
+    expect(lit).toHaveLength(1);
+    standBehind(spot, -100);
+    expect(faint.map(({ material }) => [material.transparent, material.emissiveIntensity])).toEqual(faint.map(() => [false, lit[0]]));
+  }
+});
+
 test("夜は、札と掲示板の字が、光の当たらない裏からでも読める。昼の見え方は変わらない", async () => {
   const { world, scene, build, finishAll } = town();
   world.board.add(newsFace(new CanvasTexture(document.createElement("canvas"))));
