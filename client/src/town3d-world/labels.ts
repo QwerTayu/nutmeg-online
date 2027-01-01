@@ -1,5 +1,5 @@
 import { type Workshop, colorHex } from "@nutmeg/shared";
-import { BufferGeometry, Mesh, MeshLambertMaterial, PlaneGeometry } from "three";
+import { BufferGeometry, Mesh, MeshLambertMaterial, PlaneGeometry, type Texture } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { workshopFraction } from "../plaza";
 import { font, text } from "../voxel/news";
@@ -9,6 +9,9 @@ import { SITE_BOARD, WORKSHOP_NAME } from "./buildings";
 
 // 幅 width に収まるまで、横に縮めて真ん中に書く。
 const centered = (g: CanvasRenderingContext2D, s: string, y: number, width: number) => g.fillText(s, g.canvas.width / 2, y, width);
+
+// 文字の面の材質。夜は、字が読めるように、絵の色のまま少し光らせる（world.ts の GLOW）。
+const written = (map: Texture) => new MeshLambertMaterial({ name: "sign", map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0 });
 
 // 工房の屋根の看板。ギルドの名前と、PJ のギルドなら建ち終わるまでの棒。
 export function workshopLabel(shop: Workshop): Mesh<PlaneGeometry, MeshLambertMaterial> {
@@ -27,7 +30,7 @@ export function workshopLabel(shop: Workshop): Mesh<PlaneGeometry, MeshLambertMa
     g.fillStyle = colorHex("jade");
     g.fillRect(60, 90, 280 * fraction, 10);
   });
-  const mesh = new Mesh(new PlaneGeometry(width, height), new MeshLambertMaterial({ map }));
+  const mesh = new Mesh(new PlaneGeometry(width, height), written(map));
   if (import.meta.env.DEV) mesh.userData.workshop = { plot: shop.plot, name: shop.name, stage: shop.stage };
   mesh.position.set(...at);
   mesh.receiveShadow = true;
@@ -49,7 +52,7 @@ export function siteLabel(name: string): Mesh<BufferGeometry, MeshLambertMateria
     centered(g, "建設予定地", 122, 464);
   });
   const front = new PlaneGeometry(width, height).translate(0, y, depth), back = new PlaneGeometry(width, height).rotateY(Math.PI).translate(0, y, -depth);
-  const mesh = new Mesh<BufferGeometry, MeshLambertMaterial>(mergeGeometries([front, back]), new MeshLambertMaterial({ map }));
+  const mesh = new Mesh<BufferGeometry, MeshLambertMaterial>(mergeGeometries([front, back]), written(map));
   mesh.receiveShadow = true;
   return mesh;
 }

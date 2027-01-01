@@ -77,6 +77,19 @@ const LAMPS: readonly (readonly [number, number])[] = [
   [14, 20], [34, 20], [14, 27], [34, 27], [20, 27], [28, 27], [25.5, FOOT], [28.5, FOOT], [6, 29], [13, 29], [11, 36], [43, 17], [43, 22], [43, 29], [43, 34], [43, 42],
   [23, 30], [23, 36], [32, 38], [23, 38], [20, 36], [37, 38], [37, FOOT], [12, FOOT], [31, FOOT],
 ];
+// 酒場・港の案内所・図書館の、扉のわきの灯り。[区画の名前, 区画の真ん中から東へ, 高さ, 南へ]。壁の灯り（buildings.ts と library.ts の lantern）のすぐ手前。
+const DOOR_LAMPS = [
+  ["酒場", 25, 30, 66], ["酒場", -9, 26, 66], ["港の案内所", -24, 29, 62], ["港の案内所", 1, 29, 62],
+  ["図書館", -6, 28, 67], ["図書館", 30, 28, 67], ["図書館", 65, 28, -30], ["図書館", 65, 28, 6],
+] as const;
+// 夜に光をにじませる灯りの真ん中（lamplight.ts）。
+export const LIGHTS: readonly (readonly [x: number, y: number, z: number])[] = [
+  ...LAMPS.map(([x, y]) => [x * TILE, floorAt(x * TILE, y * TILE) + 47, y * TILE] as const),
+  ...DOOR_LAMPS.map(([name, x, y, z]) => {
+    const [cx, cz] = centerOf(OUTDOOR.lots.find(lot => lot.name === name)!);
+    return [cx + x, y, cz + z] as const;
+  }),
+];
 // 丘の縁の生け垣の、左の端。どれも 2 マスの長さ。
 const HEDGES: readonly number[] = [21, 23, 29, 31.2];
 // 縞の杭。赤と青を交互に

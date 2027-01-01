@@ -60,9 +60,11 @@ export function news(lines: readonly string[] = ["港に荷が 3 つ届いた", 
   }));
 }
 
+// 昼の、文字の面の光り方。見本と同じ値。
+export const NEWS_GLOW = 0.12;
 // 描いた絵を貼った、文字の面。
 export function newsFace(map: CanvasTexture): Mesh<PlaneGeometry, MeshLambertMaterial> {
-  const m = new Mesh(new PlaneGeometry(FACE_VOXELS.width, FACE_VOXELS.height), new MeshLambertMaterial({ map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.12 }));
+  const m = new Mesh(new PlaneGeometry(FACE_VOXELS.width, FACE_VOXELS.height), new MeshLambertMaterial({ name: "news", map, emissive: 0xffffff, emissiveMap: map, emissiveIntensity: NEWS_GLOW }));
   m.position.set(0, 39, 2.1);
   m.receiveShadow = true;
   return m;

@@ -1,5 +1,4 @@
 import {
-  DAYLIGHT,
   OUTDOOR,
   type Placed,
   type Tile,
@@ -33,6 +32,7 @@ import {
   WebGLRenderer,
 } from "three";
 import type { TownConnection } from "./connection";
+import { Daylight, NOON, askedTime, hazeOf } from "./daylight";
 import { element } from "./element";
 import { Display3D } from "./display3d/display";
 import { type Covered, type Size, coveredByBars } from "./framing";
@@ -57,8 +57,6 @@ import "./town3d.css";
 // 描くのは、屋外の町（town3d-world/）・建物の中（rooms3d/）・人（people3d/）・吹き出しや掲示板などの表示物（display3d/）。町の地面が届くまでは、マスごとの色の平らな面を出す。
 // 歩けるマス・道の探し方・サーバーとの同期・扉の出入りは、Phaser の画面（client/src/town-scene.ts）と同じ関数を使う。
 
-// 空と光は、昼の光（docs/design/tokens.json の daylight.day。見本と同じ値）。
-const DAY = DAYLIGHT.day;
 // 3D の canvas の細かさの上限（端末の px と CSS px の比）。見本と同じく 2 倍までにして、描く手間を抑える。
 // 掲示板に寄って止まっている間だけは、字がにじまないように、端末の細かさのまま描く（fit）。
 const MAX_PIXEL_RATIO = 2;
@@ -91,8 +89,15 @@ export class Town3D {
   private readonly camera = new PerspectiveCamera(FOV, 1, 4, 9000);
   // 屋外の海・建物・小物・光（client/src/town3d-world/）。
   private readonly world: TownWorld;
+  // 時刻の光。替わったら、shine が町・部屋・見晴らし台に渡す。光だけは、開発中に URL の ?at= で時刻を決められる。
+  private readonly daylight = new Daylight(import.meta.env.DEV ? askedTime(location.search) : undefined);
+  private readonly hemi = new HemisphereLight();
+  private readonly key = new DirectionalLight();
+  // 屋外の空の色と、建物の中で部屋のまわりに見える色。
+  private readonly sky = new Color();
+  private readonly well = new Color(roleHex("surface-well"));
   // 屋外の霧。建物の中では外す（drawGround）。始まりと終わりは、カメラの距離に合わせる（aim）。
-  private readonly fog = new Fog(new Color(DAY.low).lerp(new Color(DAY.mid), 0.45), DAY.near, DAY.far);
+  private readonly fog = new Fog(0);
   private ground: Mesh<PlaneGeometry, MeshBasicMaterial> | undefined;
   private readonly people: People;
   // 建物の中（案内所・工房・酒場）の床・壁・家具。
@@ -140,15 +145,13 @@ export class Town3D {
     this.renderer.domElement.classList.add("town3d");
     parent.append(this.renderer.domElement);
 
-    this.scene.background = new Color(DAY.mid);
-    const hemi = new HemisphereLight(DAY.skyC, DAY.gnd, DAY.hemi);
-    const key = new DirectionalLight(DAY.keyC, DAY.key);
-    key.position.set(...DAY.sun);
-    this.scene.add(hemi, key);
-    this.world = new TownWorld(this.scene, renderer, key, ground);
+    this.scene.background = this.sky;
+    this.scene.add(this.hemi, this.key);
+    this.world = new TownWorld(this.scene, renderer, this.key, ground);
     this.people = new People(parent, this.renderer.domElement, this.scene, town, (eye, at) => this.world.cutFrom(eye, at));
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
     this.rooms = new Rooms(parent, renderer, this.camera, this.scene, this.people.root);
+    this.shine();
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     // 掲示板に寄っている間は歩かない。寄ると「戻る」が出てフォーカスが移るので、そこで押したままのキーと指を離したことになる。
@@ -211,6 +214,12 @@ export class Town3D {
         info: () => this.renderer.info.render,
         // 今かかっている霧（なければ null）と、カメラから注視点（自分の足元の少し上）までの距離。
         fog: () => (this.scene.fog instanceof Fog ? { near: this.scene.fog.near, far: this.scene.fog.far } : null),
+        // 塗ってある、空と霧の色。見晴らし台では、空のドームの真ん中と、雲の色も。
+        sky: () => ({
+          back: this.scene.background instanceof Color ? this.scene.background.getHexString() : null,
+          fog: this.scene.fog?.color.getHexString() ?? null,
+          ...this.top?.view?.painted(),
+        }),
         focusDistance: () => this.camera.position.distanceTo(this.focus),
         people: () => this.people.drawn(),
         // 今出している部屋（屋外と、部屋ができるのを待っている間は null）と、id の部屋に入ったらその場で出せるか。
@@ -250,6 +259,8 @@ export class Town3D {
     const seconds = Math.max(0, Math.min(0.1, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
     const now = this.town.serverNow();
+    // 町に入る（snapshot が届く）までは、サーバーの時計が分からない。
+    if (this.town.you !== null && this.daylight.turn(now)) this.shine();
     if (this.continueAt && now >= this.continueAt.time) this.walkByKey(this.continueAt.step);
     // 大きさは、このフレームで DOM を書き換える前に読む。
     const size = this.fit();
@@ -318,6 +329,23 @@ export class Town3D {
     this.onFrame();
   }
 
+  // 今の光を、シーンの全部に塗る。光が替わったときと、屋外と建物の中を行き来したときに呼ぶ。
+  private shine(): void {
+    const { daylight: { light }, hemi, key } = this;
+    hemi.color.copy(light.skyC);
+    hemi.groundColor.copy(light.gnd);
+    // 部屋には、屋外の空の光が差さない所が多い。夜も家具と人を見分けられるように、全体の光の強さは昼より下げず、色だけを替える。
+    hemi.intensity = this.outdoor ? light.hemi : NOON.hemi;
+    key.color.copy(light.keyC);
+    key.intensity = light.key;
+    this.sky.copy(light.mid);
+    this.fog.color.copy(hazeOf(light));
+    this.world.shine(light);
+    this.rooms.shine(light);
+    this.top?.view?.shine(light);
+    this.people.shine(hemi.intensity + key.intensity);
+  }
+
   // ほかのマップを描き始める。見晴らし台にいたなら、そこの物を片付ける。
   private enter(map: TownMap): void {
     const previous = this.top;
@@ -352,7 +380,7 @@ export class Town3D {
     const late = time - top.since >= BUILD_LIMIT, packed = this.scenery?.(late);
     // 一度見えたら、工房や鐘楼の建て替えで再び隠さない。
     if (!top.view && packed && (this.world.built || late)) {
-      top.view = lookout(this.scene, this.camera, this.world, packed);
+      top.view = lookout(this.scene, this.camera, this.world, packed, this.daylight.light);
       this.world.reveal();
       this.entering = false;
       if (this.loading.over) this.display.enter();
@@ -403,7 +431,7 @@ export class Town3D {
     const covered = (this.covered ??= coveredByBars(this.renderer.domElement.getBoundingClientRect()));
     const usual = cameraDistance(height);
     // 霧は、寄っている間も変えない。掲示板はいつもの注視点より近くなるので、霧はかからない。
-    Object.assign(this.fog, fogRange(usual, DAY));
+    Object.assign(this.fog, fogRange(usual, this.daylight.light));
     const { focus, yaw, elevation, distance } = this.display.view({ focus: this.focus, yaw: this.yaw, elevation: ELEVATION, distance: usual }, size, covered, seconds);
     this.camera.aspect = width / height;
     this.camera.position.copy(focus).add(cameraOffset(yaw, distance, elevation));
@@ -413,6 +441,9 @@ export class Town3D {
     this.camera.updateMatrixWorld();
   }
 
+  // 屋外の町を見せているか。見晴らし台からも見える。
+  private get outdoor(): boolean { return this.here.id === OUTDOOR.id || this.here.id === "belfry-top"; }
+
   // 自分のいるマップの地面を描き直す。1 マスを 1 画素にした絵を、マップの大きさの面に貼る。
   private drawGround(): void {
     if (this.ground !== undefined) {
@@ -421,10 +452,11 @@ export class Town3D {
       this.ground.material.map?.dispose();
       this.ground.material.dispose();
     }
-    const outdoor = this.here.id === OUTDOOR.id || this.here.id === "belfry-top";
+    const { outdoor } = this;
     this.world.show(outdoor);
     this.scene.fog = outdoor ? this.fog : null;
-    (this.scene.background as Color).set(outdoor ? DAY.mid : roleHex("surface-well"));
+    this.scene.background = outdoor ? this.sky : this.well;
+    this.shine();
     if (this.here.id === "belfry-top") {
       this.ground = undefined;
       return;

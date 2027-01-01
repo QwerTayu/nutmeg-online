@@ -1,4 +1,4 @@
-import { type MemberId, type Motion, OUTDOOR, type Presence, TOWN } from "@nutmeg/shared";
+import { DAYLIGHT, type MemberId, type Motion, OUTDOOR, type Presence, TOWN } from "@nutmeg/shared";
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from "three";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { TownConnection } from "../connection";
@@ -257,4 +257,16 @@ describe("だれを押したか", () => {
     frame(2000 + TAP_SHOWN_MS);
     expect(shown(near)?.named).toBe(false);
   });
+});
+
+test("夜の屋外では、住人の色を明るくする。朝・昼・夕は変えない", () => {
+  const people = peopleWith({ path: [{ x: 20, y: 20 }], startedAt: 1000, speed: 4 });
+  const tone = () => people["crowd"]["material"].color.r;
+  const { day, morning, dusk, night } = DAYLIGHT;
+  for (const { key, hemi } of [day, morning, dusk]) {
+    people.shine(key + hemi);
+    expect(tone()).toBe(1);
+  }
+  people.shine(night.key + night.hemi);
+  expect(tone()).toBeCloseTo(1.71, 1);
 });

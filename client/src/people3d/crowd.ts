@@ -11,7 +11,8 @@ const GROWTH = 1.5;
 type Part = { readonly joint: Group; readonly geometry: number; readonly instance: number };
 
 export class Crowd {
-  readonly mesh = new BatchedMesh(PARTS, VERTICES, INDICES, new MeshLambertMaterial({ vertexColors: true }));
+  private readonly material = new MeshLambertMaterial({ vertexColors: true });
+  readonly mesh = new BatchedMesh(PARTS, VERTICES, INDICES, this.material);
   private vertices = VERTICES;
   private indices = INDICES;
   private readonly parts = new Map<Figure, readonly Part[]>();
@@ -39,6 +40,11 @@ export class Crowd {
     for (const { geometry } of this.parts.get(figure) ?? []) this.mesh.deleteGeometry(geometry);
     this.parts.delete(figure);
     this.mesh.visible = this.parts.size > 0;
+  }
+
+  // 全員の色を times 倍にする。シェーダーは替わらない。
+  brighten(times: number): void {
+    this.material.color.setScalar(times);
   }
 
   // 今の姿勢と位置で描く。

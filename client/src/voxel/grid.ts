@@ -114,7 +114,8 @@ export function createMaterials(): VoxelMaterials {
     solid: new MeshLambertMaterial({ vertexColors: true }),
     glow: new MeshBasicMaterial({ vertexColors: true }),
     // 窓の灯りの色。見本の #ffb257 は design-tokens にないので、いちばん近い灯りの素材の色を使う。
-    pane: new MeshLambertMaterial({ vertexColors: true, emissive: color("glow:0.75"), emissiveIntensity: 0 }),
+    // 名前は、半透明にした写し（town3d-world/veil.ts）にも引き継がれる。灯りの明るさを替えるときに、写しを見つけるのに使う。
+    pane: new MeshLambertMaterial({ name: "pane", vertexColors: true, emissive: color("glow:0.75"), emissiveIntensity: 0 }),
   };
 }
 // 窓の灯りの明るさ。DAYLIGHT の pane を渡す。

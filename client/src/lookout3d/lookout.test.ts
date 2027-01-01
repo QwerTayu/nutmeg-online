@@ -5,6 +5,7 @@ import type { Builder } from "../town3d-world/builder";
 import { TOWER } from "../town3d-world/places";
 import { Grid } from "../voxel/grid";
 import { packShape } from "../town3d-world/shape";
+import { NOON, daylight, hazeOf } from "../daylight";
 import { Display3D } from "../display3d/display";
 import { BUILD_LIMIT } from "../rooms3d/indoors";
 import { Town3D } from "../town3d";
@@ -118,6 +119,21 @@ test("遠景と手すりは空を含めて 4 回、14 万三角形以内。降�
   expect(scene.children).toHaveLength(0);
 });
 
+test("上にいる間に日が暮れると、空・霧・雲が暗くなる。昼の雲は白いまま", () => {
+  const scene = new Scene(), world = { tower: new Group(), smokeCloud: new Group() };
+  const view = lookout(scene, new PerspectiveCamera(), world, scenery()), night = daylight(Date.parse("2026-12-22T00:00+09:00"));
+  const look = () => ({ ...view.painted(), fog: scene.fog!.color.getHexString() });
+  expect(look()).toEqual({ dome: NOON.mid.getHexString(), clouds: "ffffff", fog: hazeOf(NOON).getHexString() });
+  view.shine(night);
+  expect(look()).toMatchObject({ dome: night.mid.getHexString(), fog: hazeOf(night).getHexString() });
+  // 夜の雲は、空より少し明るい青。白くは浮かない。
+  const clouds = new Color(`#${look().clouds}`);
+  expect(clouds.b).toBeGreaterThan(clouds.r);
+  expect(Math.max(...clouds.toArray())).toBeLessThan(0.5);
+  view.dispose();
+  expect(scene.children).toHaveLength(0);
+});
+
 // 見晴らし台にいる 1 人の町。
 function visitor(stage: number) {
   const you = "1" as MemberId;
@@ -134,7 +150,7 @@ test("3D で、見晴らし台にいる間に鐘楼がなくなったら、片�
   vi.stubGlobal("window", {});
   const { town, leave } = visitor(4), gone: string[] = [], drawn: string[] = [];
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), camera: new PerspectiveCamera(), people: { show: nothing, label: nothing },
+    town, daylight: { turn: () => false }, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), camera: new PerspectiveCamera(), people: { show: nothing, label: nothing },
     here: mapOf(town.layout, "belfry-top" as MapId), drawnLayout: town.layout,
     top: { ui: { dispose: () => gone.push("操作") }, view: { dispose: () => gone.push("遠景") } },
     fit: () => ({ width: 390, height: 844 }), aim: nothing, scenery: nothing, overlook: nothing, onFrame: nothing, loading: { over: true },
@@ -224,7 +240,7 @@ test("町の組み立てが終わらなくても、上限の時間でできた�
   page();
   const { town } = visitor(4), packed = scenery();
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, scene: new Scene(), camera: new PerspectiveCamera(), here: mapOf(town.layout, "belfry-top" as MapId), loading: { over: true }, scenery: () => packed,
+    town, daylight: { light: NOON }, scene: new Scene(), camera: new PerspectiveCamera(), here: mapOf(town.layout, "belfry-top" as MapId), loading: { over: true }, scenery: () => packed,
     top: { since: 0, ui: { frame: () => turn({ yaw: 0, pitch: 0 }, 0, 0), talk: nothing } },
     minimap: { show: nothing }, rooms: { show: nothing }, display: { overlook: nothing, sail: nothing, enter: nothing }, renderer: { render: nothing },
     world: { built: false, reveal: nothing, showBelfry: nothing, sync: nothing, frame: nothing, tower: new Group(), smokeCloud: new Group() },

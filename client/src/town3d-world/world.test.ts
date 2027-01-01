@@ -1,10 +1,12 @@
 import type { TownScreen } from "../town-screen";
-import { OUTDOOR, TOWN, type Workshop, withBuildings } from "@nutmeg/shared";
-import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
+import { OUTDOOR, type PaletteName, TOWN, type Workshop, colorHex, withBuildings } from "@nutmeg/shared";
+import { CanvasTexture, Color, DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { NOON, daylight } from "../daylight";
 import { cameraOffset, worldOf } from "../view3d";
+import { NEWS_GLOW, newsFace } from "../voxel/news";
 import { BOARD, centerOf } from "./places";
-import { feetAt } from "./relief";
+import { SIZE, feetAt } from "./relief";
 import { CASTER_LAYER } from "./scatter";
 import { type Job, work } from "./shapes";
 import { TownWorld, groundwork } from "./world";
@@ -37,7 +39,7 @@ function town() {
   const compiled: Object3D[] = [], shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
   const canvas = new EventTarget();
   const renderer = { domElement: canvas, shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
-  const scene = new Scene(), world = new TownWorld(scene, renderer, new DirectionalLight());
+  const scene = new Scene(), key = new DirectionalLight(), world = new TownWorld(scene, renderer, key);
   const build = (...shops: Workshop[]) => world.sync(withBuildings(TOWN, 0, shops), shops);
   // 残りの仕事を、頼まれた順に全部終わらせる。
   const finishAll = async () => {
@@ -55,8 +57,105 @@ function town() {
     scene.updateMatrixWorld(true);
     world.frame(camera, feet, seconds);
   };
-  return { world, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
+  return { world, key, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
 }
+
+const NIGHT = daylight(Date.parse("2026-12-22T00:00+09:00")), DUSK = daylight(Date.parse("2026-12-22T16:20+09:00"));
+
+test("光を替えると、主の光の向きと窓の灯りが替わり、太陽が動いたときだけ影を描き直す", () => {
+  const { world, key, shadowMap } = town(), from = () => key.position.clone().sub(key.target.position).normalize();
+  expect(from().angleTo(NOON.sun)).toBeCloseTo(0);
+  shadowMap.needsUpdate = false;
+  world.shine(NOON);
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.shine(DUSK);
+  expect(from().angleTo(DUSK.sun)).toBeCloseTo(0);
+  expect(shadowMap.needsUpdate).toBe(true);
+  for (const materials of [world["materials"], world["cutMaterials"]]) expect(materials.pane.emissiveIntensity).toBe(DUSK.pane);
+  // 影の絵には、低い太陽からでも、町の端まで入る。
+  for (const part of [key, key.target]) part.updateMatrixWorld();
+  key.shadow.updateMatrices(key);
+  for (const x of [0, SIZE]) for (const y of [0, 150]) for (const z of [0, SIZE]) {
+    const seen = new Vector3(x, y, z).applyMatrix4(key.shadow.matrix);
+    for (const at of seen.toArray()) expect(Math.abs(at - 0.5)).toBeLessThan(0.5001);
+  }
+});
+
+test("建物の中にいる間に太陽が動いたら、外に出たときに影を描き直す。縁の光は、外に出るまで消したまま", () => {
+  const { world, shadowMap } = town();
+  world.show(false);
+  shadowMap.needsUpdate = false;
+  world.shine(NIGHT);
+  expect([shadowMap.needsUpdate, world["rim"].intensity]).toEqual([false, 0]);
+  world.show(true);
+  expect([shadowMap.needsUpdate, world["rim"].intensity]).toEqual([true, NIGHT.rim]);
+});
+
+test("太陽が動いたのと同じフレームで中に入ったら、外に出たときに影を描き直す", () => {
+  const { world, shadowMap } = town();
+  world.show(true);
+  shadowMap.needsUpdate = false;
+  world.shine(NIGHT);
+  world.show(false);
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.show(true);
+  expect(shadowMap.needsUpdate).toBe(true);
+});
+
+test("半透明にした建物の窓の灯りも、半透明のまま時刻に合わせて替わる", async () => {
+  const { world, scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "酒場")!);
+  build();
+  await finishAll();
+  world.shine(DUSK);
+  standBehind(at, 85);
+  const faint = () => meshes(scene).filter(({ material }) => material.transparent && material.name === "pane").map(({ material }) => material.emissiveIntensity);
+  expect(faint()).toEqual([DUSK.pane]);
+  world.shine(NIGHT);
+  expect(faint()).toEqual([NIGHT.pane]);
+});
+
+test("半透明の間に時刻の光が替わっても、元に戻した看板と掲示板の字は、今の明るさで光る", async () => {
+  const { world, scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "工房 4")!);
+  world.board.add(newsFace(new CanvasTexture(document.createElement("canvas"))));
+  build(shop);
+  await finishAll();
+  const glows = (name: string) => [...new Set(meshes(scene).filter(({ material }) => material.name === name).map(({ material }) => material.emissiveIntensity))];
+  for (const [name, spot, north] of [["sign", at, 70], ["news", BOARD, 40]] as const) {
+    world.shine(NOON);
+    standBehind(spot, north);
+    const faint = meshes(scene).filter(({ material }) => material.name === name && material.transparent);
+    expect(faint.length).toBeGreaterThan(0);
+    world.shine(NIGHT);
+    const lit = glows(name);
+    expect(lit).toHaveLength(1);
+    standBehind(spot, -100);
+    expect(faint.map(({ material }) => [material.transparent, material.emissiveIntensity])).toEqual(faint.map(() => [false, lit[0]]));
+  }
+});
+
+test("夜は、札と掲示板の字が、光の当たらない裏からでも読める。昼の見え方は変わらない", async () => {
+  const { world, scene, build, finishAll } = town();
+  world.board.add(newsFace(new CanvasTexture(document.createElement("canvas"))));
+  build(shop);
+  await finishAll();
+  const glows = (name: string) => [...new Set(meshes(scene).filter(({ material }) => material.name === name).map(({ material }) => material.emissiveIntensity))];
+  expect([glows("sign"), glows("news")]).toEqual([[0], [NEWS_GLOW]]);
+  world.shine(NIGHT);
+  const [glow] = glows("sign");
+  expect([glows("sign"), glows("news")]).toEqual([[glow], [glow]]);
+  // 夜に貼り替えた看板も、同じ明るさで光る。
+  build({ ...shop, name: "若葉" });
+  expect(glows("sign")).toEqual([glow]);
+  // 北を向いた面に届くのは、空と地面の照り返しだけ。字と地の、明るさの比を測る。
+  const sky = NIGHT.skyC.clone().add(NIGHT.gnd).multiplyScalar(NIGHT.hemi / 2 / Math.PI), bright = (name: PaletteName) => {
+    const { r, g, b } = new Color(colorHex(name));
+    return 0.2126 * r * (sky.r + glow!) + 0.7152 * g * (sky.g + glow!) + 0.0722 * b * (sky.b + glow!);
+  };
+  for (const [ink, board] of [["cream-light", "wood-deep"], ["board-ink", "board-wood"]] as const) {
+    const [low, high] = [bright(ink), bright(board)].sort((a, b) => a - b);
+    expect((high! + 0.05) / (low! + 0.05), ink).toBeGreaterThan(4);
+  }
+});
 
 test("鐘楼の扉が開いても通常の建物を重ねて置かない", () => {
   const { world, queue, build } = town();

@@ -1,4 +1,4 @@
-import { DAYLIGHT, colorHex } from "@nutmeg/shared";
+import { colorHex } from "@nutmeg/shared";
 import {
   BufferAttribute,
   BufferGeometry,
@@ -14,6 +14,7 @@ import {
   Vector3,
 } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { type Light, NOON } from "../daylight";
 import { color, createMaterials, lamps } from "../voxel/grid";
 import { font, text } from "../voxel/news";
 import { FOCUS_HEIGHT } from "../view3d";
@@ -23,8 +24,6 @@ import type { Pane, Screen } from "./rooms";
 // 組み立てた部屋（pack.ts）を、three.js の部品にする。重い計算はしないので、画面の側で、入ったその場で作れる。
 // 出し入れするのは indoors.ts。出たときに、形・材質・絵を片付ける。
 
-// 光は、町の画面と同じ昼（docs/design/tokens.json の daylight.day）。
-const DAY = DAYLIGHT.day;
 // 点の光の届く長さと、遠ざかるときの弱まり方。見本（docs/design/voxel/src/inside.js）と同じ値。
 const REACH = 330, DECAY = 1.1;
 // 見る側にこれより背を向けた壁は隠す（-1〜1。0 は、壁を真横から見る向き）。見本と同じ値。
@@ -66,23 +65,40 @@ export class Room {
   // 自分を隠すことのあるひとまとまり。look が今の見せ方。
   private readonly covers: { readonly group: Group; readonly skins: readonly Skin[]; readonly screens: readonly Screen[]; look: Look }[] = [];
   private readonly voxels = createMaterials();
-  // 窓の硝子は、昼の空の色。
-  private readonly glass = new MeshBasicMaterial({ color: DAY.mid });
+  // 窓の硝子は、外の空の色。
+  private readonly glass = new MeshBasicMaterial();
+  private readonly glows: readonly { readonly light: PointLight; readonly power: number; readonly always: boolean }[];
   private readonly coats = new Map<Material, Coat>();
 
-  constructor(room: PackedRoom) {
-    lamps(this.voxels, DAY.pane);
+  constructor(room: PackedRoom, light = NOON) {
     for (const part of room.parts) {
       const { group, skins } = this.build(part);
       if (part.screens.length > 0) this.covers.push({ group, skins, screens: part.screens, look: "shown" });
       this.group.add(group);
     }
-    for (const { at, power, always, reach = REACH } of room.glows) {
+    this.glows = room.glows.map(({ at, power, always = false, reach = REACH }) => {
       // 灯りの色。見本の #ffb45e は design-tokens にないので、窓の灯り（voxel/grid.ts）と同じ、いちばん近い灯りの素材の色を使う。
-      const light = new PointLight(color("glow:0.75"), power * (always ? 30 + DAY.lamp * 90 : 12 + DAY.lamp * 150), reach, DECAY);
+      const light = new PointLight(color("glow:0.75"), 0, reach, DECAY);
       light.position.set(...at);
       this.group.add(light);
-    }
+      return { light, power, always };
+    });
+    this.shine(light);
+  }
+
+  // 確かめるときに読む、窓の外の色と、点の光の強さの和。
+  painted(): { readonly glass: string; readonly glow: number } {
+    return { glass: this.glass.color.getHexString(), glow: this.glows.reduce((sum, { light }) => sum + light.intensity, 0) };
+  }
+
+  // 窓の外の色・窓の灯り・点の光を、時刻の光にする。透かした材質も一緒に替える。
+  shine({ mid, pane, lamp }: Light): void {
+    lamps(this.voxels, pane);
+    this.glass.color.copy(mid);
+    const window = this.coats.get(this.voxels.pane)?.faded, glass = this.coats.get(this.glass)?.faded;
+    if (window instanceof MeshLambertMaterial) window.emissiveIntensity = pane;
+    if (glass instanceof MeshBasicMaterial) glass.color.copy(mid);
+    for (const { light, power, always } of this.glows) light.intensity = power * (always ? 30 + lamp * 90 : 12 + lamp * 150);
   }
 
   // カメラ（eye）から見て、部屋の中をふさぐ壁を消し、自分（me）を隠す物を透かす。

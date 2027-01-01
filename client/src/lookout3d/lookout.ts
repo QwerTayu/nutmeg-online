@@ -1,4 +1,3 @@
-import { DAYLIGHT } from "@nutmeg/shared";
 import {
   BackSide,
   BufferAttribute,
@@ -14,21 +13,25 @@ import {
   SphereGeometry,
   Vector3,
 } from "three";
+import { type Light, NOON, hazeOf } from "../daylight";
 import { TOWER } from "../town3d-world/places";
 import type { TownWorld } from "../town3d-world/world";
 import type { Builder } from "../town3d-world/builder";
 import { scenery } from "./scenery";
 import { EYE, fov, south, type View } from "./turn";
 
-const DAY = DAYLIGHT.day;
+// 白い雲に当たる光の色。斜めに当たる主の光は、半分に数える。
+const cloudy = ({ skyC, hemi, keyC, key }: Light) => skyC.clone().multiplyScalar(hemi).add(keyC.clone().multiplyScalar(key / 2));
+const CLOUDY_NOON = cloudy(NOON);
+
 // 空。見本（docs/design/voxel/src/air.js）のドームと同じ塗り方。地平線の色は霧の色にそろえる。
-function dome(horizon: Color) {
+function dome() {
   const u = {
-    top: { value: new Color(DAY.top) },
-    mid: { value: new Color(DAY.mid) },
-    low: { value: horizon },
-    sun: { value: new Vector3(...DAY.sun).normalize() },
-    sunC: { value: new Color(DAY.sunC) },
+    top: { value: new Color() },
+    mid: { value: new Color() },
+    low: { value: new Color() },
+    sun: { value: new Vector3() },
+    sunC: { value: new Color() },
   };
   const m = new Mesh(
     new SphereGeometry(8000, 32, 24),
@@ -49,7 +52,17 @@ function dome(horizon: Color) {
   );
   m.frustumCulled = false;
   m.renderOrder = 3; // 町と海のあとに描き、隠れる分を塗らない
-  return m;
+  return {
+    sky: m,
+    shine: (light: Light) => {
+      u.top.value.copy(light.top);
+      u.mid.value.copy(light.mid);
+      u.sun.value.copy(light.sun);
+      u.low.value.copy(hazeOf(light));
+      // 太陽のまわりの明るさは、主の光の強さに合わせる。月の光は弱い。
+      u.sunC.value.copy(light.sunC).multiplyScalar(light.key / NOON.key);
+    },
+  };
 }
 
 function mesh(data: ReturnType<typeof scenery>["land"], unlit = false) {
@@ -84,16 +97,17 @@ export function lookout(
   camera: PerspectiveCamera,
   { tower, smokeCloud }: Pick<TownWorld, "tower" | "smokeCloud">,
   source: Builder | Packed,
+  light = NOON,
 ) {
   const { fog, background } = scene,
     old = camera.clone();
   const towerShown = tower.visible,
     smokeShown = smokeCloud.visible;
-  const horizon = fog instanceof Fog ? fog.color.clone() : new Color(DAY.low).lerp(new Color(DAY.mid), 0.45);
-  const sky = dome(horizon);
+  const { sky, shine: shineSky } = dome(), haze = new Fog(0, 800, 5600);
+  let clouds: MeshBasicMaterial | undefined;
   sky.position.set(TOWER[0], EYE, TOWER[1]);
   scene.background = null;
-  scene.fog = new Fog(horizon, 800, 5600);
+  scene.fog = haze;
   tower.visible = smokeCloud.visible = false;
   scene.add(sky);
   let closed = false;
@@ -124,9 +138,21 @@ export function lookout(
     smokeCloud.visible = smokeShown;
     camera.copy(old);
   }
-  function add({ land, clouds, rail }: Packed) {
+  // 時刻の光にする。山と手すりは、町と同じ光を受ける。雲は光を受けない材質なので、色を昼との比で替える。
+  function shine(next: Light) {
+    light = next;
+    shineSky(light);
+    haze.color.copy(hazeOf(light));
+    const { r, g, b } = cloudy(light);
+    clouds?.color.setRGB(r / CLOUDY_NOON.r, g / CLOUDY_NOON.g, b / CLOUDY_NOON.b);
+  }
+  shine(light);
+  function add(packed: Packed) {
     if (closed) return;
-    parts.push(mesh(land), mesh(clouds, true), mesh(rail));
+    const puffs = mesh(packed.clouds, true);
+    clouds = puffs.material as MeshBasicMaterial;
+    shine(light);
+    parts.push(mesh(packed.land), puffs, mesh(packed.rail));
     scene.add(...parts);
   }
   async function build() {
@@ -138,5 +164,7 @@ export function lookout(
     }
   }
   const ready = build();
-  return { frame, ready, dispose };
+  // 確かめるときに読む、空の真ん中と雲の色。
+  const painted = () => ({ dome: sky.material.uniforms.mid!.value.getHexString() as string, clouds: clouds?.color.getHexString() });
+  return { frame, shine, ready, dispose, painted };
 }

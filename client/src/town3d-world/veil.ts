@@ -1,4 +1,4 @@
-import { type Group, type InstancedMesh, type Material, Matrix4, Mesh, type PerspectiveCamera, Vector3 } from "three";
+import { type Group, type InstancedMesh, type Material, Matrix4, Mesh, MeshLambertMaterial, type PerspectiveCamera, Vector3 } from "three";
 
 // 自分とカメラの間にある物を、半透明にする。見本（docs/design/voxel/src/town.js の reveal）と同じ濃さ。
 // 見本は、物を囲む箱に視線が当たるかで決める。ここでは、物のかさ（shape.ts の Bulk）に当たるかで決め、
@@ -121,6 +121,8 @@ export function fader(root: Group): (opacity: number) => void {
       const mesh = thing as Mesh, was = own.get(mesh);
       if (opacity === 1) {
         if (was === undefined) return;
+        // 半透明の間に時刻の光が替わっていたら、自分で光る明るさを引き継ぐ。
+        if (was instanceof MeshLambertMaterial) was.emissiveIntensity = (mesh.material as MeshLambertMaterial).emissiveIntensity;
         (mesh.material as Material).dispose();
         mesh.material = was;
         own.delete(mesh);

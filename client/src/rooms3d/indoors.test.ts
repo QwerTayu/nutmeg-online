@@ -1,6 +1,7 @@
 import { OUTDOOR, TOWN, type Tile, type TownMap, type Workshop, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
 import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PointLight, Scene, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { daylight } from "../daylight";
 import { type Job, work } from "../town3d-world/shapes";
 import { Rooms } from "./indoors";
 
@@ -250,6 +251,26 @@ describe("組み立てが間に合わないとき", () => {
     inside(id);
     expect([rooms.waiting, standing().length]).toEqual([false, 1]);
   });
+});
+
+test("中にいる間に時刻の光が替わると、いまの部屋も、次に入る部屋も、その光になる", async () => {
+  const { rooms, inside, finishAll, standing } = visit(), night = daylight(Date.parse("2026-12-22T00:00+09:00"));
+  const glow = () => {
+    const lights: number[] = [];
+    standing()[0]!.traverse(o => { if (o instanceof PointLight) lights.push(o.intensity); });
+    return Math.max(...lights);
+  };
+  const enter = async (id: TownMap["id"]) => {
+    inside(id);
+    await finishAll();
+    inside(id);
+  };
+  await enter(OFFICE);
+  expect(glow()).toBe(12);
+  rooms.shine(night);
+  expect(glow()).toBe(162);
+  await enter(TAVERN);
+  expect(glow()).toBe(162);
 });
 
 describe("中にいる間に工房が変わったとき", () => {

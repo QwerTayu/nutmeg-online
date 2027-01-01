@@ -1,6 +1,8 @@
 import { type MapId, type Tile, type TownMap, type Workshop, workshopId } from "@nutmeg/shared";
 import type { Object3D, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from "three";
+import { type Light, NOON } from "../daylight";
 import { makeBuilder } from "../town3d-world/builder";
+import { lantern } from "./lantern";
 import { type PackedRoom, type RoomOrder, packRoom } from "./pack";
 import { type Look, Room } from "./room";
 import { RoomShaders } from "./shaders";
@@ -42,6 +44,7 @@ export class Rooms {
   private readonly shade = document.createElement("div");
   // 新しく使ったものほど後ろ。
   private readonly kept = new Map<string, Kept>();
+  private light = NOON;
   // 今いるマップと行き先（show に前に渡されたもの）。
   private map: TownMap | undefined;
   private goal: Tile | undefined;
@@ -54,6 +57,7 @@ export class Rooms {
   constructor(parent: HTMLElement, renderer: WebGLRenderer, camera: PerspectiveCamera, private readonly scene: Scene, others: Object3D) {
     this.shaders = new RoomShaders(renderer, camera, scene, others);
     this.shade.className = "room-shade";
+    this.shade.innerHTML = lantern();
     this.shade.hidden = true;
     parent.append(this.shade);
   }
@@ -84,14 +88,20 @@ export class Rooms {
     return this.wanted !== undefined;
   }
 
+  // 時刻の光にする。次に出す部屋も、この光で出す。
+  shine(light: Light): void {
+    this.light = light;
+    this.shown?.room.shine(light);
+  }
+
   // カメラを置いたあとに、毎フレーム呼ぶ。me は自分の足元のあたり。
   look(eye: Vector3, me: Vector3): void {
     this.shown?.room.look(eye, me);
   }
 
-  // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・入ってから出すまでにかかった時間（ms）。屋外と、出せるのを待っている間は null。
-  drawn(eye: Vector3, me: Vector3): { readonly looks: readonly Look[]; readonly seen: number; readonly waited: number } | null {
-    return this.shown === undefined ? null : { looks: this.shown.room.looks(), seen: this.shown.room.seen(eye, me), waited: this.shown.waited };
+  // 確かめるときに読む。今出している部屋の、壁と仕切りの見せ方・自分の体の見えている割合・入ってから出すまでにかかった時間（ms）・塗ってある光。屋外と、出せるのを待っている間は null。
+  drawn(eye: Vector3, me: Vector3): { readonly looks: readonly Look[]; readonly seen: number; readonly waited: number; readonly light: ReturnType<Room["painted"]> } | null {
+    return this.shown === undefined ? null : { looks: this.shown.room.looks(), seen: this.shown.room.seen(eye, me), waited: this.shown.waited, light: this.shown.room.painted() };
   }
 
   // 確かめるときに読む。id の部屋に入ったら、その場で出せるか。
@@ -164,7 +174,7 @@ export class Rooms {
     if (entry.lost || waited >= BUILD_LIMIT) entry.packed ??= packRoom(wanted.room);
     if (entry.packed === undefined || !(this.shaders.ready(entry.packed.glows.length) || waited >= SHADER_LIMIT)) return;
     this.clear();
-    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed), waited };
+    this.shown = { id: wanted.id, key: wanted.key, room: new Room(entry.packed, this.light), waited };
     this.scene.add(this.shown.room.group);
   }
 
