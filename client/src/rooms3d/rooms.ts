@@ -32,8 +32,8 @@ export type Part = {
   sign?: Pane & { readonly text: string };
   readonly screens: readonly Screen[];
 };
-// 点の光。always は昼も明るい光（暖炉）。hangerX はランタンを光の位置からずらすときの吊り位置。
-export type Glow = { readonly at: readonly [x: number, y: number, z: number]; readonly power: number; readonly reach?: number; readonly always?: true; readonly hangerX?: number };
+// 点の光。always は昼も明るい光（暖炉）。hanger は、その真下に物があってランタンを光の位置からずらすときの、吊る位置。
+export type Glow = { readonly at: readonly [x: number, y: number, z: number]; readonly power: number; readonly reach?: number; readonly always?: true; readonly hanger?: readonly [x: number, z: number] };
 export type RoomPlan = { readonly parts: readonly Part[]; readonly glows: readonly Glow[] };
 
 // 部屋の座標にそのまま物を置く、ひとまとまり。

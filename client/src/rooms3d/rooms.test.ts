@@ -233,6 +233,19 @@ describe.each(cases)("%s", (_, order, map) => {
   });
 });
 
+test.each(cases)("%s の吊りランタンは、家具・柱・壁にめり込まない", (_, order, map) => {
+  const plan = planOf(order), at = occupancy(plan, map, { seats: true }), lanterns = (ceiling(order, plan)?.pieces ?? []).filter(({ grid }) => grid.size[0] === 9 && grid.size[2] === 9);
+  // 暖炉のように、いつも明るい光には吊らない。
+  expect(lanterns).toHaveLength(order === "arena" ? 0 : plan.glows.filter(({ always }) => !always).length);
+  const buried = lanterns.map(({ grid: { min, size, data }, at: spots }) => {
+    const [px, py, pz] = spots[0]!;
+    let count = 0;
+    for (let y = 0, i = 0; y < size[1]; y++) for (let z = 0; z < size[2]; z++) for (let x = 0; x < size[0]; x++, i++) if (data[i] && at(px + min[0] + x, py + min[1] + y, pz + min[2] + z)) count++;
+    return count;
+  });
+  expect(buried).toEqual(lanterns.map(() => 0));
+});
+
 test("壁を透かしたり消したりしなければ、体が見えないマスがある（上の確かめが、隠れるのを見つけられる）", () => {
   const map = indoor("tavern"), at = occupancy(tavern(), map, { seats: true });
   // 酒場の奥の壁の前に立って、北から見る。

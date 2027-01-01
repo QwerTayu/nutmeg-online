@@ -354,7 +354,8 @@ export function market(): RoomPlan {
     glows: [
       { at: [3 * T, 60, 5 * T], power: 1 },
       { at: [13 * T, 60, 5 * T], power: 1 },
-      { at: [8 * T, 60, 6 * T], power: 0.8 },
+      // 真下の天秤を避け、ほかの 2 つと同じ列に吊る。
+      { at: [8 * T, 60, 6 * T], power: 0.8, hanger: [8 * T, 5 * T] },
     ],
   };
 }

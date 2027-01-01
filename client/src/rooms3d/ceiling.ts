@@ -85,10 +85,10 @@ export function ceiling(order: RoomOrder, plan: RoomPlan): Part | undefined {
   const rects = spans(plan, shop);
   for (const rect of rects) put(part, boards(rect, height, board, beam), 0, 0, 0);
   if (shop) closeWorkshop(part, rects[2], walls, height);
-  for (const { at: [x, y, z], always, hangerX } of plan.glows) {
+  for (const { at: [x, y, z], always, hanger = [x, z] } of plan.glows) {
     if (always || y >= height - 10) continue;
     const top = Math.max(y, 56);
-    put(part, lantern(height - top), Math.round(hangerX ?? x), top, Math.round(z));
+    put(part, lantern(height - top), Math.round(hanger[0]), top, Math.round(hanger[1]));
   }
   return part;
 }
