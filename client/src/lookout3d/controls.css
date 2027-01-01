@@ -30,6 +30,7 @@
   font: 500 var(--nm-font-label)/1.4 var(--nm-font-family);
   overflow-wrap: anywhere;
 }
+.lookout-lines img { height: 1.6em; vertical-align: middle; }
 body:has(.lookout-controls) :is(#turn, #stick, #stick-hint, .nameplates, .talks),
 body:has(:is(#palette, .audio-panel, #menu, #online-list):not([hidden])) :is(.lookout-controls, .lookout-lines),
 [data-keyboard] .lookout-controls { display: none; }

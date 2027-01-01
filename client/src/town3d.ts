@@ -363,7 +363,7 @@ export class Town3D {
     const direction = top.ui.frame(seconds * 1000);
     if (direction !== top.direction) this.busyUntil = time + SETTLE_MS;
     top.direction = direction;
-    top.ui.talk(upstairs(this.town, now), this.town.said, now);
+    top.ui.talk(upstairs(this.town, now), this.town, now);
     top.view.frame(direction);
     this.world.frame(this.camera, undefined, seconds);
     this.renderer.render(this.scene, this.camera);

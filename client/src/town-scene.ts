@@ -306,7 +306,7 @@ export class TownScene extends Phaser.Scene {
     const origin = this.originOf(this.here.id);
     if (this.top) {
       this.top.frame(delta);
-      this.top.talk(upstairs(this.town, now), this.town.said, now);
+      this.top.talk(upstairs(this.town, now), this.town, now);
     }
     const view = this.cameras.main.worldView;
     // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。

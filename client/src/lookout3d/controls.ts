@@ -1,7 +1,8 @@
 import type { TownConnection } from "../connection";
-import { settle, type MemberId, type Presence, SAY_SHOWN_MS } from "@nutmeg/shared";
-import type { Said } from "../connection";
+import { settle, type MemberId, type Presence, SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS } from "@nutmeg/shared";
+import type { Said, Stamped } from "../connection";
 import { keysBlocked } from "../keys";
+import { stampUrl } from "../stamps";
 import { fade } from "../talk-time";
 import { Turning, turn } from "./turn";
 import "../town3d.css";
@@ -11,15 +12,20 @@ export function upstairs(town: TownConnection, now: number) {
   return [...town.members.values()].filter(person => settle(town.layout, person, now).map === "belfry-top");
 }
 
-// 渡すのはこの地図にいる人だけ。新しい 3 件を下から並べる。
-export function recent(people: Iterable<Pick<Presence, "memberId" | "name">>, said: ReadonlyMap<MemberId, Said>, now: number) {
+// 渡すのはこの地図にいる人だけ。ひとこととスタンプを合わせて、新しい 3 件を下から並べる。出ている時間は町と同じ。
+export function recent(
+  people: Iterable<Pick<Presence, "memberId" | "name">>,
+  { said, stamped }: { readonly said: ReadonlyMap<MemberId, Said>; readonly stamped: ReadonlyMap<MemberId, Stamped> },
+  now: number,
+) {
   return Array.from(people)
-    .flatMap(({ memberId, name }) => {
-      const line = said.get(memberId);
-      if (!line) return [];
-      const opacity = fade(now - line.at, SAY_SHOWN_MS);
-      return opacity > 0 ? [{ name, line, opacity }] : [];
-    })
+    .flatMap(({ memberId, name }) =>
+      [said.get(memberId), stamped.get(memberId)].flatMap((line) => {
+        if (!line) return [];
+        const opacity = fade(now - line.at, line.t === "said" ? SAY_SHOWN_MS : STAMP_SHOWN_MS);
+        return opacity > 0 ? [{ name, line, opacity }] : [];
+      }),
+    )
     .sort((a, b) => b.line.at - a.line.at)
     .slice(0, 3);
 }
@@ -35,15 +41,25 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
   messages.setAttribute("aria-live", "polite");
   const rows = Array.from({ length: 3 }, () => Object.assign(document.createElement("div"), { hidden: true }));
   messages.append(...rows);
+  const drawn: { name: string; line: Said | Stamped }[] = [];
   function talk(...args: Parameters<typeof recent>) {
     const lines = recent(...args);
     rows.forEach((row, i) => {
       const entry = lines[i];
       row.hidden = !entry;
       if (!entry) return;
-      const text = entry.name + "　" + entry.line.text;
-      if (row.textContent !== text) row.textContent = text;
       row.style.opacity = String(entry.opacity);
+      const { name, line } = entry;
+      if (drawn[i]?.line === line && drawn[i].name === name) return;
+      drawn[i] = { name, line };
+      if (line.t === "said") row.replaceChildren(name + "　" + line.text);
+      else {
+        // 絵を読めなければ、絵文字の文字が出る。
+        const image = document.createElement("img");
+        image.alt = STAMPS[line.stampId].emoji;
+        image.src = stampUrl(line.stampId);
+        row.replaceChildren(name + "　", image);
+      }
     });
   }
   function rotate(by: number) {

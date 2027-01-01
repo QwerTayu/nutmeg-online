@@ -1,4 +1,4 @@
-import { type MapId, type MemberId, OUTDOOR, type Presence, SAY_SHOWN_MS, TOWN, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
+import { type MapId, type MemberId, OUTDOOR, type Presence, SAY_SHOWN_MS, STAMPS, STAMP_SHOWN_MS, TOWN, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
 import { Color, Fog, Group, Mesh, PerspectiveCamera, Scene, Vector3 } from "three";
 import { afterEach, expect, test, vi } from "vitest";
 import type { Builder } from "../town3d-world/builder";
@@ -52,9 +52,10 @@ test("同じ地図の新しいひとこと 3 件だけを町と同じ時間出�
   const said = new Map(
     people.map(({ memberId }, at) => [memberId, { t: "said", voice: "mio", at, text: "こんにちは", memberId } as const]),
   );
-  expect(recent(people.slice(0, 4), said, 50).map((r) => r.name)).toEqual(["風", "空", "雪"]);
-  expect(recent(people, said, SAY_SHOWN_MS + 3)).toHaveLength(1);
-  expect(recent(people, said, SAY_SHOWN_MS + 4)).toHaveLength(0);
+  const town = { said, stamped: new Map() };
+  expect(recent(people.slice(0, 4), town, 50).map((r) => r.name)).toEqual(["風", "空", "雪"]);
+  expect(recent(people, town, SAY_SHOWN_MS + 3)).toHaveLength(1);
+  expect(recent(people, town, SAY_SHOWN_MS + 4)).toHaveLength(0);
 });
 
 test("目より高い下面だけを残す", () => {
@@ -176,10 +177,11 @@ class El extends EventTarget {
   clientWidth = 390;
   clientHeight = 844;
   onclick = nothing;
-  children: El[] = [];
+  children: (El & { src?: string; alt?: string })[] = [];
   readonly style: Record<string, string> = {};
   readonly classList = { add: nothing, remove: nothing };
   append(...more: El[]) { this.children.push(...more); }
+  replaceChildren(...all: El[]) { this.children = all; }
   remove() {}
   setAttribute() {}
   insertAdjacentHTML() {}
@@ -289,4 +291,24 @@ test("遠景は、使う頂点だけを町の建物と同じ型で持ち、ど�
     expect([normal.constructor, color.constructor]).toEqual([Int8Array, Uint16Array]);
     expect(color.filter((_, i) => i % 4 === 3).every(alpha => alpha === 65535)).toBe(true);
   }
+});
+
+test("見晴らし台で送ったスタンプを、名前と絵の行にして、町と同じ時間だけ出す", () => {
+  const { body } = page(), memberId = "1" as MemberId;
+  const ui = controls(new El() as unknown as HTMLElement, () => 0.1, nothing), rows = body.children[1]!.children;
+  const town = {
+    said: new Map([[memberId, { t: "said", voice: "mio", at: 0, text: "海が見える", memberId } as const]]),
+    stamped: new Map([[memberId, { t: "stamped", at: 100, stampId: "wave", memberId } as const]]),
+  };
+  const shown = (now: number) => {
+    ui.talk([{ memberId, name: "旅人" }], town, now);
+    return rows.filter(row => !row.hidden).map(row => row.children);
+  };
+  const image = expect.objectContaining({ src: "/stamps/wave.svg", alt: STAMPS.wave.emoji });
+  expect(shown(200)).toEqual([["旅人　", image], ["旅人　海が見える"]]);
+  // 毎フレーム作り直さない。
+  const [, first] = rows[0]!.children;
+  shown(216);
+  expect(rows[0]!.children[1]).toBe(first);
+  expect(shown(100 + STAMP_SHOWN_MS)).toEqual([["旅人　海が見える"]]);
 });
