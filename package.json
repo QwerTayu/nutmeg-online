@@ -30,6 +30,7 @@
     "check:talk": "pnpm --filter @nutmeg/scripts check:talk",
     "check:grow": "pnpm --filter @nutmeg/scripts check:grow",
     "check:visits": "pnpm --filter @nutmeg/scripts check:visits",
+    "lookout:picture": "node scripts/make-lookout-picture.ts",
     "map:town": "pnpm --filter @nutmeg/scripts map:town",
     "design:tokens": "pnpm --filter @nutmeg/scripts design:tokens",
     "design:tokens:check": "pnpm --filter @nutmeg/scripts design:tokens:check",

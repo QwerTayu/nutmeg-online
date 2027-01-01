@@ -1,8 +1,10 @@
+import { panorama } from "./panorama";
 import { DAYLIGHT, PALETTE, TOWN, withWorkshops, workshopAt } from "@nutmeg/shared";
 import { Color, DirectionalLight, Fog, HemisphereLight, PerspectiveCamera, Scene, WebGLRenderer } from "three";
 import { TownWorld, groundwork } from "../town3d-world/world";
 import { controls } from "./controls";
 import { lookout } from "./lookout";
+import { picture } from "./picture";
 
 // 開発用の lookout.html からだけ読む。撮影時は船や鴎の時刻も固定する。
 const options = new URLSearchParams(location.search);
@@ -69,7 +71,20 @@ async function preview() {
       render(ms / 1000);
     });
   }
-  Object.assign(window, { lookout: { draw } });
+  Object.assign(window, {
+    lookout: {
+      draw,
+      picture: () =>
+        panorama(renderer, (yaw) => {
+          camera.aspect = 0.5;
+          view.frame({ yaw, pitch: 0 });
+          camera.fov = 90;
+          camera.updateProjectionMatrix();
+          render(0);
+        }),
+    },
+  });
 }
 
-void preview();
+if (options.has("flat")) animate(picture(document.body, down).frame);
+else void preview();
