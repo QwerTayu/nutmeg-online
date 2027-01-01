@@ -121,6 +121,10 @@ export const BOATS: readonly (readonly [kind: 0 | 1 | 2 | 3, at: Placement])[] =
   [12.4, 33.6, 0.5, 0], [15.2, 34.3, 0.2, 1], [17.6, 34, -0.3, 2], [13.6, 40.6, 1.4, 3], [17.4, 42.6, -0.5, 1], [4.4, 32.2, 0.9, 0], [22.6, 46.3, 1.3, 1], [31.6, 46.4, 1.7, 3], [3.5, 43, 0.7, 1],
 ] as const).map(([x, y, turn, kind]) => [kind, at(x, y, WATER - 4, turn)]);
 
+// 丘の家と木。outskirts の並び順にくり返す。見晴らし台から見える下面も同じ順に置く。
+export const HOUSES = ["rose", "ochre", "mist", "lime"] as const;
+export const TREES = [0, 1] as const;
+
 // 煙突の煙の出るところ。酒場の煙突の上
 const tavern = centerOf(OUTDOOR.lots.find(lot => lot.name === "酒場")!);
 export const SMOKE: readonly (readonly [x: number, y: number, z: number])[] = [[tavern[0] + 34, 134, tavern[1] - 36]];

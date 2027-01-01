@@ -33,7 +33,7 @@ import { dropLabel, siteLabel, workshopLabel } from "./labels";
 import { Cutaway } from "./cutaway";
 import { type Strip, TURF, cellar, strips } from "./land";
 import { HIDDEN, type Spot, type View, rankFrom, small } from "./order";
-import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
+import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, HOUSES, TREES, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
 import { SIZE, TILES, floorAt } from "./relief";
 import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
 import { type Sea, sea } from "./sea";
@@ -95,6 +95,8 @@ export class TownWorld {
   // 掲示板。文字の面は、町の表示物（client/src/display3d/）が付ける。
   readonly board = new Group();
   private boardVeiled: Veiled | undefined;
+  // 見晴らし台では煙突の煙を隠す。
+  readonly smokeCloud = new Group();
   // 鐘楼。中の形は showBelfry で替える。
   readonly tower = new Group();
   private readonly root = new Group();
@@ -423,7 +425,7 @@ export class TownWorld {
     // 町の外の丘と、そこに立つ家と木。家と木の場所は丘と一緒に届くが、形は場所によらないので、丘と一緒に頼んでおく。
     const shapes = (recipes: readonly Recipe[]) => Promise.all(recipes.map(recipe => builder("shape", recipe)));
     this.place(() => Promise.all([
-      builder("outskirts"), builder("turf"), shapes([["farHouse", "rose", 0], ["farHouse", "ochre", 1], ["farHouse", "mist", 2], ["farHouse", "lime", 3]]), shapes([["farTree", 0], ["farTree", 1]]),
+      builder("outskirts"), builder("turf"), shapes(HOUSES.map((mat, i) => ["farHouse", mat, i] as const)), shapes(TREES.map(i => ["farTree", i] as const)),
     ]), ([{ blocks, homes, trees }, turfPixels, farHouses, farTrees]) => {
       const map = new DataTexture(turfPixels, TURF, TURF);
       map.wrapS = map.wrapT = RepeatWrapping;
@@ -599,7 +601,8 @@ export class TownWorld {
     const puffs = 9, material = new MeshLambertMaterial({ color: color("mist:3"), transparent: true, opacity: 0.55 });
     const cloud = new InstancedMesh(new BoxGeometry(), material, SMOKE.length * puffs), m = new Matrix4();
     cloud.frustumCulled = false;
-    this.root.add(cloud);
+    this.smokeCloud.add(cloud);
+    this.root.add(this.smokeCloud);
     this.movers.push(t => {
       SMOKE.forEach(([x, y, z], i) => {
         for (let k = 0; k < puffs; k++) {
