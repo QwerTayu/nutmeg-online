@@ -124,7 +124,7 @@ async function look(port: number, { name, times }: (typeof PLACES)[number], sess
         await photo(time, width, height);
       }
     } else if (room === null) {
-      check(name === "plaza" || name === "port", `${what}: 部屋の中にいる`);
+      check(name === "plaza" || name === "port", `${what}: 屋外にいる`);
       check(sky.back === mid, `${what}: 空が、時刻どおりの色になる`, sky);
       fogs.add(sky.fog);
       await fits(what, { calls: 100, triangles: 550_000 });

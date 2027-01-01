@@ -37,7 +37,8 @@ export type Pose = { readonly focus: Vector3; readonly yaw: number; readonly ele
 export const FOG_SCREEN_HEIGHT = 844;
 
 // カメラから注視点までが distance のときの、霧の始まりと終わり（ボクセル）。画面が高いほどカメラは遠くなるので、
-// 霧もカメラの距離に比例して遠ざける。どの高さの画面でも、霧は画面の同じあたりからかかり、注視点より奥から始まる。
+// 霧もカメラの距離に比例して遠ざける。どの高さの画面でも、霧は画面の同じあたりからかかる。
+// 昼は注視点より奥から始まり、朝・夕・夜は少し手前から、自分の所で 5% に満たない濃さでかかる。
 export function fogRange(distance: number, fog: { readonly near: number; readonly far: number }): { near: number; far: number } {
   const scale = distance / cameraDistance(FOG_SCREEN_HEIGHT);
   return { near: fog.near * scale, far: fog.far * scale };
