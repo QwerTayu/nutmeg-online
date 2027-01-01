@@ -460,7 +460,7 @@ export class Town3D {
     if (me === undefined || me.map !== this.here.id || this.display.sailing) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped));
+    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped, this.town.layout));
     if (path === null) return;
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;

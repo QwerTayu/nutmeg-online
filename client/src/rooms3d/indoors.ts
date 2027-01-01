@@ -114,7 +114,12 @@ export class Rooms {
   private prepare(map: TownMap, goal: Tile | undefined, workshops: readonly Workshop[]): void {
     if (goal === undefined) return;
     const doors = map.doors.map(({ tile, to }) => ({ order: orderOf(to.map, workshops), far: Math.hypot(tile.x - goal.x, tile.y - goal.y) }));
-    for (const { order } of doors.filter(({ order }) => order !== undefined).sort((a, b) => a.far - b.far).slice(0, AHEAD).reverse()) this.keep(order!);
+    const nearest = new Map<string, Order>();
+    for (const { order } of doors.sort((a, b) => a.far - b.far)) {
+      if (order) nearest.set(order.key, order);
+      if (nearest.size === AHEAD) break;
+    }
+    for (const order of [...nearest.values()].reverse()) this.keep(order);
   }
 
   // 部屋の頂点を覚えておく。まだなければ startNext が Worker に頼む。前にできなかったものは、画面の側でも組み立てていなければ、頼み直す。

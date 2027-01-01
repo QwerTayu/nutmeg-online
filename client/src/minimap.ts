@@ -1,4 +1,5 @@
-import { OUTDOOR, TOWN, TOWN_JSON, holds, type Tile, type Presence, type TownMap, mapOf, positionAt, tileOf, regionAt, settle, tilesIn } from "@nutmeg/shared";
+import { buildingTarget } from "./maps";
+import { OUTDOOR, TOWN, TOWN_JSON, type Tile, type Presence, type TownMap, mapOf, positionAt, tileOf, regionAt, settle, tilesIn } from "@nutmeg/shared";
 
 const colors: Record<string, string> = {
   sea: "#468ccb", sand: "#decc96", pier: "#684226", plaza: "#cdbfa4", road: "#b2a286",
@@ -43,15 +44,13 @@ export function mapPoint(person: Presence, now: number, town = TOWN) {
 
 const tiles = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height });
 
-export function mapTarget(tap: Tile, town = TOWN): Tile {
-  const lot = mapOf(town, OUTDOOR.id).lots.find(l => holds(l, tap));
-  const door = mapOf(town, OUTDOOR.id).doors.find(d => lot && holds(lot, d.tile));
-  const exit = door && mapOf(town, door.to.map).doors.find(d => d.to.map === OUTDOOR.id);
-  if (exit) return exit.to.tile;
+export function mapTarget(tap: Tile, town = TOWN, from = tap): Tile {
+  const map = mapOf(town, OUTDOOR.id);
+  const front = buildingTarget(map, tap, town, from);
+  if (front) return front;
 
   // 上下左右のマス数で比べる。建物や海の上でも、押した場所に近い側に着く。
   const distance = (p: Tile) => Math.abs(p.x - tap.x) + Math.abs(p.y - tap.y);
-  const map = mapOf(town, OUTDOOR.id);
   const destinations = tiles.filter(p => map.walkable(p) && !map.doors.some(d => d.tile.x === p.x && d.tile.y === p.y));
   return destinations.reduce((best, p) => distance(p) < distance(best) ? p : best);
 }

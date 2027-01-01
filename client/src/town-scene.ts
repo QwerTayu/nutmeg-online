@@ -631,7 +631,7 @@ export class TownScene extends Phaser.Scene {
     if (me === undefined || me.map !== this.here.id || (this.arrival !== null && !this.arrival.landed)) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
-    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped));
+    const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped, this.town.layout));
     if (path !== null) {
       const result = walk(this.town.layout, me, me.map, path, now);
       if (!result.ok) return;
