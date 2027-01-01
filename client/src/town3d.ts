@@ -47,7 +47,7 @@ import { EyesSwitch } from "./eyes3d/switch";
 import { type Covered, type Size, coveredByBars } from "./framing";
 import { groundColors, groundPixels } from "./ground3d";
 import { angleOf } from "./heading";
-import { keyPath, listenForWalk, tapPath } from "./keys";
+import { type WalkKeys, keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { type Loading, PROGRESS } from "./loading";
 import { Minimap } from "./minimap-view";
@@ -144,6 +144,7 @@ export class Town3D {
   private readonly horizon: Horizon;
   private readonly eyesSwitch: EyesSwitch;
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
+  private readonly keys: WalkKeys;
   // 矢印キーで回っている向き（右が 1、左が -1）。
   private spin = 0;
   // 自分の目線で、最後に送った地図の上の向きと、その時刻。見回して向きが変わったら、歩く向きも送り直す（steer）。
@@ -192,7 +193,7 @@ export class Town3D {
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     // 掲示板に寄っている間は歩かない。寄ると「戻る」が出てフォーカスが移るので、そこで押したままのキーと指を離したことになる。
-    listenForWalk(step => this.push(step), event => this.display.holds(event), () => !!this.top || this.display.reading,
+    this.keys = listenForWalk(step => this.push(step), event => this.display.holds(event), () => !!this.top || this.display.reading,
       { on: () => this.eyes.on, spin: by => { this.spin = by; } });
     listenForLook(renderer.domElement, {
       active: () => this.eyes.on && !this.top && !this.display.reading,
@@ -309,7 +310,10 @@ export class Town3D {
       this.hideEyesHint?.();
       eyes.on = false;
       // 扉に背を向けて出てきたところなら、向きを変えるまで歩かせない（parked）。
-      if (this.held !== undefined && !this.parked) this.walkHeld();
+      const { held } = this;
+      // 左右の矢印は、回る働きから歩く働きに替わる。歩く向きが替われば、push が歩かせる。
+      this.keys.sync();
+      if (held !== undefined && held === this.held && !this.parked) this.walkHeld();
     }
   }
   // 船の画面が開いて、船から降りたか。
@@ -382,6 +386,8 @@ export class Town3D {
     if (feet !== undefined) this.focus.copy(this.feet.copy(feet)).y += FOCUS_HEIGHT;
     const { eyes } = this, goal = this.turns * TURN;
     eyes.advance(time, seconds, { ready: this.prepareEyes(), open: this.canSwitch, calm: this.calm.matches });
+    // 押したままの左右の矢印を、切り替わった見え方の働きにする。
+    this.keys.sync();
     this.eyesSwitch.show(eyes.waiting ? "waiting" : eyes.wanted ? "eyes" : "above", this.canSwitch);
     if (eyes.on) {
       this.hideEyesHint ??= offerHint("eyes-hint", "左で歩く・右で見回す");
@@ -487,6 +493,8 @@ export class Town3D {
   private overlook(time: number, seconds: number, size: Size, now: number, me: Placed | undefined): void {
     const canvas = this.renderer.domElement;
     if (!this.top) {
+      // 見晴らし台は、押したままのキーを聞かない。離しておかないと、降りたあとも歩くか回り続ける。
+      this.keys.release();
       this.held = this.continueAt = undefined;
       this.top = {
         since: time,

@@ -146,9 +146,10 @@ function visitor(stage: number) {
   return { town, leave: () => { town.members.set(you, { ...person, map: OUTDOOR.id, motion: standingAt({ x: 17, y: 19 }, 0) }); } };
 }
 const nothing = () => {};
+const keys = { sync: nothing, release: nothing };
 
 // 自分の目線を使っていない画面。
-const eyes = () => ({ eyes: new Eyes(), calm: { matches: false }, eyesSwitch: { show: nothing }, horizon: { show: nothing } });
+const eyes = () => ({ eyes: new Eyes(), calm: { matches: false }, eyesSwitch: { show: nothing }, horizon: { show: nothing }, keys });
 
 test("3D で、見晴らし台にいる間に鐘楼がなくなったら、片付けて屋外に戻り、描き続ける", () => {
   vi.stubGlobal("window", {});
@@ -254,6 +255,16 @@ test("町の組み立てが終わらなくても、上限の時間でできた�
   expect(at(BUILD_LIMIT)).toBe(true);
 });
 
+test("見晴らし台に上がったら、押したままのキーを 1 回だけ離したことにする", () => {
+  page();
+  const { town } = visitor(4), release = vi.fn();
+  const screen = Object.assign(Object.create(Town3D.prototype), {
+    town, keys: { ...keys, release }, display: { overlook: nothing, sail: nothing }, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
+  }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void };
+  for (const time of [0, 16]) screen.overlook(time, 0.016, { width: 390, height: 844 }, 0, undefined);
+  expect(release).toHaveBeenCalledOnce();
+});
+
 test("見晴らし台にいる間に届いた速報も、広場の掲示板に出す", () => {
   page();
   const { town } = visitor(4), shown = vi.fn();
@@ -261,7 +272,7 @@ test("見晴らし台にいる間に届いた速報も、広場の掲示板に�
     town, board: new Group(), closeUp: { drop: nothing }, news: { putAway: nothing, show: shown }, sign: { show: nothing }, people: { root: new Group() }, sail: nothing,
   });
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, display, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
+    town, keys, display, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
   }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void };
   const frame = () => screen.overlook(0, 0.1, { width: 390, height: 844 }, 0, undefined);
   frame();

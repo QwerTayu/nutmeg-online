@@ -112,13 +112,13 @@ export class TownScene extends Phaser.Scene {
   }
 
   create(): void {
-    const removeKeys = listenForWalk(step => this.walkByKey(step), event => {
+    const keys = listenForWalk(step => this.walkByKey(step), event => {
       const x = this.scale.transformX(event.pageX);
       const y = this.scale.transformY(event.pageY);
       return !!this.monitor?.holds(this.cameras.main.getWorldPoint(x, y));
     }, () => !!this.top);
     const stop = () => {
-      removeKeys();
+      keys.stop();
       this.top?.dispose();
       this.top = undefined;
     };

@@ -13,7 +13,7 @@ test("歩けない間に入ると、押したままの向きを離し、矢印�
   vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("document", Object.assign(doc, { body: {}, querySelector: (selector: string) => parts[selector] ?? null }));
   let paused = false;
-  const steps: (Tile | undefined)[] = [], stop = listenForWalk(step => { steps.push(step); }, () => false, () => paused);
+  const steps: (Tile | undefined)[] = [], { stop } = listenForWalk(step => { steps.push(step); }, () => false, () => paused);
   const key = (type: string, code: string) => {
     const event = Object.assign(new Event(type, { cancelable: true }), { code, repeat: false });
     page.dispatchEvent(event);
@@ -42,7 +42,7 @@ test("自分の目線では、左右の矢印で向きを変え、上下と W・
   vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("document", Object.assign(doc, { body: {}, querySelector: (selector: string) => parts[selector] ?? null }));
   let paused = false, on = true;
-  const told: unknown[] = [], stop = listenForWalk(step => { told.push(step ?? "止まる"); }, () => false, () => paused, { on: () => on, spin: by => { told.push(by); } });
+  const told: unknown[] = [], { stop } = listenForWalk(step => { told.push(step ?? "止まる"); }, () => false, () => paused, { on: () => on, spin: by => { told.push(by); } });
   const key = (type: string, code: string) => { page.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), { code, repeat: false })); };
   const since = () => told.splice(0);
   key("keydown", "ArrowUp");
@@ -66,6 +66,37 @@ test("自分の目線では、左右の矢印で向きを変え、上下と W・
   expect(since()).toEqual([-1, 0]);
   key("keydown", "ArrowRight");
   expect(since()).toEqual([{ x: 1, y: 0 }]);
+  stop();
+});
+
+test("左右の矢印を押したまま見え方を切り替えると、新しい見え方の働きになる。離したことにすると、回るのも止まる", () => {
+  const page = new EventTarget(), doc = new EventTarget();
+  const part = () => Object.assign(new EventTarget(), { hidden: true, style: {}, querySelector: () => ({ style: {} }), hasPointerCapture: () => false });
+  const parts: Record<string, unknown> = { "#game canvas": part(), "#stick": part(), "#stick-hint": part() };
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("MutationObserver", class { observe() {} disconnect() {} });
+  vi.stubGlobal("document", Object.assign(doc, { body: {}, querySelector: (selector: string) => parts[selector] ?? null }));
+  let on = false;
+  const told: unknown[] = [], { sync, release, stop } = listenForWalk(step => { told.push(step ?? "止まる"); }, () => false, () => false, { on: () => on, spin: by => { told.push(by); } });
+  const press = (code: string) => { page.dispatchEvent(Object.assign(new Event("keydown", { cancelable: true }), { code, repeat: false })); };
+  const since = () => told.splice(0);
+  press("ArrowRight");
+  sync();
+  expect(since()).toEqual([{ x: 1, y: 0 }]);
+  on = true;
+  sync();
+  sync();
+  expect(since()).toEqual([1, "止まる"]);
+  on = false;
+  sync();
+  expect(since()).toEqual([0, { x: 1, y: 0 }]);
+  on = true;
+  sync();
+  since();
+  release();
+  sync();
+  expect(since()).toEqual([0]);
   stop();
 });
 

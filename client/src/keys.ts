@@ -82,8 +82,12 @@ export const keysBlocked = () => document.querySelector(
 export type EyesKeys = { readonly on: () => boolean; readonly spin: (by: number) => void };
 const spins = new Map([["ArrowLeft", -1], ["ArrowRight", 1]]);
 
+// 押したままのキーを、今の見え方の働きに合わせ直す（sync。変わらなければ何もしないので、毎フレーム呼んでよい）。
+// 押しているキーとジョイスティックを、全部離したことにする（release）。聞くのをやめる（stop）。
+export type WalkKeys = { readonly sync: () => void; readonly release: () => void; readonly stop: () => void };
+
 // paused の間は、押したままのキーとジョイスティックを離したことにし、歩くキーをブラウザに渡す。
-export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean, paused: () => boolean = () => false, eyes: EyesKeys = { on: () => false, spin: () => {} }): () => void {
+export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: PointerEvent) => boolean, paused: () => boolean = () => false, eyes: EyesKeys = { on: () => false, spin: () => {} }): WalkKeys {
   const controller = new AbortController();
   let owner: "keys" | "stick" | undefined;
   const update = (source: "keys" | "stick", step?: Tile) => {
@@ -127,10 +131,11 @@ export function listenForWalk(turn: (step?: Tile) => void, onMonitor: (event: Po
   window.addEventListener("keyup", handle, options);
   window.addEventListener("blur", release, options);
   document.addEventListener("focusin", guard, options);
-  return () => {
+  const stop = () => {
     controller.abort();
     observer.disconnect();
   };
+  return { sync: tell, release, stop };
 }
 
 export function tapPath(map: TownMap, point: Point, to: Tile): Path | null {
