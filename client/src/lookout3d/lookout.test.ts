@@ -5,6 +5,7 @@ import type { Builder } from "../town3d-world/builder";
 import { TOWER } from "../town3d-world/places";
 import { Grid } from "../voxel/grid";
 import { packShape } from "../town3d-world/shape";
+import { Display3D } from "../display3d/display";
 import { BUILD_LIMIT } from "../rooms3d/indoors";
 import { Town3D } from "../town3d";
 import { TownScene } from "../town-scene";
@@ -227,4 +228,24 @@ test("町の組み立てが終わらなくても、上限の時間でできた�
   const at = (time: number) => { screen.overlook(time, 0.1, { width: 390, height: 844 }, 0, undefined); return screen.top.view !== undefined; };
   expect(at(BUILD_LIMIT - 1)).toBe(false);
   expect(at(BUILD_LIMIT)).toBe(true);
+});
+
+test("見晴らし台でも広場の掲示板は出したままにし、押しても寄らない", () => {
+  const board = new Group();
+  const display = Object.assign(Object.create(Display3D.prototype), {
+    board, town: { news: [] }, camera: new PerspectiveCamera(), canvas: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 390, height: 844 }) },
+    closeUp: { drop: nothing, open: false, settled: true }, news: { putAway: nothing, show: nothing, hit: () => new Vector3() },
+    sign: { show: nothing }, talk: { show: nothing }, people: { root: new Group(), at: () => null }, world: { hidesBoard: () => false }, caster: { setFromCamera: nothing },
+  }) as Display3D;
+  const press = { clientX: 195, clientY: 400, pointerType: "touch" } as PointerEvent;
+  const show = (id: string) => display.show(mapOf(TOWN, id as MapId), { width: 390, height: 844 }, { top: 0, bottom: 0 }, 0);
+  show("belfry");
+  expect(board.visible).toBe(false);
+  display.overlook();
+  expect(board.visible).toBe(true);
+  expect(display.holds(press)).toBe(false);
+  show("belfry");
+  expect(board.visible).toBe(false);
+  show("town");
+  expect(display.holds(press)).toBe(true);
 });

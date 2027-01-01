@@ -44,6 +44,8 @@ export class Display3D {
   private press: { readonly pointerId: number; readonly onFace: boolean; readonly x0: number; readonly y0: number; y: number; moved: boolean; readonly before: HTMLElement | undefined } | undefined;
   // なぞらずに離した press。このあとに来る click で、寄るか戻る。
   private tapped: Display3D["press"];
+  // 見晴らし台にいるか。掲示板は見えていても、寄れない。
+  private aloft = false;
   // 自分のいるところを描き始めたか。
   private started = false;
 
@@ -105,7 +107,8 @@ export class Display3D {
     this.press = this.tapped = undefined;
     this.closeUp.drop();
     this.news.putAway();
-    this.board.visible = false;
+    this.news.show(this.town.news);
+    this.board.visible = this.aloft = true;
     this.sign.show(undefined, false, this.camera);
     this.people.root.visible = false;
   }
@@ -129,6 +132,7 @@ export class Display3D {
 
   show(here: TownMap, size: Size, covered: Covered, now: number): void {
     const outdoor = here.id === OUTDOOR.id;
+    this.aloft = false;
     this.board.visible = outdoor;
     this.news.show(this.town.news);
     this.sign.show(this.started ? this.town.facility : undefined, outdoor, this.camera);
@@ -143,7 +147,7 @@ export class Display3D {
 
   // 掲示板の文字の上か。手前の建物に隠れているところと、手前に立っている人の上は、そちらを押したと見る。
   private onFace(event: MouseEvent): boolean {
-    if (!this.board.visible) return false;
+    if (!this.board.visible || this.aloft) return false;
     const { clientX, clientY } = event;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
     this.caster.setFromCamera(new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2), this.camera);
