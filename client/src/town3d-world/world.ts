@@ -38,7 +38,7 @@ import { type Strip, TURF, cellar, strips } from "./land";
 import { HIDDEN, type Spot, type View, rankFrom, small } from "./order";
 import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, HOUSES, TREES, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
 import { SIZE, TILES, floorAt } from "./relief";
-import { CASTER_LAYER, Scatter, boundsOf } from "./scatter";
+import { CASTER_LAYER, Scatter, boundsOf, eyesOnly } from "./scatter";
 import { type Sea, sea } from "./sea";
 import { type PackedShape, blockedAt, packShape, unpackShape } from "./shape";
 import type { Recipe } from "./shapes";
@@ -48,7 +48,8 @@ import { Veil, type Veiled, faintOf, fader } from "./veil";
 // 形は Worker が作り（builder.ts）、できた順に置く。何がどこにあるかは places.ts、形の作り方は shapes.ts。
 //
 // 重さを抑えるための決まり:
-// - 見えない面は作らない（shape.ts）。画面に映らない物は描かない（建物は three.js、たくさん置く物は scatter.ts）。
+// - 斜め上から見えない面は作らない（shape.ts）。自分の目線に切り替えたら、その分だけをあとから足し、自分の目線の間だけ描く（fillIn）。
+//  画面に映らない物は描かない（建物は three.js、たくさん置く物は scatter.ts）。
 // - 影は、町全体を 1 枚の絵にして、町が変わったときと、太陽が動いたとき（日の出と日の入りのころの、数十秒に 1 回）だけ描き直す。毎フレームは描かない。動く物（住人・鴎）の影は出ない。
 
 // 影の絵の細かさ（px）。町の全体が入るので、1 px がおよそ 0.8 ボクセルになる。
@@ -60,6 +61,8 @@ const SUN_FAR = 1600;
 const CENTER = new Vector3(SIZE / 2, 0, SIZE / 2);
 // 船体の底の高さ。海の面より 9 ボクセル下。
 const KEEL = -18;
+// 船を泊める場所の、船が入る箱。
+const AT_BERTH: readonly Spot[] = [{ x: BERTH[0], z: BERTH[1], width: 80, depth: 180, height: 170 }];
 // 船の甲板の上の面。船体の底から測る（harbor.ts の caravel）。
 const DECK = 20;
 
@@ -148,6 +151,12 @@ export class TownWorld {
   private readonly coming = new Set<readonly Spot[]>();
   // そのうち、画面に映る物がいちばん多かったときの数（placed）。
   private most = 0;
+  // 自分の目線に切り替えたことがあるか。あれば、これから置く物の省いた面も、置いたときに頼む。
+  private whole = false;
+  // 省いた面を、まだ頼んでいない（頼んでできなかった）物。建て替えた物は外す。
+  private readonly bare = new Map<Object3D, Ask>();
+  // 頼んだ省いた面のうち、まだ届いていない数。
+  private filling = 0;
   // 町を隠している間に町が変わり、影の絵が古くなったか。
   private shadowsStale = false;
   private started = performance.now();
@@ -241,15 +250,47 @@ export class TownWorld {
     this.refreshShadows();
   }
 
+  // 自分の目線で見る用意をする。斜め上から見えないので省いた面を、今ある物の分は今、これから置く物の分は置いたときに頼む。
+  // 前にできなかった物の分も、頼み直す。
+  fillIn(view?: View): void {
+    this.whole = true;
+    const asks = [...this.bare.values()], rank = rankFrom(view);
+    this.bare.clear();
+    for (const { start } of asks.map(({ spots, start }) => ({ start, rank: rank(spots) })).sort((a, b) => a.rank - b.rank)) start();
+  }
+  // 町を建て終えて、頼んだ省いた面も全部届いたか。できなかった物は待たない。
+  get filledIn(): boolean { return this.whole && this.built && this.filling === 0; }
+  // 置いた物 group の、省いた面を頼む口。ask で頼み、届いたら use で足す。届く前に建て替えていたら、使わない。
+  private later(group: Object3D, spots: readonly Spot[], ask: () => Promise<PackedShape>, use: (rest: Group) => void): void {
+    const job: Ask = {
+      spots,
+      start: () => {
+        this.filling++;
+        void ask().then(packed => { if (group.parent !== null) use(unpackShape(packed, this.materials)); }, (error: unknown) => {
+          console.error(error);
+          if (group.parent !== null) this.bare.set(group, job);
+        }).finally(() => { this.filling--; });
+      },
+    };
+    if (this.whole) job.start();
+    else this.bare.set(group, job);
+  }
+  // 1 つだけ置いた物の、省いた面。片付け（drop）と半透明（fader）は、ほかの部品と同じ group の中の Mesh として受ける。
+  private fillStanding({ group }: Standing, spots: readonly Spot[], ask: () => Promise<PackedShape>): void {
+    this.later(group, spots, ask, rest => { for (const part of [...rest.children]) if (part instanceof Mesh) group.add(eyesOnly(part)); });
+  }
+
   // 鐘楼を、その段の形にする（0〜5）。今と同じ段なら何もしない。形が届いたら差し替わる。
   showBelfry(stage: number): void {
     if (this.belfryStage === stage) return;
     this.belfryStage = stage;
+    const spots = [{ x: TOWER[0], z: TOWER[1], width: 6 * VOXELS, depth: 6 * VOXELS, height: TALLEST }];
     this.make(() => this.builder("shape", ["belfry", stage]), packed => {
       if (this.belfryStage !== stage) return;
       if (this.belfry !== undefined) this.drop(this.belfry);
       this.belfry = this.stand(packed, 0, 0, this.tower);
-    }, () => { this.belfryFailed ||= this.belfryStage === stage; }, [{ x: TOWER[0], z: TOWER[1], width: 6 * VOXELS, depth: 6 * VOXELS, height: TALLEST }]);
+      this.fillStanding(this.belfry, spots, () => this.builder("shape", ["belfry", stage], true));
+    }, () => { this.belfryFailed ||= this.belfryStage === stage; }, spots);
   }
 
   // 船を、地図の上の点 at に動かす。null なら、泊まるところに戻す。毎フレーム呼んでよい。
@@ -278,7 +319,9 @@ export class TownWorld {
   private launch(packed: PackedShape): void {
     if (this.hull.children.length > 0) return;
     // 走っている船は、薄くしない。乗っている人の前には、いつも帆やふちがある。
-    this.stand(packed, 0, 0, this.hull, () => this.moored).group.name = "caravel";
+    const standing = this.stand(packed, 0, 0, this.hull, () => this.moored);
+    standing.group.name = "caravel";
+    this.fillStanding(standing, AT_BERTH, () => this.builder("shape", ["caravel"], true));
     this.shadeShip();
   }
 
@@ -455,28 +498,36 @@ export class TownWorld {
     const { builder, materials } = this;
     this.furnished = true;
     this.place(() => builder("shape", ["board"]), packed => { this.boardVeiled = this.stand(packed, 0, 0, this.board).veiled; }, [{ x: BOARD[0], z: BOARD[1], width: 4 * VOXELS, depth: 2 * VOXELS, height: 90 }]);
-    if (this.hull.children.length === 0) this.place(() => builder("shape", ["caravel"]), packed => this.launch(packed), [{ x: BERTH[0], z: BERTH[1], width: 80, depth: 180, height: 170 }]);
+    if (this.hull.children.length === 0) this.place(() => builder("shape", ["caravel"]), packed => this.launch(packed), AT_BERTH);
     for (const { recipe, at, shadow = true, veil = false, cut = false } of scattered()) this.scatter(recipe, at, { shadow, veil, cut });
     BOATS.forEach(([kind, at], i) => this.place(() => builder("shape", ["boat", kind]), packed => {
-      const { group } = this.stand(packed, at[0], at[2]);
+      const standing = this.stand(packed, at[0], at[2]), { group } = standing;
+      this.fillStanding(standing, [small(at[0], at[2])], () => builder("shape", ["boat", kind], true));
       group.rotation.y = at[3] ?? 0;
       this.movers.push(bob(group, at[1], 0.8 + (i % 3) * 0.15, 1, 0.05, i + 1));
     }, [small(at[0], at[2])]));
-    this.place(() => builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
-      const shape = unpackShape(packed, materials);
-      for (const { at: [x, y, z, turn = 0], stretch } of BUNTINGS) for (const part of shape.children) {
+    const lines = new Group(), along = BUNTINGS.map(({ at: [x, , z] }) => ({ x, z, width: 2 * BUNTING.length, depth: 2 * BUNTING.length, height: BUNTING.height }));
+    // 旗の 1 本分の形を、張る場所の全部に写す。
+    const hang = (shape: Group, dress: (line: Mesh) => void) => {
+      for (const { at: [x, y, z, turn = 0], stretch } of BUNTINGS) for (const part of shape.children) if (part instanceof Mesh) {
         const line = part.clone();
         line.position.set(x, y, z);
         line.rotation.y = turn;
         line.scale.x = stretch;
-        line.layers.enable(CASTER_LAYER);
-        this.root.add(line);
+        dress(line);
+        lines.add(line);
       }
-    }, BUNTINGS.map(({ at: [x, , z] }) => ({ x, z, width: 2 * BUNTING.length, depth: 2 * BUNTING.length, height: BUNTING.height })));
+    };
+    this.root.add(lines);
+    this.place(() => builder("shape", ["bunting", BUNTING.length, BUNTING.sag]), packed => {
+      hang(unpackShape(packed, materials), line => line.layers.enable(CASTER_LAYER));
+      this.later(lines, along, () => builder("shape", ["bunting", BUNTING.length, BUNTING.sag], true), rest => hang(rest, eyesOnly));
+    }, along);
     // 町の外の丘と、そこに立つ家と木。家と木の場所は丘と一緒に届くが、形は場所によらないので、丘と一緒に頼んでおく。
+    const farHouse = HOUSES.map((mat, i) => ["farHouse", mat, i] as const), farTree = TREES.map(i => ["farTree", i] as const);
     const shapes = (recipes: readonly Recipe[]) => Promise.all(recipes.map(recipe => builder("shape", recipe)));
     this.place(() => Promise.all([
-      builder("outskirts"), builder("turf"), shapes(HOUSES.map((mat, i) => ["farHouse", mat, i] as const)), shapes(TREES.map(i => ["farTree", i] as const)),
+      builder("outskirts"), builder("turf"), shapes(farHouse), shapes(farTree),
     ]), ([{ blocks, homes, trees }, turfPixels, farHouses, farTrees]) => {
       const map = new DataTexture(turfPixels, TURF, TURF);
       map.wrapS = map.wrapT = RepeatWrapping;
@@ -491,7 +542,7 @@ export class TownWorld {
         g.setIndex(new BufferAttribute(index, 1));
         this.root.add(new Mesh(g, cliff ? cut : grass));
       }
-      for (const [kinds, at] of [[farHouses, homes], [farTrees, trees]] as const) kinds.forEach((packed, i) => this.spread(packed, at.filter((_, k) => k % kinds.length === i), { shadow: false, veil: true, cut: false }));
+      for (const [recipes, kinds, at] of [[farHouse, farHouses, homes], [farTree, farTrees, trees]] as const) kinds.forEach((packed, i) => this.spread(recipes[i]!, packed, at.filter((_, k) => k % kinds.length === i), { shadow: false, veil: true, cut: false }));
     });
     this.fly();
     this.smoke();
@@ -532,12 +583,14 @@ export class TownWorld {
   // 同じ形を、at の全部に置く。
   private scatter(recipe: Recipe, at: readonly Placement[], options: { shadow: boolean; veil: boolean; cut: boolean }): void {
     if (at.length === 0) return;
-    this.place(() => this.builder("shape", recipe), packed => this.spread(packed, at, options), at.map(([x, , z]) => small(x, z)));
+    this.place(() => this.builder("shape", recipe), packed => this.spread(recipe, packed, at, options), at.map(([x, , z]) => small(x, z)));
   }
-  private spread(packed: PackedShape, at: readonly Placement[], { shadow, veil, cut }: { shadow: boolean; veil: boolean; cut: boolean }): void {
+  private spread(recipe: Recipe, packed: PackedShape, at: readonly Placement[], { shadow, veil, cut }: { shadow: boolean; veil: boolean; cut: boolean }): void {
     const scatter = new Scatter(unpackShape(packed, cut ? this.cutMaterials : this.materials), packed.bulk, at, { shadow });
     this.root.add(scatter.group);
     this.scatters.push(scatter);
+    // 丘の穴は自分の目線では開けないので、省いた面は、どれもふつうの材質でよい。
+    this.later(scatter.group, at.map(([x, , z]) => small(x, z)), () => this.builder("shape", recipe, true), rest => scatter.fillIn(rest));
     if (veil) for (const thing of scatter.veiled) this.veil.add(thing);
   }
 
@@ -562,6 +615,7 @@ export class TownWorld {
     return { group, veiled };
   }
   private drop({ group, veiled }: Standing): void {
+    this.bare.delete(group);
     veiled.fade(1);
     this.veil.remove(veiled);
     group.removeFromParent();
@@ -572,11 +626,11 @@ export class TownWorld {
   private raise(lot: Lot): void {
     const recipe = BUILDINGS[lot.name];
     if (recipe === undefined) throw new Error(`建っている ${lot.name} の形がない（places.ts の BUILDINGS）`);
-    this.fill(lot, lot.name, "", () => this.builder("shape", recipe), () => undefined);
+    this.fill(lot, lot.name, "", rest => this.builder("shape", recipe, rest), () => undefined);
   }
   // 建設予定地
   private reserve(lot: Lot): void {
-    this.fill(lot, "site", lot.name, () => this.builder("site", lot.width, lot.height), () => {
+    this.fill(lot, "site", lot.name, rest => this.builder("site", lot.width, lot.height, rest), () => {
       const sign = siteLabel(plotOf(lot) === null ? lot.name : "工房"), [x, z] = siteBoardAt(lot.width, lot.height);
       sign.position.set(x, 0, z);
       return sign;
@@ -586,10 +640,10 @@ export class TownWorld {
     const { plot, kind, stage, color: guild, name, progress } = shop, west = isWestWorkshop(lot);
     // 壁の色は、見本と同じ並びで区画ごとに決める
     const style = { kind: kind === "PJ" ? "shop" : "shed", level: stage, mat: (["ochre", "mist", "rose", "sage"] as const)[((plot - 1) >> 1) % 4]!, seed: plot + 1 } as const;
-    this.fill(lot, JSON.stringify([style, guild]), JSON.stringify([name, kind, stage, progress]), () => this.builder("workshop", style, guild, west), () => workshopLabel(shop));
+    this.fill(lot, JSON.stringify([style, guild]), JSON.stringify([name, kind, stage, progress]), rest => this.builder("workshop", style, guild, west, rest), () => workshopLabel(shop));
   }
-  // 区画に、shape の形を建てて、label の文字を貼る。shape と label は中身の印で、前と同じならそのままにする。
-  private fill(lot: Lot, shape: string, label: string, build: () => Promise<PackedShape>, write: () => Sign): void {
+  // 区画に、shape の形を建てて、label の文字を貼る。shape と label は中身の印で、前と同じならそのままにする。build に true を渡すと、省いた面だけを頼む。
+  private fill(lot: Lot, shape: string, label: string, build: (rest: boolean) => Promise<PackedShape>, write: () => Sign): void {
     const slot: Slot = this.slots.get(lot.name) ?? { shape: "", label: "", write, asked: 0, stood: 0 };
     this.slots.set(lot.name, slot);
     const relabel = () => {
@@ -617,16 +671,17 @@ export class TownWorld {
     }
     slot.shape = shape;
     const turn = ++slot.asked;
-    const [x, z] = centerOf(lot);
-    this.make(build, packed => {
+    const [x, z] = centerOf(lot), spots = [{ x, z, width: lot.width * VOXELS, depth: lot.height * VOXELS, height: TALLEST }];
+    this.make(() => build(false), packed => {
       // 作っている間に、別の形を頼んだ
       if (slot.asked !== turn) return;
       if (slot.standing !== undefined) this.drop(slot.standing);
       slot.standing = this.stand(packed, x, z);
+      this.fillStanding(slot.standing, spots, () => build(true));
       slot.stood = turn;
       relabel();
       // できなければ、次に町が変わったときに頼み直す。
-    }, () => { if (slot.asked === turn) slot.shape = ""; }, [{ x, z, width: lot.width * VOXELS, depth: lot.height * VOXELS, height: TALLEST }]);
+    }, () => { if (slot.asked === turn) slot.shape = ""; }, spots);
   }
 
   // 港の上を回る鴎

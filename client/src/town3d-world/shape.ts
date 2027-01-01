@@ -9,6 +9,7 @@ import { type Grid, type VoxelGroup, type VoxelMaterials, color, createMaterials
 // 画面のどの点へ向かう視線も必ず下を向く。だから、下を向いた面は見えない。また、面から視線を逆にたどると、上か横にしか進まない。
 // 上か横に進むだけでは物の外へ出られないところの面（壁の裏、屋根の内側）も、見えない。
 // 広場の掲示板だけは、押すとカメラが水平に寄って見上げるところができるので、捨てずに全部の面を残す（packShape の whole）。
+// 自分の目線（client/src/eyes3d/）では、捨てた面も見える。そのときは、捨てた分だけを作って足す（packShape の rest）。
 //
 // 作るところ（packShape）と、three.js の部品にするところ（unpackShape）を分ける。作るのは重いので、Worker の中でする（builder.ts）。
 
@@ -53,6 +54,29 @@ export function openCells({ size: [w, h, d], data }: Pick<Grid, "size" | "data">
   return open;
 }
 
+// 面が接する空きのうち、外から、どの向きに進んでも届かないところには 0 を、届くところには 1 を入れる。並びは Grid の data と同じ。
+export function airCells({ size: [w, h, d], data }: Pick<Grid, "size" | "data">): Uint8Array {
+  const air = new Uint8Array(data.length), layer = w * d, stack: number[] = [];
+  const reach = (i: number) => {
+    if (data[i] || air[i]) return;
+    air[i] = 1;
+    stack.push(i);
+  };
+  for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) for (let x = 0; x < w; x++) {
+    if (x === 0 || y === 0 || z === 0 || x === w - 1 || y === h - 1 || z === d - 1) reach((y * d + z) * w + x);
+  }
+  while (stack.length) {
+    const i = stack.pop()!, x = i % w, z = Math.floor(i / w) % d;
+    if (x > 0) reach(i - 1);
+    if (x < w - 1) reach(i + 1);
+    if (z > 0) reach(i - w);
+    if (z < d - 1) reach(i + w);
+    if (i >= layer) reach(i - layer);
+    if (i < data.length - layer) reach(i + layer);
+  }
+  return air;
+}
+
 // 素材の名前ごとの、代わりに使う 4 段の色。工房の屋根をギルドの色にするのに使う。
 export type Tint = Readonly<Record<string, Ramp>>;
 function tinted(name: string, tint: Tint): Color | null {
@@ -64,7 +88,8 @@ function tinted(name: string, tint: Tint): Color | null {
 
 // solidify が作った形から、見えない四角を除く。頂点は 1 つ 20 バイト（solidify のままなら 36 バイト）にする。
 // 四角は 1 つの建物に数万枚あるので、四角ごとに配列を作らずに数える。open が null なら、どの四角も除かない。
-function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint, above: number): PackedPart | null {
+// air を渡すと、逆に、除くはずの四角だけを残す。ただし、外から届かない空きの内側（二重の壁の間など）は、どこからも見えないので残さない。
+function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open: Uint8Array | null, tint: Tint, above: number, air: Uint8Array | null): PackedPart | null {
   const pos = from.getAttribute("position").array, nor = from.getAttribute("normal").array, col = from.getAttribute("color").array, index = from.getIndex()!.array;
   const { min: [x0, y0, z0], size: [w, h, d], names, data } = grid, quads = pos.length / 12;
   const keep = new Uint32Array(quads);
@@ -72,21 +97,25 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
   for (let quad = 0; quad < quads; quad++) {
     // 四角の、1 つ目の角と、向かいの角（v + 6）。
     const v = quad * 12, up = nor[v + 1]!;
-    if (open === null || Math.max(pos[v + 1]!, pos[v + 7]!) > above) {
-      keep[kept++] = quad;
+    const bare = open === null || Math.max(pos[v + 1]!, pos[v + 7]!) > above;
+    if (bare || (air === null && up < 0)) {
+      if (bare && air === null) keep[kept++] = quad;
       continue;
     }
-    if (up < 0) continue;
     // 四角が接する空きの範囲。向きの軸では 1 マス分だけ。
     let ax = Math.min(pos[v]!, pos[v + 6]!) - x0, bx = Math.max(pos[v]!, pos[v + 6]!) - x0;
     let ay = Math.min(pos[v + 1]!, pos[v + 7]!) - y0, by = Math.max(pos[v + 1]!, pos[v + 7]!) - y0;
     let az = Math.min(pos[v + 2]!, pos[v + 8]!) - z0, bz = Math.max(pos[v + 2]!, pos[v + 8]!) - z0;
-    if (up > 0) by = ay + 1;
+    if (up) { if (up < 0) ay--; by = ay + 1; }
     else if (nor[v]) { if (nor[v]! < 0) ax--; bx = ax + 1; }
     else { if (nor[v + 2]! < 0) az--; bz = az + 1; }
-    let seen = ax < 0 || az < 0 || bx > w || by > h || bz > d;
-    for (let y = ay; !seen && y < by; y++) for (let z = az; !seen && z < bz; z++) for (let i = (y * d + z) * w + ax, end = i + bx - ax; i < end; i++) if (open[i]) { seen = true; break; }
-    if (seen) keep[kept++] = quad;
+    const edge = ax < 0 || ay < 0 || az < 0 || bx > w || by > h || bz > d;
+    let seen = up >= 0 && edge, near = edge;
+    for (let y = ay; !edge && !seen && y < by; y++) for (let z = az; !seen && z < bz; z++) for (let i = (y * d + z) * w + ax, end = i + bx - ax; i < end; i++) {
+      if (up >= 0 && open[i]) { seen = true; break; }
+      if (air?.[i]) near = true;
+    }
+    if (air === null ? seen : near && !seen) keep[kept++] = quad;
   }
   if (kept === 0) return null;
   // 塗り替える素材の、元の色との比。角の陰の濃さは、元の色との比で残す。
@@ -124,12 +153,13 @@ function trim(kind: keyof VoxelMaterials, from: BufferGeometry, grid: Grid, open
 
 const KINDS = ["solid", "glow", "pane"] as const;
 // 格子 1 つを、町に置く形の頂点にする。whole が true なら全部、数ならその高さを超える部分だけ裏側も残す。
-export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number = false, hide?: Seam): PackedShape {
+// rest が true なら、逆に、残さなかった面のうち、近くから見上げると見えるものだけにする（自分の目線で足す分）。
+export function packShape(grid: Grid, tint: Tint = {}, whole: boolean | number = false, hide?: Seam, rest = false): PackedShape {
   // trim は四角ごとに 4 頂点を読むので、継ぎ目を除くときも頂点を共有しない。
-  const materials = createMaterials(), group = solidify(grid, materials, hide, false), open = whole === true ? null : openCells(grid), parts: PackedPart[] = [];
+  const materials = createMaterials(), group = solidify(grid, materials, hide, false), open = whole === true ? null : openCells(grid), air = rest ? airCells(grid) : null, parts: PackedPart[] = [];
   for (const mesh of group.children) {
     if (!(mesh instanceof Mesh) || !(mesh.geometry instanceof BufferGeometry)) continue;
-    const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint, typeof whole === "number" ? whole : Infinity);
+    const part = trim(KINDS.find(kind => materials[kind] === mesh.material)!, mesh.geometry, grid, open, tint, typeof whole === "number" ? whole : Infinity, air);
     if (part !== null) parts.push(part);
   }
   return { parts, faces: parts.reduce((sum, { index }) => sum + index.length / 6, 0), bulk: bulkOf(grid) };
@@ -162,10 +192,10 @@ export type GridPiece = readonly [grid: Grid, x?: number, y?: number, z?: number
 
 // 見本（PR #11 の arena.js の bake）。継ぎ目は回す前に判定する。
 // 斜めの面と重なりを避ける微小な高さの差を保つため、ここだけ頂点を小数にする。
-export function packPieces(pieces: readonly GridPiece[]): PackedShape {
+export function packPieces(pieces: readonly GridPiece[], rest = false): PackedShape {
   const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
   const shapes = pieces.map(([grid, x = 0, y = 0, z = 0, turn = 0, hide]) => {
-    const c = Math.cos(turn), s = Math.sin(turn), shape = packShape(grid, {}, false, hide);
+    const c = Math.cos(turn), s = Math.sin(turn), shape = packShape(grid, {}, false, hide, rest);
     const parts = shape.parts.map(part => {
       const { position: p, normal: n } = part, position = new Float32Array(p);
       for (let i = 0; i < p.length; i += 4) {
@@ -184,7 +214,7 @@ export function packPieces(pieces: readonly GridPiece[]): PackedShape {
     });
     return { ...shape, parts };
   });
-  const [first, ...rest] = shapes;
+  const [first, ...others] = shapes;
   if (!first) throw new Error("組み合わせる格子がない");
   // 回したボクセルの中心を粗い格子に写す。輪の中の空間を埋めない。
   const min = low.map(Math.floor) as [number, number, number], max = high.map(Math.ceil) as [number, number, number];
@@ -201,7 +231,7 @@ export function packPieces(pieces: readonly GridPiece[]): PackedShape {
       full[(b * cells[2] + e) * cells[0] + a] = 1;
     });
   }
-  return { ...joinShapes(first, ...rest), bulk: { min, max, cells, full } };
+  return { ...joinShapes(first, ...others), bulk: { min, max, cells, full } };
 }
 
 // packShape の頂点を、置ける形にする。中身は、塗り方の種類ごとに 1 つの Mesh（solidify と同じ）。

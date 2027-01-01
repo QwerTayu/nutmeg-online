@@ -72,6 +72,52 @@ describe("見えない面を捨てる", () => {
   });
 });
 
+describe("省いた面だけを作る（自分の目線で足す分）", () => {
+  const rest = (g: Grid, whole: boolean | number = false) => packShape(g, {}, whole, undefined, true);
+  test("浮いた箱では、底の面だけになる", () => {
+    const g = new Grid(0, 0, 0, 5, 9, 5).box(0, 4, 0, 5, 9, 5, "lime:2");
+    expect(rest(g).faces).toBe(1);
+    expect([...facesOf(rest(g))].every(key => key.endsWith("0,-1,0"))).toBe(true);
+  });
+  test("全部の面を残す形（掲示板）では、何も返さない", () => {
+    expect(rest(new Grid(0, 0, 0, 5, 9, 5).box(0, 4, 0, 5, 9, 5, "lime:2"), true).parts).toEqual([]);
+  });
+  test("閉じた部屋の内側は、どこからも見えないので作らない。窓を開けると作る", () => {
+    const room = () => new Grid(0, 0, 0, 9, 9, 9).box(0, 0, 0, 9, 9, 9, "lime:2").cut(1, 1, 1, 8, 8, 8);
+    expect(facesOf(rest(room())).has(face([4, 9, 4], [0, -1, 0]))).toBe(false);
+    expect(facesOf(rest(room().cut(4, 4, 9, 5, 5, 9))).has(face([4, 9, 4], [0, -1, 0]))).toBe(true);
+  });
+  test("斜め上の分と合わせると、どの高さからどの向きに見ても、当たる面が必ずある。同じ面は重ならない", () => {
+    const g = workshop({ kind: "shop", level: 3, mat: "ochre", seed: 2 }), kept = facesOf(packShape(g)), more = facesOf(rest(g));
+    expect([...more].filter(key => kept.has(key))).toEqual([]);
+    let hits = 0, only = 0;
+    for (let i = 0; i < 4000; i++) {
+      const pitch = (hash(i, 1) * 2 - 1) * 1.4, yaw = hash(i, 2) * Math.PI * 2;
+      const way = [Math.cos(pitch) * Math.sin(yaw), -Math.sin(pitch), Math.cos(pitch) * Math.cos(yaw)] as const;
+      const aim = [hash(i, 3) * 100 - 50, hash(i, 4) * 100, hash(i, 5) * 90 - 45] as const;
+      const from = aim.map((v, k) => v - way[k]! * 110) as unknown as Three, hit = firstFace(g, from, way);
+      // 建物のまわりに立って見る。地面の下からは見ない。
+      if (hit === null || from[1] < 0 || (from[0] >= g.min[0] && from[0] <= g.min[0] + g.size[0] && from[2] >= g.min[2] && from[2] <= g.min[2] + g.size[2])) continue;
+      hits++;
+      if (!kept.has(hit)) only++;
+      expect(kept.has(hit) || more.has(hit), hit).toBe(true);
+    }
+    expect(hits).toBeGreaterThan(1000);
+    expect(only).toBeGreaterThan(0);
+  });
+  test("工房・建設予定地・組み合わせた形（闘技場）も、省いた面だけを頼める", () => {
+    const style = { kind: "shop", level: 1, mat: "ochre", seed: 2 } as const;
+    for (const [all, more] of [
+      [JOBS.workshop(style, "#2f8f83", true), JOBS.workshop(style, "#2f8f83", true, true)],
+      [JOBS.site(5, 4), JOBS.site(5, 4, true)],
+      [JOBS.shape(["arena"]), JOBS.shape(["arena"], true)],
+    ] as const) {
+      expect(more.faces).toBeGreaterThan(0);
+      expect(more.faces).toBeLessThan(all.faces);
+    }
+  });
+});
+
 describe("色", () => {
   const paint = (name: string, tint = {}) => {
     const part = packShape(new Grid(0, 0, 0, 0, 0, 0).set(0, 0, 0, name), tint).parts[0]!;

@@ -1,7 +1,7 @@
 import { BoxGeometry, Frustum, Group, InstancedMesh, Matrix4, Mesh, MeshLambertMaterial, PerspectiveCamera, Vector3 } from "three";
 import { expect, test } from "vitest";
 import type { Placement } from "../voxel/grid";
-import { Scatter, matrixOf } from "./scatter";
+import { EYES_LAYER, Scatter, matrixOf } from "./scatter";
 
 // 20×20 に並べた箱を、画面に映る分だけ描く。
 const AT: Placement[] = Array.from({ length: 400 }, (_, i) => [(i % 20) * 40, 0, Math.floor(i / 20) * 40, i, 1]);
@@ -71,4 +71,17 @@ test("カメラが止まっている間に物を半透明にしたら、まと�
   expect(drawn()).toEqual(all);
   send();
   expect(sent.subarray(0, all.length * 16)).toEqual(mesh.instanceMatrix.array.subarray(0, all.length * 16));
+});
+
+test("あとから足した省いた面は、自分の目線の層だけに入り、影を落とさず、同じ物と一緒に並ぶ", () => {
+  const { scatter, mesh } = boxes(), frustum = frustumAt(100, 100);
+  scatter.cull(frustum, true);
+  const geometry = new BoxGeometry(10, 10, 10);
+  scatter.fillIn(new Group().add(Object.assign(new Mesh(geometry, new MeshLambertMaterial()), { castShadow: true })));
+  // カメラが止まったままでも、次のフレームで並ぶ。
+  scatter.cull(frustum, false);
+  const added = scatter.group.children.at(-1) as InstancedMesh;
+  expect(added.geometry).toBe(geometry);
+  expect([added.count, added.visible, added.castShadow, added.layers.mask]).toEqual([mesh.count, true, false, 1 << EYES_LAYER]);
+  expect(added.instanceMatrix).toBe(mesh.instanceMatrix);
 });

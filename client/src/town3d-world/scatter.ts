@@ -5,6 +5,14 @@ import { type Veiled, fader } from "./veil";
 
 // 影の絵（world.ts）を描くときだけ使う層。住人など、ここに入れない物は影の絵に写らない。
 export const CASTER_LAYER = 1;
+// 自分の目線のときだけ、カメラに見せる層。斜め上から見えないので省いた面（shape.ts の rest）を入れる。
+export const EYES_LAYER = 2;
+// 省いた面を、自分の目線だけに出す。影の絵には入れない（斜め上から見る町の影を変えない）。
+export function eyesOnly<T extends Mesh>(part: T): T {
+  part.layers.set(EYES_LAYER);
+  part.castShadow = false;
+  return part;
+}
 
 const UP = new Vector3(0, 1, 0);
 export const matrixOf = ([x, y, z, turn = 0, scale = 1]: Placement): Matrix4 =>
@@ -25,7 +33,7 @@ export class Scatter {
   private readonly spheres: readonly Sphere[];
   // 今、まとめて描かずに 1 つだけ別に描いている（半透明の）もの。
   private readonly apart = new Map<number, { readonly group: Group; readonly fade: (opacity: number) => void }>();
-  private readonly meshes: readonly InstancedMesh[];
+  private readonly meshes: InstancedMesh[];
   private readonly shown: InstancedBufferAttribute;
   // shown の行列が、何番目の物のものか。
   private readonly order: Int32Array;
@@ -39,13 +47,7 @@ export class Scatter {
     this.shown = new InstancedBufferAttribute(new Float32Array(at.length * 16), 16);
     this.order = new Int32Array(at.length).fill(-1);
     const parts = shape.children.filter(child => child instanceof Mesh);
-    this.meshes = parts.map(part => {
-      const mesh = new InstancedMesh(part.geometry, part.material, 0);
-      mesh.instanceMatrix = this.shown;
-      mesh.receiveShadow = part.receiveShadow;
-      mesh.frustumCulled = false;
-      return mesh;
-    });
+    this.meshes = parts.map(part => this.together(part));
     this.group.add(...this.meshes);
     // 影の絵には、画面に映らないものも全部入れる。
     if (shadow) for (const part of parts) {
@@ -66,6 +68,21 @@ export class Scatter {
       },
       fade: opacity => this.fade(i, opacity),
     }));
+  }
+
+  // まとめて描く部品を 1 つ作る。どの部品も、同じ行列の並びを使う。
+  private together({ geometry, material, receiveShadow }: Mesh): InstancedMesh {
+    const mesh = Object.assign(new InstancedMesh(geometry, material, 0), { receiveShadow, frustumCulled: false });
+    mesh.instanceMatrix = this.shown;
+    return mesh;
+  }
+
+  // 省いた面を足す。自分の目線では半透明にしないので、1 つずつ別に描く方（fade）には足さない。
+  fillIn(rest: Group): void {
+    const added = rest.children.filter(child => child instanceof Mesh).map(part => eyesOnly(this.together(part)));
+    this.meshes.push(...added);
+    this.group.add(...added);
+    this.stale = true;
   }
 
   // 画面に映るものだけを並べ直す。毎フレーム呼ぶ。moved は、前に呼んだときからカメラが動いたか。

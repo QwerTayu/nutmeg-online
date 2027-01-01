@@ -1,13 +1,13 @@
 import type { TownScreen } from "../town-screen";
 import { OUTDOOR, type PaletteName, TOWN, type Workshop, colorHex, withBuildings } from "@nutmeg/shared";
-import { CanvasTexture, Color, DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
+import { type BufferGeometry, CanvasTexture, Color, DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { NOON, daylight } from "../daylight";
 import { cameraOffset, worldOf } from "../view3d";
 import { NEWS_GLOW, newsFace } from "../voxel/news";
 import { BOARD, centerOf } from "./places";
 import { SIZE, feetAt } from "./relief";
-import { CASTER_LAYER } from "./scatter";
+import { CASTER_LAYER, EYES_LAYER } from "./scatter";
 import { type Job, work } from "./shapes";
 import { TownWorld, groundwork } from "./world";
 
@@ -568,5 +568,105 @@ describe("港の船", () => {
     await asked.finishAll();
     expect(ships(asked.scene)).toHaveLength(1);
     expect(casts(asked.scene)).not.toContain(true);
+  });
+});
+
+describe("自分の目線で足す、省いた面", () => {
+  const isRest = ({ job }: Queued) => job.at(-1) === true && ["shape", "workshop", "site"].includes(job[0]);
+  const rests = (root: Object3D) => meshes(root).filter(({ layers }) => layers.mask === 1 << EYES_LAYER);
+  // 名前の区画に建っている物の、省いた面。
+  const restsOf = (world: TownWorld, name: string) => rests(world["slots"].get(name)!.standing!.group);
+
+  test("切り替えるまでは頼まず、切り替えたら、今ある物の分を 1 回だけ頼む。建物・予定地・小物・船・鐘楼のどれにも付く", async () => {
+    const { world, scene, queue, build, finishAll } = town();
+    world.showBelfry(3);
+    build(shop);
+    await finishAll();
+    expect(rests(scene)).toHaveLength(0);
+    expect(world.filledIn).toBe(false);
+    const { needsUpdate } = Object.assign(world["renderer"].shadowMap, { needsUpdate: false });
+    world.fillIn();
+    expect(queue.length).toBeGreaterThan(20);
+    expect(queue.every(isRest)).toBe(true);
+    expect(new Set(queue.map(({ job }) => JSON.stringify(job))).size).toBeGreaterThan(20);
+    expect(world.filledIn).toBe(false);
+    await finishAll();
+    expect(world.filledIn).toBe(true);
+    for (const name of ["酒場", "工房 4", "工房 1"]) expect(restsOf(world, name).length, name).toBeGreaterThan(0);
+    for (const group of [world.tower, world["hull"]]) expect(rests(group).length).toBeGreaterThan(0);
+    // 影の絵には入れず、描き直しもしない。
+    expect(rests(scene).some(({ castShadow }) => castShadow)).toBe(false);
+    expect(needsUpdate).toBe(false);
+    world.fillIn();
+    expect(queue).toHaveLength(0);
+    expect(world.filledIn).toBe(true);
+  });
+
+  test("切り替えたあとに建て替わった工房には、新しい形の分を付け、前の分は片付ける", async () => {
+    const { world, queue, build, finishAll } = town();
+    build(shop);
+    await finishAll();
+    world.fillIn();
+    await finishAll();
+    const old = restsOf(world, "工房 4")[0]!, gone = vi.fn();
+    (old.geometry as BufferGeometry).addEventListener("dispose", gone);
+    build({ ...shop, stage: 2 });
+    await finishAll();
+    expect(gone).toHaveBeenCalledOnce();
+    expect(old.parent?.parent ?? null).toBeNull();
+    expect(restsOf(world, "工房 4")).toHaveLength(1);
+    // 頼んだあと、届く前に建て替わったら、前の形の分は使わない。
+    build({ ...shop, stage: 3 });
+    queue.shift()!.finish();
+    await settled();
+    const late = queue.shift()!;
+    expect(isRest(late)).toBe(true);
+    build({ ...shop, stage: 1 });
+    queue.shift()!.finish();
+    await settled();
+    late.finish();
+    await finishAll();
+    expect(restsOf(world, "工房 4")).toHaveLength(1);
+  });
+
+  test("まだ切り替えていない間に建て替わった物の分は、頼まない", async () => {
+    const { world, queue, build, finishAll } = town();
+    build(shop);
+    await finishAll();
+    build({ ...shop, stage: 2 });
+    await finishAll();
+    world.fillIn();
+    expect(queue.filter(({ job }) => job[0] === "workshop")).toHaveLength(1);
+  });
+
+  test("一部ができなくても、そろったと言い、次に切り替えたときに、できなかった分だけを頼み直す", async () => {
+    const { world, queue, build, finishAll } = town();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    build();
+    await finishAll();
+    world.fillIn();
+    const broken = queue.splice(0, 2);
+    for (const { fail } of broken) fail();
+    await finishAll();
+    expect(world.filledIn).toBe(true);
+    world.fillIn();
+    expect(queue.map(({ job }) => JSON.stringify(job)).sort()).toEqual(broken.map(({ job }) => JSON.stringify(job)).sort());
+    await finishAll();
+    expect(world.filledIn).toBe(true);
+  });
+
+  test("半透明の間に届いた省いた面も、元の濃さに戻したときに、元の材質になる。看板の貼り替えとも両立する", async () => {
+    const { world, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "工房 4")!);
+    build(shop);
+    await finishAll();
+    standBehind(at, 70);
+    world.fillIn();
+    await finishAll();
+    build({ ...shop, name: "若葉" });
+    standBehind(at, 70, 0.01);
+    standBehind(at, -100);
+    const [rest] = restsOf(world, "工房 4");
+    expect(rest!.material).toBe(world["materials"].solid);
+    expect(world["slots"].get("工房 4")!.sign?.parent).toBe(rest!.parent);
   });
 });

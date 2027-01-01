@@ -37,23 +37,25 @@ export function gridsOf([name, ...args]: Recipe): Grid | GridPiece[] {
   return (GRIDS[name] as (...a: unknown[]) => Grid | GridPiece[])(...args);
 }
 
+// 町の物の形は、最後に rest を渡すと、斜め上から見えないので捨てた面だけを返す（shape.ts の packShape）。
 export const JOBS = {
   // 掲示板は、押すとカメラが正面から寄る（client/src/display3d/board-pose.ts）ので、下を向いた面も残す。
-  shape: (recipe: Recipe): PackedShape => {
+  shape: (recipe: Recipe, rest = false): PackedShape => {
     const grids = gridsOf(recipe);
-    if (Array.isArray(grids)) return packPieces(grids);
+    if (Array.isArray(grids)) return packPieces(grids, rest);
     // 鴎は飛ぶ高さによって見上げる。案内所は旗の下端だけ。図書館のドームの下面は内側に隠れる。
     const [kind] = recipe;
     const whole = kind === "office" ? EYE : kind === "board" || kind === "gull";
-    return packShape(grids, {}, whole);
+    return packShape(grids, {}, whole, undefined, rest);
   },
   // west なら左右を裏返す（扉のマスが右に寄る工房）。
-  workshop: (style: WorkshopStyle, guild: string, west: boolean): PackedShape => {
+  workshop: (style: WorkshopStyle, guild: string, west: boolean, rest = false): PackedShape => {
     const grid = workshop(style), tint: Tint = { [GUILD_PAINT]: guildRamp(guild) };
-    return packShape(west ? mirrored(grid) : grid, tint);
+    return packShape(west ? mirrored(grid) : grid, tint, false, undefined, rest);
   },
   // 建設予定地。幅と奥行きはマスの数。
-  site: (width: number, depth: number): PackedShape => joinShapes(packShape(siteBoard(width, depth)), packShape(site(width, depth))),
+  site: (width: number, depth: number, rest = false): PackedShape =>
+    joinShapes(...([siteBoard(width, depth), site(width, depth)].map(grid => packShape(grid, {}, false, undefined, rest)) as [PackedShape, PackedShape])),
   scenery, carpet, turf, shoreline, outskirts,
   // 建物の中（client/src/rooms3d/）。
   room: packRoom,
