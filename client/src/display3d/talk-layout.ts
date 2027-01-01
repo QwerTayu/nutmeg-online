@@ -36,6 +36,15 @@ export type TalkSpot = {
 
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
+// 自分の目線では、自分の頭が映らないので、自分のひとこととスタンプを、下の欄のすぐ上に出す。placeTalks に頭として渡す場所を返す。
+// 横は、下の隅にあるもの（avoid。左下のボタンと右下の小さい地図）の間。間が widest より狭い画面では、小さい地図の左に寄せ、ボタンの上に積ませる。
+export function ownHead(size: Size, covered: Covered, avoid: readonly Box[], widest: number): Head {
+  const middle = size.width / 2;
+  const left = Math.max(0, ...avoid.filter(box => box.right < middle).map(box => box.right)), right = Math.min(size.width, ...avoid.filter(box => box.left > middle).map(box => box.left));
+  const x = right - left >= widest + 2 * EDGE ? (left + right) / 2 : right / 2, y = size.height - covered.bottom;
+  return { x, y, top: y, onScreen: true };
+}
+
 // avoid は、吹き出しを隠すもの（右下の小さい地図など）の四角。先に置いた列として扱い、重なる列をその上に積む。
 export function placeTalks(talks: readonly Talk[], size: Size, covered: Covered, avoid: readonly Box[]): Map<string, TalkSpot> {
   const lefts = new Map<string, number>();

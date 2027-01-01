@@ -6,7 +6,7 @@ import type { People } from "../people3d/people";
 import { stampUrl } from "../stamps";
 import { fade, stampScale } from "../talk-time";
 import { measurerOf, wrapText } from "../wrap";
-import { type Box, type Part, TAIL, type Talk, type TalkSpot, placeTalks } from "./talk-layout";
+import { type Box, type Part, TAIL, type Talk, type TalkSpot, ownHead, placeTalks } from "./talk-layout";
 import "./talk.css";
 
 // 3D の町の、頭の上の吹き出しとスタンプ。HTML で作り、町の canvas と名前の札の上に重ねる。
@@ -15,6 +15,8 @@ import "./talk.css";
 // 吹き出しの文の幅の上限（CSS px）。見本の .nm-bubble の幅の上限 240 から、左右の余白を引いた。
 const MAX_TEXT_WIDTH = 216;
 const STAMP_PX = 44;
+// 吹き出しの幅の上限（CSS px）。文の幅と、左右の余白（talk.css）。
+const WIDEST = MAX_TEXT_WIDTH + 24;
 // 吹き出しの下に重なると、読めなくなるもの。右下の小さい地図と、左下の回すボタン。
 const OVER_TOWN = ["minimap", "turn"];
 
@@ -33,6 +35,11 @@ class Talking {
     this.stem.className = "talk-stem";
     this.stamp.className = "talk-stamp";
     layer.append(this.stem, this.bubble, this.stamp);
+  }
+
+  // 自分の目線の、自分のもの。頭の上ではなく下の欄の上に出すので、しっぽと線を付けない。
+  set own(own: boolean) {
+    for (const part of [this.bubble, this.stem]) part.toggleAttribute("data-own", own);
   }
 
   // 出す用意をして、大きさを返す。出さないものは null。
@@ -134,11 +141,12 @@ export class TalkLayer {
   }
 
   // 出ている吹き出しとスタンプを、話した人の頭の上に置く。People の label のあとに呼ぶ。
-  // 自分と違うマップにいる人・頭が画面の外にある人のものは出さない。
+  // 自分と違うマップにいる人・頭が画面の外にある人のものは出さない。自分の目線の間の自分のものは、下の欄の上に出す。
   show(size: Size, covered: Covered, now: number): void {
     const talks: Talk[] = [];
     for (const memberId of new Set([...this.town.said.keys(), ...this.town.stamped.keys(), ...this.talking.keys()])) {
-      const head = this.people.headOf(memberId);
+      const own = this.people.within !== undefined && memberId === this.town.you;
+      const head = own ? ownHead(size, covered, this.avoid ??= this.measure(), WIDEST) : this.people.headOf(memberId);
       const said = this.town.said.get(memberId), stamped = this.town.stamped.get(memberId);
       const over = (said === undefined || now - said.at >= SAY_SHOWN_MS) && (stamped === undefined || now - stamped.at >= STAMP_SHOWN_MS);
       if (over || !head?.onScreen) {
@@ -148,6 +156,7 @@ export class TalkLayer {
       }
       let talking = this.talking.get(memberId);
       if (talking === undefined) this.talking.set(memberId, talking = new Talking(this.layer, this.wrap));
+      talking.own = own;
       talks.push({ id: memberId, head, ...talking.prepare(said, stamped, now) });
     }
     if (talks.length === 0) return;

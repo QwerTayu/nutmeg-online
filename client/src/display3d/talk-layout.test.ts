@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { CORNER, TAIL, type Talk, placeTalks } from "./talk-layout";
+import { CORNER, TAIL, type Talk, ownHead, placeTalks } from "./talk-layout";
 
 const size = { width: 390, height: 844 };
 const covered = { top: 64, bottom: 60 };
@@ -39,4 +39,17 @@ test("上の欄の下に隠れる吹き出しは、欄のすぐ下まで下げ�
 test("右下の小さい地図と重なる吹き出しは、地図の上に出す", () => {
   const spot = place([talk("a", 320, 720)], [{ left: 264, right: 380, top: 655, bottom: 772 }]).get("a")!;
   expect(spot.tip).toBe(655 - 4);
+});
+
+test("自分の目線の自分のひとことは、下の欄のすぐ上の、ボタンにも小さい地図にも重ならないところに出す", () => {
+  for (const [width, height] of [[390, 844], [844, 390], [360, 640]] as const) {
+    const size = { width, height }, covered = { top: 64, bottom: 60 };
+    const map = { left: width - 130, right: width - 10, top: height - 190, bottom: height - 70 }, button = { left: 10, right: 130, top: height - 114, bottom: height - 70 };
+    const own = { id: "me", head: ownHead(size, covered, [map, button], 216), bubble: { at: 1, width: 216, height: 45 }, stamp: null };
+    const { left, tip } = placeTalks([own], size, covered, [map, button]).get("me")!, box = { left, right: left + 216, top: tip - 45, bottom: tip };
+    for (const other of [map, button]) expect(box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom).toBe(false);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    // 下の欄の上の端から、ボタン 1 段分の中にある。
+    expect(height - 60 - tip).toBeLessThan(70);
+  }
 });

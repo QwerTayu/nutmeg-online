@@ -46,6 +46,8 @@ const GAIT_SECONDS = 0.12;
 const HOVER_MS = 100;
 // 頭のいちばん高いところと、札の間（ボクセル）。カメラは斜め上から見下ろすので、頭の奥の縁や帽子のつばは、頭の真ん中より上に映る。その分を空ける。
 const PLATE_GAP = 5;
+// 自分の目線で、自分からこの距離（ボクセル）より近い人の体は描かない。カメラが体の中に入り、体の裏や手足が画面を覆う。
+const TOUCHING = 11;
 // まだ組み立てていない人の背（ボクセル）。
 const USUAL_TOP = WORLD_SCALE.personTiles * VOXELS;
 // 端末で動きを減らす設定にしているときは、手足を動かさず、この時刻（秒）の姿勢で止める（見本と同じ）。
@@ -130,6 +132,8 @@ export class People {
   // マウスを重ねている人と、それを調べた時刻。
   private hovered: { readonly memberId: MemberId | null; readonly at: number } | undefined;
   private tapped: Naming["tapped"];
+  // 自分の目線で見ている間の、自分の足元。この間は、自分の姿・足元の輪・名前の札を出さない。上から見ている間は undefined。
+  within: Vector3 | undefined;
 
   // cut は、eye から見た点 at が、丘に開けた穴の中にあって描かれていないか（client/src/town3d-world/cutaway.ts）。
   constructor(parent: HTMLElement, canvas: HTMLCanvasElement, scene: Scene, town: TownConnection, private readonly cut: (eye: Vector3, at: Vector3) => boolean = () => false) {
@@ -164,13 +168,14 @@ export class People {
     for (const presence of members.values()) {
       const person = this.people.get(presence.memberId) ?? this.meet(presence);
       const { map, motion } = settle(this.town.layout, presence, now), aboard = riders.get(presence.memberId);
-      if (map !== here.id || aboard === null) {
+      if (map !== here.id || aboard === null || (this.within !== undefined && presence.memberId === you)) {
         if (person.here && person.figure) this.crowd.hide(person.figure);
         person.here = false;
         continue;
       }
       this.move(person, map, motion, now, seconds, aboard);
-      if (person.figure) this.draw(person, now, seconds);
+      if (person.figure && this.touches(person.feet)) this.crowd.hide(person.figure);
+      else if (person.figure) this.draw(person, now, seconds);
       else waiting.push(presence.memberId);
       person.plate.showName(presence.name);
       const { voice } = this.town;
@@ -187,12 +192,16 @@ export class People {
       this.draw(person, now, 0);
     }
     const me = you === null ? undefined : this.people.get(you);
-    this.ring.visible = me !== undefined;
+    this.ring.visible = me !== undefined && this.within === undefined;
     if (me === undefined) return;
     // 石段では、輪が段に埋まらないように、坂に沿わせて段の角より上に置く。
     const slope = here.id === OUTDOOR.id ? slopeAt(me.feet.x, me.feet.z) : 0;
     this.ring.position.copy(me.feet).setY(me.feet.y + (slope === 0 ? 0.5 : 2.5));
     this.ring.rotation.x = slope;
+  }
+
+  private touches(feet: Vector3): boolean {
+    return this.within !== undefined && Math.hypot(feet.x - this.within.x, feet.z - this.within.z) < TOUCHING;
   }
 
   // 名前の札を、頭の上に置く。カメラを置いたあとに呼ぶ。size は町の canvas の CSS の大きさ。

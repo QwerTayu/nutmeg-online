@@ -2,6 +2,7 @@ import { DAYLIGHT, type MemberId, type Motion, OUTDOOR, type Presence, TOWN } fr
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from "three";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { TownConnection } from "../connection";
+import { worldOf } from "../view3d";
 import { dice, lookOf } from "./look";
 import { pose } from "./motion";
 import { TAP_SHOWN_MS } from "./naming";
@@ -269,4 +270,39 @@ test("夜の屋外では、住人の色を明るくする。朝・昼・夕は�
   }
   people.shine(night.key + night.hemi);
   expect(tone()).toBeCloseTo(1.71, 1);
+});
+
+describe("自分の目線", () => {
+  const you = "1" as MemberId, near = "2" as MemberId, far = "3" as MemberId;
+  const at = (memberId: MemberId, x: number): [MemberId, Presence] => [memberId, { memberId, name: memberId, map: OUTDOOR.id, motion: { path: [{ x, y: 20 }], startedAt: 0, speed: 4 } }];
+  function square() {
+    const town = { members: new Map([at(you, 20), at(near, 20.2), at(far, 22)]), you, layout: TOWN, said: new Map() } as unknown as TownConnection;
+    const people = new People(undefined as unknown as HTMLElement, new EventTarget() as HTMLCanvasElement, new Scene(), town);
+    for (let i = 0; i < 3; i++) people.show(OUTDOOR, 1000 + i * 16);
+    const drawn = (id: MemberId) => people["crowd"]["parts"].get(people["people"].get(id)!.figure!)!.some(({ instance }) => people["crowd"].mesh.getVisibleAt(instance));
+    return { people, drawn };
+  }
+
+  test("自分の姿と足元の輪を描かず、上から見ると戻る。ほかの人は、重なるほど近い人の体だけを描かない", () => {
+    const { people, drawn } = square(), seen = () => [drawn(you), drawn(near), drawn(far), people["ring"].visible];
+    expect(seen()).toEqual([true, true, true, true]);
+    people.within = worldOf({ x: 20, y: 20 });
+    people.show(OUTDOOR, 1100);
+    expect(seen()).toEqual([false, false, true, false]);
+    people.within = undefined;
+    people.show(OUTDOOR, 1200);
+    expect(seen()).toEqual([true, true, true, true]);
+  });
+
+  test("自分の名前の札は出さず、ほかの人の札は出す", () => {
+    const { people } = square(), camera = new PerspectiveCamera(74, 390 / 844, 2, 9000);
+    people.within = worldOf({ x: 20, y: 20 });
+    camera.position.copy(people.within).setY(24);
+    camera.lookAt(worldOf({ x: 30, y: 20 }, 24));
+    camera.updateMatrixWorld();
+    people.show(OUTDOOR, 1100);
+    people.label(camera, { width: 390, height: 844 });
+    expect([people.headOf(you), people.headOf(far)?.onScreen]).toEqual([null, true]);
+    expect(people.drawn().map(({ memberId }) => memberId)).toEqual([near, far]);
+  });
 });

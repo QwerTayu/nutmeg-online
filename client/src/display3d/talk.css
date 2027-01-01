@@ -26,6 +26,8 @@
   border-bottom: 0;
   border-top-color: var(--nm-role-bubble-bg);
 }
+/* 自分の目線の、自分のひとこと（下の欄の上）。 */
+.talk-bubble[data-own]::after, .talk-stem[data-own] { display: none; }
 /* 積んで上げた吹き出しから、話した人の頭の上までの線。どの吹き出しよりも下に描く。 */
 .talk-stem { z-index: 1; width: 2px; background: var(--nm-role-bubble-text); }
 .talk-stamp { z-index: 3; width: 44px; height: 44px; transform-origin: 50% 100%; font-size: 36px; line-height: 44px; text-align: center; }
