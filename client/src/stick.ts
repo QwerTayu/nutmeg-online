@@ -48,14 +48,17 @@ export function firstHint(storage: Pick<Storage, "getItem" | "setItem">, key = "
 }
 
 const HINT_MS = 6000;
+// 今出している案内を出した人。前の案内の時間切れで、あとから出した案内を消さない。
+let hinting: (() => void) | undefined;
 // 指で操作する端末で、key の案内を 1 回だけ、HINT_MS の間出す。text を渡すと、その文にする。返す関数で、すぐ消す。
 export function offerHint(key?: string, text?: string): () => void {
   const hint = document.querySelector<HTMLElement>("#stick-hint")!;
-  let timer: ReturnType<typeof setTimeout> | undefined, shown = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
   const hide = () => {
     clearTimeout(timer);
-    if (shown) hint.hidden = true;
-    shown = false;
+    if (hinting !== hide) return;
+    hint.hidden = true;
+    hinting = undefined;
   };
   if (!matchMedia("(pointer: coarse)").matches) return hide;
   // 案内は 1 回しか出さない。船の画面（client/loading/）の下に出して終わらないように、開くまで待つ。
@@ -68,7 +71,7 @@ export function offerHint(key?: string, text?: string): () => void {
       if (!firstHint(localStorage, key)) return;
       if (text !== undefined) hint.textContent = text;
       hint.hidden = false;
-      shown = true;
+      hinting = hide;
       timer = setTimeout(hide, HINT_MS);
     } catch { /* 保存できない端末では案内を省く。 */ }
   };

@@ -46,6 +46,10 @@ export class Display3D {
   private tapped: Display3D["press"];
   // 見晴らし台にいるか。掲示板は見えていても、寄れない。
   private aloft = false;
+  // 自分の目線で見ているか。板が画面いっぱいに見えることがあるので、板の上をなぞっても、歩くか見回すかにする。短く押したときだけ寄る。
+  eyes = false;
+  // 掲示板に寄った割合（view が決める）。
+  approach = 0;
   // 自分のいるところを描き始めたか。
   private started = false;
 
@@ -118,6 +122,7 @@ export class Display3D {
   // 毎フレーム、follow と寄った割合から決め直すので、途中で画面の大きさや自分の場所が変わっても、おかしな所に残らない。
   view(follow: Pose, size: Size, covered: Covered, seconds: number): Pose {
     const { closeUp, news, parent, people } = this, share = closeUp.advance(seconds), alone = share > ALONE;
+    this.approach = share;
     people.root.visible = !alone;
     parent.toggleAttribute("data-alone", alone);
     if (share === 0) {
@@ -143,11 +148,11 @@ export class Display3D {
   // ここを押しても歩かないか。掲示板の文字の上と、掲示板に寄っている間は、どこでも。
   // マウスでは、戻る途中も。カメラがまだ水平に近く、押したところの地面が、見えているよりずっと遠くになる。
   holds(event: PointerEvent): boolean {
-    return this.closeUp.open || (event.pointerType !== "touch" && !this.closeUp.settled) || this.onFace(event);
+    return this.closeUp.open || (event.pointerType !== "touch" && !this.closeUp.settled) || (!this.eyes && this.onFace(event));
   }
 
   // 掲示板の文字の上か。手前の建物に隠れているところと、手前に立っている人の上は、そちらを押したと見る。
-  private onFace(event: MouseEvent): boolean {
+  onFace(event: MouseEvent): boolean {
     if (!this.board.visible || this.aloft) return false;
     const { clientX, clientY } = event;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
@@ -172,7 +177,7 @@ export class Display3D {
       if (press?.pointerId !== event.pointerId) return;
       press.moved ||= Math.hypot(event.clientX - press.x0, event.clientY - press.y0) > SLOP;
       if (!press.moved) return;
-      if (press.onFace) this.news.scrollBy(press.y - event.clientY);
+      if (press.onFace && (this.closeUp.open || !this.eyes)) this.news.scrollBy(press.y - event.clientY);
       press.y = event.clientY;
     });
     for (const type of ["pointerup", "pointercancel", "lostpointercapture"] as const) {

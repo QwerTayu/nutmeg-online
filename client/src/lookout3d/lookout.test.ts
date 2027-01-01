@@ -6,6 +6,7 @@ import { TOWER } from "../town3d-world/places";
 import { Grid } from "../voxel/grid";
 import { packShape } from "../town3d-world/shape";
 import { NOON, daylight, hazeOf } from "../daylight";
+import { Eyes } from "../eyes3d/eyes";
 import { Display3D } from "../display3d/display";
 import { BUILD_LIMIT } from "../rooms3d/indoors";
 import { Town3D } from "../town3d";
@@ -146,11 +147,14 @@ function visitor(stage: number) {
 }
 const nothing = () => {};
 
+// 自分の目線を使っていない画面。
+const eyes = () => ({ eyes: new Eyes(), calm: { matches: false }, eyesSwitch: { show: nothing }, horizon: { show: nothing } });
+
 test("3D で、見晴らし台にいる間に鐘楼がなくなったら、片付けて屋外に戻り、描き続ける", () => {
   vi.stubGlobal("window", {});
   const { town, leave } = visitor(4), gone: string[] = [], drawn: string[] = [];
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, daylight: { turn: () => false }, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), camera: new PerspectiveCamera(), people: { show: nothing, label: nothing },
+    town, daylight: { turn: () => false }, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), feet: new Vector3(), scene: new Scene(), camera: new PerspectiveCamera(), ...eyes(), people: { show: nothing, label: nothing },
     here: mapOf(town.layout, "belfry-top" as MapId), drawnLayout: town.layout,
     top: { ui: { dispose: () => gone.push("操作") }, view: { dispose: () => gone.push("遠景") } },
     fit: () => ({ width: 390, height: 844 }), aim: nothing, scenery: nothing, overlook: nothing, onFrame: nothing, loading: { over: true },

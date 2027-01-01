@@ -9,6 +9,9 @@
   left: calc(10px + env(safe-area-inset-left));
   bottom: calc(70px + env(safe-area-inset-bottom));
   display: flex;
+  /* 準備の文が右下の小さい地図に重なる幅では、上の段に折り返す。 */
+  flex-wrap: wrap-reverse;
+  max-width: calc(100vw - 150px - env(safe-area-inset-left) - env(safe-area-inset-right));
   gap: 8px;
 }
 /* 続けて押しても、ブラウザに画面を拡大させない。 */
@@ -25,6 +28,10 @@
   color: var(--nm-role-text);
   box-shadow: var(--nm-shadow-lift);
 }
+#turn button[hidden] { display: none; }
+#turn #eyes:not([data-shown="above"]) { width: auto; gap: var(--nm-space-1); padding: 0 var(--nm-space-3); font: 600 var(--nm-font-label)/1.2 var(--nm-font-family); white-space: nowrap; }
+#eyes[data-shown="waiting"] { opacity: .6; cursor: progress; }
+#eyes[data-shown="waiting"] svg { display: none; }
 /* スタンプのパレットを開いている間は、回すボタンを隠す。パレットはどの幅でも左下から開いて回すボタンの上に重なり、
    開いている間は歩けもしない（client/src/keys.ts の keysBlocked）ので、回す用もない。閉じると戻る。
    スピーカー・マイクの設定（.audio-panel）も、同じ下の欄の左下から開いて回すボタンの上に重なるので、開いている間は隠す。 */

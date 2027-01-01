@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import { angleOf, apart } from "./heading";
-import { TURN_EVERY_MS, firstHint, listenForStick, stickDirection, stickInput } from "./stick";
+import { TURN_EVERY_MS, firstHint, listenForStick, offerHint, stickDirection, stickInput } from "./stick";
 
 const right = { x: 1, y: 0 };
 const diagonal = { x: 1, y: 1 };
@@ -140,6 +140,30 @@ test("初めの案内は、船の画面（client/loading/）が開いてから�
     expect(hint.hidden).toBe(true);
   } finally {
     controller.abort();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+test("歩く案内が出ている間に目線の案内に替わっても、前の案内の時間切れで消さない", () => {
+  vi.useFakeTimers();
+  const hint = { hidden: true, textContent: "" }, saved = new Map<string, string>();
+  vi.stubGlobal("window", { loading: { over: true } });
+  vi.stubGlobal("matchMedia", () => ({ matches: true }));
+  vi.stubGlobal("document", { querySelector: () => hint });
+  vi.stubGlobal("localStorage", { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) });
+  try {
+    offerHint();
+    vi.advanceTimersByTime(4000);
+    const hide = offerHint("eyes-hint", "左で歩く・右で見回す");
+    vi.advanceTimersByTime(4000);
+    expect([hint.hidden, hint.textContent]).toEqual([false, "左で歩く・右で見回す"]);
+    hide();
+    expect(hint.hidden).toBe(true);
+    // 2 回目は出さない。
+    offerHint("eyes-hint", "左で歩く・右で見回す");
+    expect(hint.hidden).toBe(true);
+  } finally {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   }

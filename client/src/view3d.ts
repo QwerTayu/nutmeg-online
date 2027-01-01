@@ -46,9 +46,10 @@ export function fogRange(distance: number, fog: { readonly near: number; readonl
 
 // 注視点から見た、カメラの位置。yaw が 0 のときは、南（地図の y が大きい側）から北を向いて見下ろす。
 // yaw が増えると、カメラは真上から見て時計回りに回る（yaw が 90 度なら、西から東を向く）。
-export function cameraOffset(yaw: number, distance: number, elevation = ELEVATION): Vector3 {
+// into を渡すと、新しく作らずに、そこに書いて返す。
+export function cameraOffset(yaw: number, distance: number, elevation = ELEVATION, into = new Vector3()): Vector3 {
   const flat = Math.cos(elevation) * distance;
-  return new Vector3(-Math.sin(yaw) * flat, Math.sin(elevation) * distance, Math.cos(yaw) * flat);
+  return into.set(-Math.sin(yaw) * flat, Math.sin(elevation) * distance, Math.cos(yaw) * flat);
 }
 
 // 地図の上の点（マスの番号の小数。整数がマスの真ん中）の、3D の位置。高さは y で渡す。
@@ -68,8 +69,8 @@ const FLAT: Relief = { top: 0, at: () => 0 };
 const STRIDE = 1;
 const caster = new Raycaster();
 
-// 画面の点（-1〜1 の正規化した座標。x は右、y は上が正）から地面へ光線を出し、当たったマスを返す。空を指したときは null。
-export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number, relief = FLAT): Tile | null {
+// 画面の点（-1〜1 の正規化した座標。x は右、y は上が正）から地面へ光線を出し、当たった点を返す。空を指したときは null。
+export function groundAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number, relief = FLAT): Vector3 | null {
   caster.setFromCamera(new Vector2(ndcX, ndcY), camera);
   const { origin, direction } = caster.ray;
   // 水平か上を向いた光線は、地面に届かない。
@@ -78,7 +79,12 @@ export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: numb
   const at = origin.clone(), stride = direction.clone().multiplyScalar(STRIDE);
   if (origin.y > relief.top) at.addScaledVector(direction, (relief.top - origin.y) / direction.y);
   while (at.y > relief.at(at.x, at.z)) at.add(stride);
-  return tileAtWorld(at.x, at.z);
+  return at;
+}
+// 同じ点の、マス。
+export function tileAtScreen(camera: PerspectiveCamera, ndcX: number, ndcY: number, relief = FLAT): Tile | null {
+  const at = groundAtScreen(camera, ndcX, ndcY, relief);
+  return at && tileAtWorld(at.x, at.z);
 }
 
 // 画面の上で見た向き（キーとジョイスティックの向き。heading.ts。x は右、y は下が正）を、カメラを turns 回（45 度ずつ）回した分だけ回し、

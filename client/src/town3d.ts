@@ -24,10 +24,15 @@ import {
   MeshBasicMaterial,
   NearestFilter,
   type Object3D,
+  BatchedMesh,
+  InstancedMesh,
+  type Material,
   PerspectiveCamera,
   PlaneGeometry,
+  Raycaster,
   SRGBColorSpace,
   Scene,
+  Vector2,
   Vector3,
   WebGLRenderer,
 } from "three";
@@ -35,8 +40,13 @@ import type { TownConnection } from "./connection";
 import { Daylight, NOON, askedTime, hazeOf } from "./daylight";
 import { element } from "./element";
 import { Display3D } from "./display3d/display";
+import { Eyes, SPIN_SPEED, fovAt, nearOf, yawFromDoor } from "./eyes3d/eyes";
+import { Horizon } from "./eyes3d/horizon";
+import { listenForLook } from "./eyes3d/look";
+import { EyesSwitch } from "./eyes3d/switch";
 import { type Covered, type Size, coveredByBars } from "./framing";
 import { groundColors, groundPixels } from "./ground3d";
+import { angleOf } from "./heading";
 import { keyPath, listenForWalk, tapPath } from "./keys";
 import { tapTarget } from "./maps";
 import { type Loading, PROGRESS } from "./loading";
@@ -48,8 +58,10 @@ import { lookout, prepareScenery } from "./lookout3d/lookout";
 import { type View } from "./lookout3d/turn";
 import { BUILD_LIMIT, Rooms } from "./rooms3d/indoors";
 import { deviceRatio } from "./scale";
+import { TURN_EVERY_MS, headingFrom, offerHint } from "./stick";
+import { EYES_LAYER } from "./town3d-world/scatter";
 import { type Groundwork, TownWorld } from "./town3d-world/world";
-import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, tileAtScreen, turnStep } from "./view3d";
+import { ELEVATION, FOCUS_HEIGHT, FOV, TURN, VOXELS, cameraDistance, cameraOffset, fogRange, groundAtScreen, tileAtScreen, tileAtWorld, turnStep } from "./view3d";
 import { roomRelief, feetAt } from "./town3d-world/relief";
 import "./town3d.css";
 
@@ -66,6 +78,11 @@ const SETTLE_MS = 500;
 const EDGE = 1.3;
 // 回すボタンを押してから、新しい向きに着くまでの速さ（1 秒あたり、残りの角度の何倍を詰めるか）。
 const TURN_SPEED = 8;
+
+// 自分の目線で押したところが、地面からこれより高ければ（ボクセル）、地面ではなく壁や物を押したと見る。
+const ABOVE_GROUND = 3;
+// 扉は壁に埋まっている。押した点から、奥と手前へこれだけずらしたマスも、扉かを見る。
+const DOOR_DEPTH = 8;
 
 // 3D の町を描く renderer。WebGL2 を作れない端末（GPU を使わない設定のブラウザ、古い端末）では null。
 // 描けるかは、町につなぐ前に、これを呼んで確かめる（client/src/main.ts）。
@@ -122,6 +139,24 @@ export class Town3D {
   private yaw = 0;
   // キーかジョイスティックで押している向き（画面の上で見た向き）。押していなければ undefined。回したら、地図の上の向きを引き直す。
   private held: Tile | undefined;
+  // 自分の目線（client/src/eyes3d/）。上からの見え方と、横の向き（yaw）を分け合う。
+  private readonly eyes = new Eyes();
+  private readonly horizon: Horizon;
+  private readonly eyesSwitch: EyesSwitch;
+  private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
+  // 矢印キーで回っている向き（右が 1、左が -1）。
+  private spin = 0;
+  // 自分の目線で、最後に送った地図の上の向きと、その時刻。見回して向きが変わったら、歩く向きも送り直す（steer）。
+  private sent: Tile | undefined;
+  private sentAt = -Infinity;
+  // 後ろ向きか横向きに扉をくぐったか。押し直すまで歩かせない。扉に背を向けて出てくるので、続けると、また扉に入る。
+  private parked = false;
+  // 前のフレームで見ていた向き。
+  private gaze = { yaw: 0, pitch: 0 };
+  private hideEyesHint: (() => void) | undefined;
+  private readonly caster = new Raycaster();
+  // 自分の足元。
+  private readonly feet = new Vector3();
   private lastFrame = performance.now();
   // この時刻（画面の更新の時刻）までは、多く描く。
   private busyUntil = 0;
@@ -151,24 +186,25 @@ export class Town3D {
     this.people = new People(parent, this.renderer.domElement, this.scene, town, (eye, at) => this.world.cutFrom(eye, at));
     this.display = new Display3D(parent, this.renderer.domElement, this.scene, this.camera, town, this.people, this.world);
     this.rooms = new Rooms(parent, renderer, this.camera, this.scene, this.people.root);
+    this.horizon = new Horizon(this.scene, renderer, this.camera);
+    this.eyesSwitch = new EyesSwitch(() => this.switchEyes());
     this.shine();
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     // 掲示板に寄っている間は歩かない。寄ると「戻る」が出てフォーカスが移るので、そこで押したままのキーと指を離したことになる。
-    listenForWalk(step => {
-      this.held = step;
-      this.walkByKey(step && turnStep(step, this.turns));
-    }, event => this.display.holds(event), () => !!this.top || this.display.reading);
+    listenForWalk(step => this.push(step), event => this.display.holds(event), () => !!this.top || this.display.reading,
+      { on: () => this.eyes.on, spin: by => { this.spin = by; } });
+    listenForLook(renderer.domElement, {
+      active: () => this.eyes.on && !this.top && !this.display.reading,
+      sweep: (dx, dy) => { this.yaw += this.eyes.sweep(dx, dy); },
+      walks: event => !this.display.holds(event) && !this.display.onFace(event) && this.people.at(event) === null,
+      tap: event => this.walkAhead(event),
+    });
     // マウスのクリックで、そのマスへ歩く。ほかの人を押したときは歩かない。指では、Phaser の画面と同じくジョイスティックを出す（client/src/stick.ts）ので、ここでは歩かない。
+    // 自分の目線では、なぞると見回すので、動かさずに離したときに歩く（上の listenForLook の tap）。
     this.renderer.domElement.addEventListener("pointerdown", event => {
-      if (this.top || event.pointerType === "touch" || event.button !== 0 || this.display.holds(event) || this.people.at(event) !== null) return;
-      const rect = this.renderer.domElement.getBoundingClientRect();
-      const tile = tileAtScreen(
-        this.camera,
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-        this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : roomRelief(this.here.id),
-      );
+      if (this.top || this.eyes.on || event.pointerType === "touch" || event.button !== 0 || this.display.holds(event) || this.people.at(event) !== null) return;
+      const { x, y } = this.onCanvas(event), tile = tileAtScreen(this.camera, x, y, this.relief);
       if (tile !== null) this.walkTo(tile);
     });
     // 「右に回す」は、カメラが自分の右へ回り込む向き。画面の上では、町が時計回りに回る。
@@ -209,6 +245,8 @@ export class Town3D {
         fov: () => this.camera.fov,
         turns: () => this.turns,
         yaw: () => this.yaw,
+        // 自分の目線にしているか、寄った割合、用意を待っているか、見下ろす角度、カメラの場所。
+        eyes: () => ({ on: this.eyes.on, share: this.eyes.share, waiting: this.eyes.waiting, pitch: this.eyes.pitch, at: this.camera.position.toArray(), near: this.camera.near }),
         // 動きがあって、多く描いているか。
         busy: () => this.lastFrame < this.busyUntil,
         info: () => this.renderer.info.render,
@@ -249,9 +287,52 @@ export class Town3D {
 
   // カメラを 45 度の by 回分だけ回す。キーやジョイスティックを押したままなら、押している画面の向きに合わせて歩き直す。
   private turn(by: number): void {
-    if (this.top) return;
+    if (this.top || this.eyes.on) return;
     this.turns += by;
     if (this.held !== undefined) this.walkByKey(turnStep(this.held, this.turns));
+  }
+
+  // 自分の目線と、上からの見え方を切り替える。初めて目線にするときだけ、用意ができるのを待つ（Eyes の advance）。
+  private switchEyes(): void {
+    const { eyes } = this, was = eyes.wanted;
+    if (this.top || !this.canSwitch) return;
+    eyes.press(this.lastFrame);
+    if (!was) {
+      this.scenery ??= prepareScenery(this.builder);
+      this.world.fillIn(this.here.id === OUTDOOR.id ? { camera: this.camera, feet: this.feet } : undefined);
+    } else if (!eyes.wanted) {
+      // いちばん近い 45 度の向きにそろえる。
+      this.turns = Math.round(this.yaw / TURN);
+      if (this.calm.matches) this.yaw = this.turns * TURN;
+      this.hideEyesHint?.();
+      eyes.on = false;
+      if (this.held !== undefined) this.walkHeld();
+    }
+  }
+  // 船の画面が開いて、船から降りたか。
+  private get canSwitch(): boolean { return this.loading.over && !this.display.sailing; }
+
+  // キーかジョイスティックで押す向きが変わった。自分の目線では、続けて曲がる分は、見回した分と合わせて steer が送る。
+  private push(step: Tile | undefined): void {
+    const turning = this.held !== undefined && step !== undefined;
+    this.held = step;
+    if (step === undefined) this.parked = false;
+    else this.hideEyesHint?.();
+    if (this.parked || (turning && this.eyes.on)) return;
+    this.walkHeld();
+  }
+  // 押している向きを地図の上の向きにして、歩く。離していれば止まる。
+  private walkHeld(): void {
+    const { held } = this;
+    this.sent = held && (this.eyes.on ? headingFrom(angleOf(held) + this.yaw) : turnStep(held, this.turns));
+    this.sentAt = performance.now();
+    this.walkByKey(this.sent);
+  }
+  // 自分の目線で歩いている間、毎フレーム呼ぶ。見ている向きに、歩く向きを合わせる。道を送る間隔は、ジョイスティックと同じ。
+  private steer(): void {
+    const { held, sent } = this;
+    if (!this.eyes.on || held === undefined || this.parked || this.entering || performance.now() - this.sentAt < TURN_EVERY_MS) return;
+    if (sent === undefined || headingFrom(angleOf(held) + this.yaw, sent) !== sent) this.walkHeld();
   }
 
   private frame(time: number): void {
@@ -276,7 +357,7 @@ export class Town3D {
       }
     }
     const me = this.me(now);
-    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(this.town.layout, me.map));
+    if (me !== undefined && me.map !== this.here.id) this.enter(mapOf(this.town.layout, me.map), me);
     if (this.here.id === "belfry" || this.here.id === "belfry-top") this.scenery ??= prepareScenery(this.builder);
     if (this.here.id === "belfry-top") {
       this.overlook(time, seconds, size, now, me);
@@ -293,16 +374,26 @@ export class Town3D {
     this.minimap.show(this.town.members, this.town.you, now);
     // 船で着く人は、降りるまで船の上に描く。自分が乗っていれば、カメラも船を追う。
     const riders = this.display.sail(me, now, this.loading.over), aboard = this.town.you === null ? null : riders.get(this.town.you);
-    this.people.show(this.here, now, riders);
     const feet = aboard?.feet ?? (me && feetAt(me.map, positionAt(me.motion, now)));
-    if (feet !== undefined) this.focus.copy(feet).y += FOCUS_HEIGHT;
-
-    const goal = this.turns * TURN;
-    this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
-    if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
+    if (feet !== undefined) this.focus.copy(this.feet.copy(feet)).y += FOCUS_HEIGHT;
+    const { eyes } = this, goal = this.turns * TURN;
+    eyes.advance(time, seconds, { ready: this.prepareEyes(), open: this.canSwitch, calm: this.calm.matches });
+    this.eyesSwitch.show(eyes.waiting ? "waiting" : eyes.wanted ? "eyes" : "above", this.canSwitch);
+    if (eyes.on) {
+      this.hideEyesHint ??= offerHint("eyes-hint", "左で歩く・右で見回す");
+      this.yaw += this.spin * seconds * SPIN_SPEED;
+      this.steer();
+    } else {
+      this.yaw += (goal - this.yaw) * Math.min(1, seconds * TURN_SPEED);
+      if (Math.abs(goal - this.yaw) < 1e-3) this.yaw = goal;
+    }
+    this.display.eyes = eyes.on;
+    this.people.within = eyes.inside ? this.feet : undefined;
+    this.people.show(this.here, now, riders);
     this.aim(size, seconds);
+    this.seeFar(eyes.share > 0);
     this.people.label(this.camera, size);
-    this.rooms.look(this.camera.position, this.focus);
+    this.rooms.look(this.camera.position, this.focus, eyes.inside);
     // 屋外の、今の見え方。建物の中では undefined。
     const view = this.here.id === OUTDOOR.id && feet !== undefined ? { camera: this.camera, feet } : undefined;
     // 町に入る（snapshot が届く）までは、工房と鐘楼の段が分からない。
@@ -310,8 +401,8 @@ export class Town3D {
       this.world.showBelfry(this.town.facility.stage);
       this.world.sync(this.town.layout, this.town.workshops, view);
     }
-    // 掲示板に寄っている間は、自分を見せなくてよいので、半透明にした物を元に戻す。
-    this.world.frame(this.camera, this.display.reading ? undefined : feet, seconds);
+    // 掲示板に寄っている間と、自分の目線の間は、自分を見せなくてよいので、半透明にした物を元に戻し、丘の穴も閉じる。
+    this.world.frame(this.camera, this.display.reading || eyes.share > 0 ? undefined : feet, seconds);
     // 町のボクセルの地面を置き終えるまでは、平らな地面を見せておく。部屋には自分の床があるので隠す。
     if (this.ground !== undefined) this.ground.visible = !roomed && !(this.here.id === OUTDOOR.id && this.world.paved);
     this.display.show(this.here, size, this.covered ?? { top: 0, bottom: 0 }, now);
@@ -343,17 +434,45 @@ export class Town3D {
     this.world.shine(light);
     this.rooms.shine(light);
     this.top?.view?.shine(light);
+    this.horizon.shine(light);
     this.people.shine(hemi.intensity + key.intensity);
   }
 
-  // ほかのマップを描き始める。見晴らし台にいたなら、そこの物を片付ける。
-  private enter(map: TownMap): void {
-    const previous = this.top;
+  // 自分の目線の用意を進め、できたら true。選んでいなければ、何もしない。遠景は、待ちきれずに切り替えたあとに届いても足す。
+  private prepareEyes(): boolean {
+    if (!this.eyes.wanted) return false;
+    const far = this.horizon.prepare(this.scenery?.(false), this.daylight.light);
+    return far && this.world.filledIn;
+  }
+  // 自分の目線でだけ見せるもの（空・遠景・遠い霧・省いた町の面）を、出すか隠す。部屋の中では、空も霧も出さない。カメラを置いたあとに呼ぶ。
+  private seeFar(eyes: boolean): void {
+    const fog = this.horizon.show(eyes && this.here.id === OUTDOOR.id, this.camera.position);
+    if (this.outdoor) this.scene.fog = fog ?? this.fog;
+    if (eyes) this.camera.layers.enable(EYES_LAYER);
+    else this.camera.layers.disable(EYES_LAYER);
+  }
+
+  // ほかのマップを描き始める。見晴らし台にいたなら、そこの物を片付ける。me は、そのマップに着いた自分。
+  private enter(map: TownMap, me?: Placed): void {
+    const previous = this.top, from = this.here.id;
     previous?.ui.dispose();
     previous?.view?.dispose();
     this.top = undefined;
     this.here = map;
+    // 見晴らし台は、上からの見え方のカメラのまま開く。降りたら、目線に戻る。
+    const open = map.id !== "belfry-top";
+    this.eyes.jump(open);
+    if (this.eyes.on) {
+      this.yaw = (me && yawFromDoor(map, from, me.motion.path[0])) ?? this.yaw;
+      // 前へ歩いていたなら、扉の先でもそのまま前へ進む。
+      this.sent = undefined;
+      this.parked = this.held !== undefined && this.held.y >= -Math.abs(this.held.x);
+    }
     this.drawGround();
+    if (!open) {
+      this.camera.near = nearOf(0);
+      this.seeFar(false);
+    }
     // 塔を隠していた間の影を、次に屋外を描くときに作り直す。
     if (previous?.view) this.world.reveal();
     this.entering = true;
@@ -401,7 +520,14 @@ export class Town3D {
 
   // なめらかに見せたい動きがあるか。
   private moving(now: number, goal: number): boolean {
-    if (!this.loading.over || this.yaw !== goal || this.display.moving) return true;
+    if (!this.loading.over || this.eyes.moving || (!this.eyes.on && this.yaw !== goal) || this.display.moving) return true;
+    if (this.eyes.on) {
+      const { gaze, yaw, eyes: { pitch } } = this, turned = gaze.yaw !== yaw || gaze.pitch !== pitch;
+      Object.assign(gaze, { yaw, pitch });
+      // 自分は映らないが、歩くと景色が動く。
+      const me = this.town.you === null ? undefined : this.town.members.get(this.town.you);
+      if (turned || (me !== undefined && now < walkEndsAt(me.motion))) return true;
+    }
     // 画面に映っていない人は数えない。町に人がいる間は、ボットがどこかを歩いている。
     for (const { map, motion } of this.town.members.values()) {
       if (map !== this.here.id || now >= walkEndsAt(motion)) continue;
@@ -423,7 +549,8 @@ export class Town3D {
   }
 
   // カメラを、自分（注視点）を追う位置に置く。自分は、上と下の欄に隠れない範囲の真ん中に見せる（Phaser の画面の framing と同じ考え）。
-  // 掲示板に寄っている間は、自分の代わりに掲示板を見る（client/src/display3d/display.ts の view）。
+  // 自分の目線では、自分の目の高さから見る（client/src/eyes3d/eyes.ts の view）。欄の分のずらしはしない。
+  // 掲示板に寄っている間は、自分の代わりに掲示板を見る（client/src/display3d/display.ts の view）。どちらの見え方からも寄る。
   private aim(size: Size, seconds: number): void {
     const { width, height } = size;
     // 親が一時的に 0×0 になったとき（隠したときなど）は、縦横比が NaN になるので、カメラを動かさない。
@@ -432,12 +559,17 @@ export class Town3D {
     const usual = cameraDistance(height);
     // 霧は、寄っている間も変えない。掲示板はいつもの注視点より近くなるので、霧はかからない。
     Object.assign(this.fog, fogRange(usual, this.daylight.light));
-    const { focus, yaw, elevation, distance } = this.display.view({ focus: this.focus, yaw: this.yaw, elevation: ELEVATION, distance: usual }, size, covered, seconds);
+    const above = { focus: this.focus, yaw: this.yaw, elevation: ELEVATION, distance: usual };
+    const { focus, yaw, elevation, distance } = this.display.view(this.eyes.view(above, this.feet), size, covered, seconds);
+    // 掲示板は、上からの見え方と同じ画角とずらしで見る（board-pose.ts）。
+    const share = this.eyes.share * (1 - this.display.approach);
     this.camera.aspect = width / height;
+    this.camera.fov = fovAt(this.camera.aspect, share);
+    this.camera.near = nearOf(this.eyes.share);
     this.camera.position.copy(focus).add(cameraOffset(yaw, distance, elevation));
     this.camera.lookAt(focus);
     // 注視点は、絵の真ん中に写る。絵を (上 - 下) / 2 だけ上にずらして切り出すと、注視点が隠れない範囲の真ん中に来る。
-    this.camera.setViewOffset(width, height, 0, -(covered.top - covered.bottom) / 2, width, height);
+    this.camera.setViewOffset(width, height, 0, (-(covered.top - covered.bottom) / 2) * (1 - share), width, height);
     this.camera.updateMatrixWorld();
   }
 
@@ -493,6 +625,35 @@ export class Town3D {
     if (!result.ok) return;
     if (step && more) this.continueAt = { step, time: walkEndsAt(result.placed.motion) - 150 };
     this.town.move(result.placed, path, now);
+  }
+
+  // マウスの場所。町の canvas の真ん中が 0 で、端が -1 と 1（y は上が正）。
+  private onCanvas({ clientX, clientY }: MouseEvent): Vector2 {
+    const { left, top, width, height } = this.renderer.domElement.getBoundingClientRect();
+    return new Vector2(((clientX - left) / width) * 2 - 1, 1 - ((clientY - top) / height) * 2);
+  }
+  // 今いるマップの、地面の高低。
+  private get relief() { return this.here.id === OUTDOOR.id ? this.world.reliefFrom(this.camera.position) : roomRelief(this.here.id); }
+
+  // 自分の目線で、押したところへ歩く。手前に壁や物があれば、そこが扉か、扉のある建物のときだけ、扉へ歩く。
+  private walkAhead(event: PointerEvent): void {
+    const { camera, caster, relief } = this, at = this.onCanvas(event), ground = groundAtScreen(camera, at.x, at.y, relief);
+    const solid: Object3D[] = [];
+    this.scene.traverseVisible(part => {
+      if (part instanceof Mesh && !(part instanceof InstancedMesh || part instanceof BatchedMesh) && !(part.material as Material).transparent) solid.push(part);
+    });
+    caster.setFromCamera(at, camera);
+    caster.far = ground?.distanceTo(camera.position) ?? camera.far;
+    const wall = caster.intersectObjects(solid, false).find(({ point }) => point.y > (relief?.at(point.x, point.z) ?? 0) + ABOVE_GROUND)?.point;
+    if (wall === undefined) {
+      if (ground !== null) this.walkTo(tileAtWorld(ground.x, ground.z));
+      return;
+    }
+    const { direction } = caster.ray, map = this.here;
+    for (const deep of [0, DOOR_DEPTH, -DOOR_DEPTH]) {
+      const tile = tapTarget(map, tileAtWorld(wall.x + direction.x * deep, wall.z + direction.z * deep), this.town.layout);
+      if (map.doors.some(door => door.tile.x === tile.x && door.tile.y === tile.y)) return this.walkTo(tile);
+    }
   }
 
   private walkTo(tapped: Tile): void {
