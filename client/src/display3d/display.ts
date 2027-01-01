@@ -244,9 +244,9 @@ export class Display3D {
     };
     const plazaOnScreen: TownScreen["plazaOnScreen"] = () => {
       const sign = display3d.facility(), news = display3d.news();
-      if (!sign || !news) return null;
+      if (!news) return null;
       return {
-        facility: { label: sign.label, bar: sign.bar, ...bounds(sign.corners(this.camera).map(onScreen)) },
+        facility: sign && { label: sign.label, bar: sign.bar, ...bounds(sign.corners(this.camera).map(onScreen)) },
         monitor: { text: news.rows.join("\n"), scroll: news.scroll, ...bounds(display3d.board()) },
       };
     };

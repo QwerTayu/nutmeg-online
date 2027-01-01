@@ -1,12 +1,18 @@
-import { FACILITY, type Facility, type NewsItem } from "@nutmeg/shared";
+import { FACILITY, type Facility, type NewsItem, type Workshop } from "@nutmeg/shared";
 
 // 広場の鐘楼とモニターに出す文と数。2D（plaza-view.ts）と 3D（display3d/）の町で同じにする。
 
 export const facilityLabel = ({ stage }: Pick<Facility, "stage">): string => `${FACILITY.name} ${stage}/${FACILITY.stages}`;
 
-// 次の段までの進み具合（0〜1）。建ち終わったら 1。
-export function facilityFraction({ stage, progress }: Facility): number {
-  return stage === FACILITY.stages ? 1 : progress / FACILITY.cost;
+// 段と進み具合は、建っている途中だけ見せる。建ち終わったら、鐘楼は札ごと、工房は看板の棒を出さない。
+export const facilityDone = ({ stage }: Pick<Facility, "stage">): boolean => stage >= FACILITY.stages;
+
+// 次の段までの進み具合（0〜1）。
+export const facilityFraction = ({ progress }: Facility): number => progress / FACILITY.cost;
+
+// 工房の看板の棒（0〜1）。PJ の工房は 3 段で建ち終わる。TM の工房は育たない。棒を出さないときは undefined。
+export function workshopFraction({ kind, stage, progress }: Pick<Workshop, "kind" | "stage" | "progress">): number | undefined {
+  return kind === "PJ" && stage < 3 ? (stage - 1 + progress / 10) / 2 : undefined;
 }
 
 export const NO_NEWS = "速報はまだありません";

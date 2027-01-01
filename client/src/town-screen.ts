@@ -15,7 +15,8 @@ export type AvatarOnScreen = {
   stamp: (Point & { stampId: StampId; emoji: string; hasImage: boolean }) | null;
 };
 export type PlazaOnScreen = {
-  facility: Box & { label: string; bar: number };
+  // 鐘楼が建ち終わったら、札を出さないので null。
+  facility: (Box & { label: string; bar: number }) | null;
   monitor: Box & { text: string; scroll: { offset: number; max: number } };
 };
 export type TownScreen = {

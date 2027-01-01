@@ -197,9 +197,9 @@ export class TownScene extends Phaser.Scene {
       const plazaOnScreen = () => {
         const tower = this.tower?.drawn();
         const monitor = this.monitor?.drawn();
-        if (this.here.id !== OUTDOOR.id || tower == null || monitor === undefined) return null;
+        if (this.here.id !== OUTDOOR.id || monitor === undefined || tower === undefined) return null;
         return {
-          facility: { label: tower.label, bar: tower.bar, ...boxOnScreen(tower.box) },
+          facility: tower && { label: tower.label, bar: tower.bar, ...boxOnScreen(tower.box) },
           monitor: { text: monitor.text, scroll: monitor.scroll, ...boxOnScreen(monitor.box) },
         };
       };

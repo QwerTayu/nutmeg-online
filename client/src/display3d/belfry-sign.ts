@@ -1,10 +1,10 @@
 import { type Facility, type TileRect, colorHex, roleHex } from "@nutmeg/shared";
 import { BoxGeometry, type Camera, CanvasTexture, Mesh, MeshBasicMaterial, type Scene, SRGBColorSpace, Sprite, SpriteMaterial } from "three";
-import { facilityFraction, facilityLabel } from "../plaza";
+import { facilityDone, facilityFraction, facilityLabel } from "../plaza";
 import { TILE_CSS_PX, VOXELS } from "../view3d";
 import { font } from "../voxel/news";
 
-// 鐘楼の名前・段と、次の段までの進み具合の札。塔の足元の、カメラの側に立てる。
+// 鐘楼の名前・段と、次の段までの進み具合の札。塔の足元の、カメラの側に立てる。建ち終わったら出さない。
 // 名前の札と違って町の中に置き、前を通る人や手前の建物に隠れるようにする。
 // 2D の町（client/src/plaza-view.ts の BellTower）と同じく、段が上がると、その段のところに白い光を出して消す。
 
@@ -45,7 +45,7 @@ export class BelfrySign {
 
   // facility は、町に入るまで undefined。
   show(facility: Facility | undefined, outdoor: boolean, camera: Camera): void {
-    this.sign.visible = outdoor && facility !== undefined;
+    this.sign.visible = outdoor && facility !== undefined && !facilityDone(facility);
     if (facility !== undefined && facility !== this.drawnFor) {
       if (this.drawnFor !== undefined && facility.stage > this.drawnFor.stage) this.light(facility.stage);
       this.drawnFor = facility;
