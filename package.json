@@ -21,6 +21,7 @@
     "check:keys": "node scripts/check-keys.ts",
     "check:keyboard": "node scripts/check-keyboard.ts",
     "check:arena": "node scripts/check-arena.ts",
+    "check:belfry": "node scripts/check-belfry.ts",
     "check:halls": "node scripts/check-halls.ts",
     "check:town3d": "node scripts/check-town3d.ts",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
