@@ -1,10 +1,11 @@
 import { mkdirSync } from "node:fs";
-import type { MapId, Tile } from "@nutmeg/shared";
+import type { Guild, MapId, Tile } from "@nutmeg/shared";
+import { deskCount, mapOf, withBuildings, workshopId } from "../shared/src/town-map.ts";
 import { findPath } from "../client/src/path.ts";
 import { walkEndsAt } from "../shared/src/motion.ts";
 import { Page, type Point, is3D, selectTown, townAt, withTownChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
-import { addMembers, removeMembers } from "./local-d1.ts";
+import { addMembers, localD1, removeMembers, sqlText } from "./local-d1.ts";
 import { Peer, check, sleep } from "./peer.ts";
 import { OUTDOOR, TOWN } from "./town.ts";
 import { fakeEvent, postWebhook } from "./webhook.ts";
@@ -37,22 +38,51 @@ type Eyes = { on: boolean; share: number; waiting: boolean; pitch: number; at: [
 type Drawn = { calls: number; triangles: number };
 type Where = { map: string; tile: Tile } | null;
 
+// 入口で縦画面のカメラを 8 方向に向け、Three.js の視錐台に入った部屋の Mesh と三角形の最大値。
+// 工房の見本は PJ が 12 人、TM が 7 人。どちらも 1 段目。
+const measured = {
+  "harbor-office": [11, 17934], tavern: [12, 84598], arena: [31, 192604], library: [14, 81834],
+  market: [17, 40410], PJ: [10, 36298], TM: [11, 22774], belfry: [10, 45884],
+} as const;
+
+// 計測した机の数を超えない工房を選ぶ。足りない種類だけ空き区画に建てる。
+const added: number[] = [];
+const kinds = ["PJ", "TM"] as const;
+function prepareWorkshops() {
+  const guilds = localD1("SELECT plot, kind, members FROM guilds")[0] as Pick<Guild, "plot" | "kind" | "members">[];
+  for (const kind of kinds) {
+    const members = kind === "PJ" ? 12 : 7;
+    if (guilds.some(g => g.kind === kind && deskCount(g.members) <= deskCount(members))) continue;
+    const plot = [4, 8, 6, 1, 2, 3, 5, 7, 9].find(p => !guilds.some(g => g.plot === p));
+    if (!plot) throw new Error(kind + " の工房を建てる空き区画がない");
+    localD1(`INSERT INTO guilds(plot,name,kind,color,members) VALUES(${plot},${sqlText(town)},'${kind}','#c25547',${members})`);
+    added.push(plot);
+    guilds.push({ plot, kind, members });
+  }
+}
+
 // 画面を開く前に、広場まで歩かせておく。
-async function ahead(): Promise<void> {
+async function ahead() {
   const peer = await Peer.connect(worker.replace(/^http/, "ws"), "旅人", me, { town });
   try {
     const snapshot = await peer.next("snapshot"), from = snapshot.members.find(m => m.memberId === me)!.motion.path[0]!;
-    const path = findPath(OUTDOOR, from, PLAZA);
+    const outside = mapOf(withBuildings(TOWN, snapshot.facility.stage, snapshot.workshops), OUTDOOR.id);
+    const path = findPath(outside, from, PLAZA);
     check(path !== null, "船着場から広場まで道がある");
     peer.send({ t: "move", map: OUTDOOR.id, path });
     const { motion } = await peer.next("moved", m => m.memberId === me);
     await sleep(walkEndsAt(motion) - peer.serverNow() + 200);
+    return kinds.map(kind => {
+      const shop = snapshot.workshops.filter(g => g.kind === kind).sort((a, b) => a.members - b.members)[0]!;
+      const id = workshopId(shop.plot), { tile } = outside.doors.find(d => d.to.map === id)!;
+      return [id, { x: tile.x, y: tile.y + 1 }, kind] as const;
+    });
   } finally {
     await peer.close();
   }
 }
 
-async function screen(port: number): Promise<void> {
+async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): Promise<void> {
   const page = await Page.open(port);
   for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const)
     await page.send("Network.setCookie", { name, value, url, httpOnly: true, sameSite: "Lax" });
@@ -118,6 +148,21 @@ async function screen(port: number): Promise<void> {
       await sleep(60);
     }
     throw new Error(`${goal} を向けない: ${await yaw()}`);
+  };
+  const measureRoom = async (name: keyof typeof measured) => {
+    check(await page.waitFor("town3d.roomExtrasReady()", 30_000), `${name} の目線用の部品がそろう`);
+    const most = { calls: 0, triangles: 0 };
+    for (let i = 0; i < 8; i++) {
+      await face(i * TURN);
+      await sleep(200);
+      const now = await drawn();
+      most.calls = Math.max(most.calls, now.calls);
+      most.triangles = Math.max(most.triangles, now.triangles);
+    }
+    await face(0);
+    const [n, t] = measured[name], calls = Math.ceil(n * 1.2), triangles = Math.ceil(t * 1.2);
+    console.log(`   ${name} の入口（8 方向の最大）: ${most.calls} 回・${most.triangles} 個`);
+    check(most.calls <= calls && most.triangles <= triangles, `${name} は ${calls} 回・${triangles} 個まで`, most);
   };
   // 全体マップを押して歩く。
   const walkOnMap = async (tile: Tile) => {
@@ -301,6 +346,7 @@ async function screen(port: number): Promise<void> {
     check(at.on && at.share === 1 && Math.abs(Math.sin(await yaw())) < 0.01 && Math.cos(await yaw()) > 0.99, "目線のまま、部屋の奥を向いて入る", { at, yaw: await yaw() });
     check(await shown("#eyes") && await page.evaluate<boolean>("town3d.fog() === null"), "部屋でも「上から見る」が出て、霧はかからない");
     check(room.looks.every(l => l === "shown"), "壁を消さず、何も透かさない", room.looks.filter(l => l !== "shown").length);
+    await measureRoom(hall);
     for (let i = 0; i < 4; i++) {
       await face(i * 2 * TURN);
       await sleep(200);
@@ -336,13 +382,17 @@ async function screen(port: number): Promise<void> {
   }
 
   // ほかの部屋も、目線のまま出入りできる。
-  for (const [hall, outside] of [["harbor-office", { x: 26, y: 36 }], ["market", { x: 28, y: 43 }], ["arena", { x: 18, y: 10 }]] as const) {
+  for (const [hall, outside, name] of [
+    ["harbor-office", { x: 26, y: 36 }, "harbor-office"], ["market", { x: 28, y: 43 }, "market"],
+    ["arena", { x: 18, y: 10 }, "arena"], ...shops,
+  ] as const) {
     await walkOnMap(outside);
     await face(0);
     await through(hall, `${hall} に入る`);
     await stopped();
     const room = await page.evaluate<{ looks: string[] }>("town3d.room()");
     check((await eyes()).share === 1 && Math.cos(await yaw()) > 0.99 && room.looks.every(l => l === "shown"), `${hall} でも、目線のまま奥を向き、壁を消さない`, { yaw: await yaw(), looks: room.looks });
+    await measureRoom(name);
     await photo(hall);
     await face(Math.PI);
     await through(OUTDOOR.id, `${hall} から外に出る`);
@@ -406,7 +456,16 @@ async function screen(port: number): Promise<void> {
   await through("belfry", "鐘楼に入る");
   await stopped();
   check((await eyes()).share === 1 && Math.cos(await yaw()) > 0.99, "鐘楼の下の階でも、目線のまま奥を向く", await yaw());
+  await measureRoom("belfry");
   await photo("belfry");
+  await face(Math.PI);
+  await through(OUTDOOR.id, "鐘楼の下の階から町へ出る");
+  await stopped();
+  check((await eyes()).share === 1 && Math.cos(await yaw()) < -0.99, "鐘楼を背にして目線のまま町に戻る", await yaw());
+  await walkOnMap({ x: 17, y: 19 });
+  await face(0);
+  await through("belfry", "もう一度鐘楼に入る");
+  await stopped();
   await above();
   for (const tile of [{ x: 1, y: 8 }, { x: 1, y: 5 }, { x: 1, y: 2 }, { x: 4, y: 2 }, { x: 8, y: 2 }]) {
     await page.tap(await page.evaluate<Point>(`tileOnScreen(${JSON.stringify(tile)})`));
@@ -446,8 +505,10 @@ try {
     body: JSON.stringify({ optIn: true }),
   });
   check(response.ok, "鐘楼を建てる人が、活動を読む設定にする");
-  await ahead();
-  await withTownChrome("check-eyes", screen);
+  prepareWorkshops();
+  const shops = await ahead();
+  await withTownChrome("check-eyes", port => screen(port, shops));
 } finally {
+  if (added.length) localD1(`DELETE FROM guilds WHERE plot IN (${added.join(",")}) AND name = ${sqlText(town)}`);
   removeMembers([builder, sailor]);
 }
