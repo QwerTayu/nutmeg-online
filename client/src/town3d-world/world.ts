@@ -1,5 +1,5 @@
 import type { TownScreen } from "../town-screen";
-import { DAYLIGHT, OUTDOOR, type Lot, type Point, type Town, type Workshop, isWestWorkshop, mapOf } from "@nutmeg/shared";
+import { OUTDOOR, type Lot, type Point, type Town, type Workshop, isWestWorkshop, mapOf } from "@nutmeg/shared";
 import {
   BoxGeometry,
   BufferAttribute,
@@ -24,8 +24,9 @@ import {
   Vector3,
   type WebGLRenderer,
 } from "three";
+import { type Light, NOON } from "../daylight";
 import { type Relief, VOXELS, worldOf } from "../view3d";
-import { type Placement, type VoxelMaterials, color, createMaterials } from "../voxel/grid";
+import { type Placement, type VoxelMaterials, color, createMaterials, lamps } from "../voxel/grid";
 import { siteBoardAt } from "./buildings";
 import { type Builder, makeBuilder } from "./builder";
 import { caravel } from "./harbor";
@@ -46,13 +47,15 @@ import { Veil, type Veiled, faintOf, fader } from "./veil";
 //
 // 重さを抑えるための決まり:
 // - 見えない面は作らない（shape.ts）。画面に映らない物は描かない（建物は three.js、たくさん置く物は scatter.ts）。
-// - 影は、町全体を 1 枚の絵にして、町が変わったときだけ描き直す。毎フレームは描かない。動く物（住人・鴎）の影は出ない。
+// - 影は、町全体を 1 枚の絵にして、町が変わったときと、太陽が動いたとき（日の出と日の入りのころの、数十秒に 1 回）だけ描き直す。毎フレームは描かない。動く物（住人・鴎）の影は出ない。
 
-const DAY = DAYLIGHT.day;
 // 影の絵の細かさ（px）。町の全体が入るので、1 px がおよそ 0.8 ボクセルになる。
 const SHADOW_PX = 2048;
 // 影の絵に入れる高さ。いちばん高い港の案内所の旗まで。
 const TALLEST = 180;
+// 影の絵を写すところの、町の真ん中からの遠さ。
+const SUN_FAR = 1600;
+const CENTER = new Vector3(SIZE / 2, 0, SIZE / 2);
 // 船体の底の高さ。海の面より 9 ボクセル下。
 const KEEL = -18;
 // 船の甲板の上の面。船体の底から測る（harbor.ts の caravel）。
@@ -109,7 +112,8 @@ export class TownWorld {
   private readonly scatters: Scatter[] = [];
   private readonly slots = new Map<string, Slot>();
   private readonly water: Sea = sea();
-  private readonly rim = new DirectionalLight(DAY.rimC, DAY.rim);
+  private readonly rim = new DirectionalLight();
+  private light = NOON;
   private readonly movers: ((t: number) => void)[] = [];
   private readonly view = new Matrix4();
   // 前のフレームの view。同じなら、画面に映る物も同じ。
@@ -154,7 +158,7 @@ export class TownWorld {
     this.materials.solid.shadowSide = FrontSide;
     this.cutMaterials.solid.shadowSide = FrontSide;
     this.cutaway.wrap(this.cutMaterials.solid);
-    this.light(scene);
+    this.setLights(scene);
     // 端末が描画をいったん止めて戻すと（スマホでほかのアプリに切り替えたときなど）、影の絵と、先に作ったシェーダーは消えている。three.js は作り直さない。
     renderer.domElement.addEventListener("webglcontextrestored", () => {
       this.warmed = false;
@@ -172,6 +176,8 @@ export class TownWorld {
     this.board.position.set(BOARD[0], 0, BOARD[1]);
     this.tower.position.set(TOWER[0], 0, TOWER[1]);
     scene.add(this.root);
+    this.aim(NOON.sun);
+    this.shine(NOON);
     this.place(() => this.builder("carpet"), data => this.pave(data), [], ground.carpet);
     this.place(() => this.builder("shoreline"), this.water.shore, [], ground.shoreline);
     if (import.meta.env.DEV) {
@@ -278,7 +284,27 @@ export class TownWorld {
     this.root.visible = outdoor;
     if (outdoor && this.shadowsStale) this.refreshShadows();
     this.key.shadow.intensity = outdoor ? 1 : 0;
-    this.rim.intensity = outdoor ? DAY.rim : 0;
+    this.rim.intensity = outdoor ? this.light.rim : 0;
+  }
+
+  // 時刻の光にする。空・霧と、建物の中でも使う光の色と強さは、呼び出す側（client/src/town3d.ts）が替える。
+  shine(light: Light): void {
+    const moved = !light.sun.equals(this.light.sun);
+    this.light = light;
+    this.rim.color.copy(light.rimC);
+    this.rim.intensity = this.root.visible ? light.rim : 0;
+    this.water.shine(light);
+    for (const materials of [this.materials, this.cutMaterials]) lamps(materials, light.pane);
+    this.brighten(this.root);
+    if (!moved) return;
+    this.aim(light.sun);
+    this.refreshShadows();
+  }
+  // 半透明にした写しは、元の材質とは別に明るさを持つので、置いてある物を見て回る。
+  private brighten(root: Object3D): void {
+    root.traverse(part => {
+      if (part instanceof Mesh && part.material instanceof MeshLambertMaterial && part.material.name === "pane") part.material.emissiveIntensity = this.light.pane;
+    });
   }
 
   // 影の絵を、次のフレームで描き直す。毎フレームは呼ばない。建物の中では町を隠していて影が写らないので、外に出るまで待つ。
@@ -348,12 +374,11 @@ export class TownWorld {
     }
   }
 
-  // 昼の光。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
+  // 町の光の置き方。空のドームと雲は作らない: カメラは画面の上の端でも 15 度見下ろすので、どこを向いても空は映らない（shape.test.ts）。
   // 掲示板に寄ったときだけは水平に見るので空が映り、背景の色（client/src/town3d.ts）がそのまま空になる。
-  private light(scene: Scene): void {
-    const { key, rim, renderer } = this, { shadow } = key, center = new Vector3(SIZE / 2, 0, SIZE / 2);
-    key.target.position.copy(center);
-    key.position.set(...DAY.sun).normalize().multiplyScalar(1600).add(center);
+  private setLights(scene: Scene): void {
+    const { key, rim, renderer } = this, { shadow } = key;
+    key.target.position.copy(CENTER);
     rim.position.set(0.5, 0.5, -1);
     scene.add(key.target, rim);
     renderer.shadowMap.enabled = true;
@@ -365,10 +390,13 @@ export class TownWorld {
     shadow.bias = -0.0004;
     shadow.normalBias = 0.8;
     shadow.camera.layers.set(CASTER_LAYER);
-    // 光の側から見て、町がちょうど入る範囲
-    const eye = shadow.camera;
+  }
+  // 主の光を、sun の向きから当てる。影の絵には、光の側から見て、町がちょうど入る範囲を写す。
+  private aim(sun: Vector3): void {
+    const { key } = this, eye = key.shadow.camera;
+    key.position.copy(sun).multiplyScalar(SUN_FAR).add(CENTER);
     eye.position.copy(key.position);
-    eye.lookAt(center);
+    eye.lookAt(CENTER);
     eye.updateMatrixWorld();
     const seen = [0, SIZE].flatMap(x => [-10, TALLEST].flatMap(y => [0, SIZE].map(z => new Vector3(x, y, z).applyMatrix4(eye.matrixWorldInverse))));
     const range = (axis: "x" | "y" | "z") => [Math.min(...seen.map(p => p[axis])), Math.max(...seen.map(p => p[axis]))] as const;

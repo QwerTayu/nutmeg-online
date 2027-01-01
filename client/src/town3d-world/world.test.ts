@@ -2,9 +2,10 @@ import type { TownScreen } from "../town-screen";
 import { OUTDOOR, TOWN, type Workshop, withBuildings } from "@nutmeg/shared";
 import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { NOON, daylight } from "../daylight";
 import { cameraOffset, worldOf } from "../view3d";
 import { BOARD, centerOf } from "./places";
-import { feetAt } from "./relief";
+import { SIZE, feetAt } from "./relief";
 import { CASTER_LAYER } from "./scatter";
 import { type Job, work } from "./shapes";
 import { TownWorld, groundwork } from "./world";
@@ -37,7 +38,7 @@ function town() {
   const compiled: Object3D[] = [], shadowMap = { enabled: false, autoUpdate: true, needsUpdate: false };
   const canvas = new EventTarget();
   const renderer = { domElement: canvas, shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
-  const scene = new Scene(), world = new TownWorld(scene, renderer, new DirectionalLight());
+  const scene = new Scene(), key = new DirectionalLight(), world = new TownWorld(scene, renderer, key);
   const build = (...shops: Workshop[]) => world.sync(withBuildings(TOWN, 0, shops), shops);
   // 残りの仕事を、頼まれた順に全部終わらせる。
   const finishAll = async () => {
@@ -55,8 +56,51 @@ function town() {
     scene.updateMatrixWorld(true);
     world.frame(camera, feet, seconds);
   };
-  return { world, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
+  return { world, key, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
 }
+
+const NIGHT = daylight(Date.parse("2026-12-22T00:00+09:00")), DUSK = daylight(Date.parse("2026-12-22T16:20+09:00"));
+
+test("光を替えると、主の光の向きと窓の灯りが替わり、太陽が動いたときだけ影を描き直す", () => {
+  const { world, key, shadowMap } = town(), from = () => key.position.clone().sub(key.target.position).normalize();
+  expect(from().angleTo(NOON.sun)).toBeCloseTo(0);
+  shadowMap.needsUpdate = false;
+  world.shine(NOON);
+  expect(shadowMap.needsUpdate).toBe(false);
+  world.shine(DUSK);
+  expect(from().angleTo(DUSK.sun)).toBeCloseTo(0);
+  expect(shadowMap.needsUpdate).toBe(true);
+  for (const materials of [world["materials"], world["cutMaterials"]]) expect(materials.pane.emissiveIntensity).toBe(DUSK.pane);
+  // 影の絵には、低い太陽からでも、町の端まで入る。
+  for (const part of [key, key.target]) part.updateMatrixWorld();
+  key.shadow.updateMatrices(key);
+  for (const x of [0, SIZE]) for (const y of [0, 150]) for (const z of [0, SIZE]) {
+    const seen = new Vector3(x, y, z).applyMatrix4(key.shadow.matrix);
+    for (const at of seen.toArray()) expect(Math.abs(at - 0.5)).toBeLessThan(0.5001);
+  }
+});
+
+test("建物の中にいる間に太陽が動いたら、外に出たときに影を描き直す。縁の光は、外に出るまで消したまま", () => {
+  const { world, shadowMap } = town();
+  world.show(false);
+  shadowMap.needsUpdate = false;
+  world.shine(NIGHT);
+  expect([shadowMap.needsUpdate, world["rim"].intensity]).toEqual([false, 0]);
+  world.show(true);
+  expect([shadowMap.needsUpdate, world["rim"].intensity]).toEqual([true, NIGHT.rim]);
+});
+
+test("半透明にした建物の窓の灯りも、半透明のまま時刻に合わせて替わる", async () => {
+  const { world, scene, build, finishAll, standBehind } = town(), at = centerOf(OUTDOOR.lots.find(({ name }) => name === "酒場")!);
+  build();
+  await finishAll();
+  world.shine(DUSK);
+  standBehind(at, 85);
+  const faint = () => meshes(scene).filter(({ material }) => material.transparent && material.name === "pane").map(({ material }) => material.emissiveIntensity);
+  expect(faint()).toEqual([DUSK.pane]);
+  world.shine(NIGHT);
+  expect(faint()).toEqual([NIGHT.pane]);
+});
 
 test("鐘楼の扉が開いても通常の建物を重ねて置かない", () => {
   const { world, queue, build } = town();

@@ -134,7 +134,7 @@ test("3D で、見晴らし台にいる間に鐘楼がなくなったら、片�
   vi.stubGlobal("window", {});
   const { town, leave } = visitor(4), gone: string[] = [], drawn: string[] = [];
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), camera: new PerspectiveCamera(), people: { show: nothing, label: nothing },
+    town, daylight: { turn: () => false }, lastFrame: 0, turns: 0, yaw: 0, focus: new Vector3(), camera: new PerspectiveCamera(), people: { show: nothing, label: nothing },
     here: mapOf(town.layout, "belfry-top" as MapId), drawnLayout: town.layout,
     top: { ui: { dispose: () => gone.push("操作") }, view: { dispose: () => gone.push("遠景") } },
     fit: () => ({ width: 390, height: 844 }), aim: nothing, scenery: nothing, overlook: nothing, onFrame: nothing, loading: { over: true },

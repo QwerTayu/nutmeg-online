@@ -1,16 +1,18 @@
-import { DAYLIGHT } from "@nutmeg/shared";
 import { Color, DataTexture, LinearFilter, Mesh, MeshLambertMaterial, PlaneGeometry, RedFormat, type Texture } from "three";
+import { type Light, NOON } from "../daylight";
 import { color } from "../voxel/grid";
 import { SHORE, WATER } from "./land";
 import { SIZE } from "./relief";
 
 // 海。3 ボクセルごとの升で色を決め、筋の波と、岸の泡を動かす。見本（docs/design/voxel/src/air.js の sea）を写したもの。
-// 見本との違い: 地図の左上の角が原点。昼の光だけ。泡の色 vec3(0.96, 0.97, 0.94) は design-tokens にないので、石灰の素材のいちばん明るい段で代える。
+// 見本との違い: 地図の左上の角が原点。泡の色 vec3(0.96, 0.97, 0.94) は design-tokens にないので、石灰の素材のいちばん明るい段で代える。
 
 export type Sea = {
   readonly mesh: Mesh<PlaneGeometry, MeshLambertMaterial>;
   // 岸からの距離の表（land.ts の shoreline）を入れる。入れるまでは、どこも深い海の色。
   readonly shore: (distances: Uint8Array<ArrayBuffer>) => void;
+  // 時刻の光の、海と空の色にする。
+  readonly shine: (light: Light) => void;
   // 波と泡を、t 秒のところまで動かす。
   readonly tick: (t: number) => void;
 };
@@ -23,12 +25,12 @@ const table = (data: Uint8Array<ArrayBuffer>, n: number): DataTexture => {
   return t;
 };
 export function sea(): Sea {
-  const day = DAYLIGHT.day, material = new MeshLambertMaterial();
+  const material = new MeshLambertMaterial();
   const u = {
     t: { value: 0 },
-    deep: { value: new Color(day.sea[0]) },
-    pale: { value: new Color(day.sea[1]) },
-    sky: { value: new Color(day.low).lerp(new Color(day.mid), 0.4) },
+    deep: { value: new Color() },
+    pale: { value: new Color() },
+    sky: { value: new Color() },
     foam: { value: color("lime:3") },
     shore: { value: table(new Uint8Array([255]), 1) as Texture },
     margin: { value: SHORE.margin },
@@ -58,8 +60,14 @@ export function sea(): Sea {
   const mesh = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), material);
   mesh.position.set(SIZE / 2, WATER, SIZE / 2);
   mesh.receiveShadow = true;
+  const shine = ({ sea: [deep, pale], low, mid }: Light) => {
+    u.deep.value.copy(deep);
+    u.pale.value.copy(pale);
+    u.sky.value.copy(low).lerp(mid, 0.4);
+  };
+  shine(NOON);
   return {
-    mesh,
+    mesh, shine,
     shore: distances => { u.shore.value.dispose(); u.shore.value = table(distances, SHORE.cells); },
     tick: t => { u.t.value = t; },
   };
