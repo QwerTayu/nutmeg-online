@@ -149,7 +149,7 @@ const nothing = () => {};
 const keys = { sync: nothing, release: nothing };
 
 // 自分の目線を使っていない画面。
-const eyes = () => ({ eyes: new Eyes(), calm: { matches: false }, eyesSwitch: { show: nothing }, horizon: { show: nothing }, keys });
+const eyes = () => ({ eyes: new Eyes(), calm: { matches: false }, eyesSwitch: { show: nothing }, horizon: { show: nothing }, keys, checkLook: nothing });
 
 test("3D で、見晴らし台にいる間に鐘楼がなくなったら、片付けて屋外に戻り、描き続ける", () => {
   vi.stubGlobal("window", {});

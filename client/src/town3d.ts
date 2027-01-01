@@ -145,6 +145,8 @@ export class Town3D {
   private readonly eyesSwitch: EyesSwitch;
   private readonly calm = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly keys: WalkKeys;
+  // 見回せなくなっていたら、押している指を離したことにする（eyes3d/look.ts）。
+  private readonly checkLook: () => void;
   // 矢印キーで回っている向き（右が 1、左が -1）。
   private spin = 0;
   // 自分の目線で、最後に送った地図の上の向きと、その時刻。見回して向きが変わったら、歩く向きも送り直す（steer）。
@@ -195,7 +197,7 @@ export class Town3D {
     // 掲示板に寄っている間は歩かない。寄ると「戻る」が出てフォーカスが移るので、そこで押したままのキーと指を離したことになる。
     this.keys = listenForWalk(step => this.push(step), event => this.display.holds(event), () => !!this.top || this.display.reading,
       { on: () => this.eyes.on, spin: by => { this.spin = by; } });
-    listenForLook(renderer.domElement, {
+    this.checkLook = listenForLook(renderer.domElement, {
       active: () => this.eyes.on && !this.top && !this.display.reading,
       sweep: (dx, dy) => { this.yaw += this.eyes.sweep(dx, dy); },
       walks: event => !this.display.holds(event) && !this.display.onFace(event) && this.people.at(event) === null,
@@ -347,6 +349,7 @@ export class Town3D {
     // 前のフレームからの秒。最初のフレームの時刻は、constructor で読んだ時刻より少し前のことがあるので、0 より小さくしない。
     const seconds = Math.max(0, Math.min(0.1, (time - this.lastFrame) / 1000));
     this.lastFrame = time;
+    this.checkLook();
     const now = this.town.serverNow();
     // 町に入る（snapshot が届く）までは、サーバーの時計が分からない。
     if (this.town.you !== null && this.daylight.turn(now)) this.shine();

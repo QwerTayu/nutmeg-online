@@ -17,9 +17,17 @@ export type LookInput = {
   readonly tap: (event: PointerEvent) => void;
 };
 
-export function listenForLook(canvas: HTMLElement, { active, sweep, walks, tap }: LookInput): void {
+// 返す関数は、毎フレーム呼ぶ。押している間に見回せなくなっていたら、そこで押すのをやめたことにする。
+// 呼ばないと、押したまま見え方や欄が替わって戻ったときに、古い押下が残り、離したところへ歩き出す。
+export function listenForLook(canvas: HTMLElement, { active, sweep, walks, tap }: LookInput): () => void {
   let hold: { readonly id: number; readonly x0: number; readonly y0: number; readonly walks: boolean; x: number; y: number; moved: boolean } | undefined;
   const ready = () => active() && !lookBlocked();
+  const check = () => {
+    if (hold === undefined || ready()) return;
+    const { id } = hold;
+    hold = undefined;
+    if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+  };
   canvas.addEventListener("pointerdown", event => {
     const touch = event.pointerType === "touch";
     if (hold !== undefined || event.button !== 0 || !ready() || (touch && inLeftHalf(canvas, event))) return;
@@ -28,11 +36,8 @@ export function listenForLook(canvas: HTMLElement, { active, sweep, walks, tap }
     hold = { id, x0: x, y0: y, x, y, moved: false, walks: !touch && walks(event) };
   });
   canvas.addEventListener("pointermove", event => {
+    check();
     if (event.pointerId !== hold?.id) return;
-    if (!ready()) {
-      hold = undefined;
-      return;
-    }
     const { clientX: x, clientY: y } = event, dx = x - hold.x, dy = y - hold.y;
     hold.x = x;
     hold.y = y;
@@ -45,4 +50,5 @@ export function listenForLook(canvas: HTMLElement, { active, sweep, walks, tap }
     hold = undefined;
     if (type === "pointerup" && free && !moved && ready()) tap(event);
   });
+  return check;
 }

@@ -5,12 +5,16 @@ beforeEach(() => { vi.stubGlobal("document", { querySelector: () => null, active
 afterEach(() => { vi.unstubAllGlobals(); });
 
 function screen(walks = true) {
-  const canvas = Object.assign(new EventTarget(), { setPointerCapture() {}, getBoundingClientRect: () => ({ left: 0, width: 400 }) });
+  const caught = new Set<number>();
+  const canvas = Object.assign(new EventTarget(), {
+    setPointerCapture: (id: number) => { caught.add(id); }, hasPointerCapture: (id: number) => caught.has(id), releasePointerCapture: (id: number) => { caught.delete(id); },
+    getBoundingClientRect: () => ({ left: 0, width: 400 }),
+  });
   const state = { active: true }, sweep = vi.fn(), tap = vi.fn();
-  listenForLook(canvas as unknown as HTMLElement, { active: () => state.active, sweep, walks: () => walks, tap });
+  const check = listenForLook(canvas as unknown as HTMLElement, { active: () => state.active, sweep, walks: () => walks, tap });
   const point = (type: string, clientX: number, clientY: number, pointerType = "touch", pointerId = 1) =>
     canvas.dispatchEvent(Object.assign(new Event(type), { pointerType, pointerId, button: type === "pointermove" ? -1 : 0, clientX, clientY }));
-  return { state, sweep, tap, point };
+  return { state, sweep, tap, point, check, caught };
 }
 
 test("指は右半分で見回す。左半分の指では見回さない", () => {
@@ -90,4 +94,27 @@ test("上からの見え方では何もしない。なぞっている間に使�
   point("pointermove", 380, 400, "mouse");
   point("pointerup", 380, 400, "mouse");
   expect([sweep.mock.calls.length, tap.mock.calls.length]).toEqual([0, 0]);
+});
+
+test("押したまま使えなくなって戻ったら、離しても歩かない。使えなくなった時点で、ポインターを離す", () => {
+  const { state, sweep, tap, point, check, caught } = screen();
+  point("pointerdown", 300, 400, "mouse");
+  check();
+  expect(caught.size).toBe(1);
+  state.active = false;
+  check();
+  expect(caught.size).toBe(0);
+  state.active = true;
+  point("pointermove", 340, 400, "mouse");
+  point("pointerup", 300, 400, "mouse");
+  expect([tap.mock.calls.length, sweep.mock.calls.length]).toEqual([0, 0]);
+  // 動かしたときに分かった場合も離す。
+  point("pointerdown", 300, 400, "mouse");
+  state.active = false;
+  point("pointermove", 340, 400, "mouse");
+  expect(caught.size).toBe(0);
+  state.active = true;
+  point("pointerdown", 300, 400, "mouse");
+  point("pointerup", 300, 400, "mouse");
+  expect(tap).toHaveBeenCalledOnce();
 });
