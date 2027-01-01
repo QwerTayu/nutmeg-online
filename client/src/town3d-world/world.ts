@@ -32,6 +32,7 @@ import { type Builder, makeBuilder } from "./builder";
 import { caravel } from "./harbor";
 import { dropLabel, siteLabel, workshopLabel } from "./labels";
 import { Cutaway } from "./cutaway";
+import { lamplight } from "./lamplight";
 import { type Strip, TURF, cellar, strips } from "./land";
 import { HIDDEN, type Spot, type View, rankFrom, small } from "./order";
 import { BERTH, BOARD, BOATS, BUILDINGS, BUNTING, BUNTINGS, GULLS, HOUSES, TREES, SMOKE, TOWER, centerOf, plotOf, scattered } from "./places";
@@ -114,6 +115,7 @@ export class TownWorld {
   private readonly water: Sea = sea();
   private readonly rim = new DirectionalLight();
   private light = NOON;
+  private readonly lamplight = lamplight();
   private readonly movers: ((t: number) => void)[] = [];
   private readonly view = new Matrix4();
   // 前のフレームの view。同じなら、画面に映る物も同じ。
@@ -166,7 +168,7 @@ export class TownWorld {
     });
     // 海はいちばん後に描く。広い面なので、先に描くと、町に隠れるところの色まで計算してしまう。
     this.water.mesh.renderOrder = 2;
-    this.root.add(this.water.mesh, this.ship, this.board, this.tower);
+    this.root.add(this.water.mesh, this.lamplight.halos, this.ship, this.board, this.tower);
     this.ship.position.set(BERTH[0], 0, BERTH[1]);
     this.ship.rotation.y = Math.PI;
     // 船で着く人を、波で揺らし始める（frame）より前に甲板に立たせるので、高さは初めから決めておく。
@@ -294,6 +296,7 @@ export class TownWorld {
     this.rim.color.copy(light.rimC);
     this.rim.intensity = this.root.visible ? light.rim : 0;
     this.water.shine(light);
+    this.lamplight.shine(light);
     for (const materials of [this.materials, this.cutMaterials]) lamps(materials, light.pane);
     this.brighten(this.root);
     if (!moved) return;
@@ -353,6 +356,8 @@ export class TownWorld {
     this.renderer.compile(this.spare, camera, this.scene);
     // 掲示板に寄ったときに重ねる面（client/src/display3d/news-board.ts）も、押したときに画面が止まらないように、先に作っておく。
     this.renderer.compile(this.board, camera, this.scene);
+    // 昼に開いた町で、日が暮れて灯りがともるときも同じ。
+    this.renderer.compile(this.lamplight.halos, camera, this.scene);
   }
   private fillSpare(): void {
     // 建物の材質ごとに 1 つと、文字の面を 1 つ
@@ -482,7 +487,7 @@ export class TownWorld {
     map.colorSpace = SRGBColorSpace;
     crisp(map);
     const { hill, low } = strips();
-    this.lay([...low, ...cellar()], new MeshLambertMaterial({ map }));
+    this.lay([...low, ...cellar()], this.lamplight.lit(new MeshLambertMaterial({ map })));
     this.lay(hill, this.cutaway.wrap(new MeshLambertMaterial({ map })));
     this.paved = true;
   }
