@@ -1,4 +1,4 @@
-import { type Facility, type NewsItem, type Point } from "@nutmeg/shared";
+import { MATERIAL_RAMPS, type Facility, type NewsItem, type Point } from "@nutmeg/shared";
 import { drawPixels } from "./buildings";
 import Phaser from "phaser";
 import { NO_NEWS, facilityFraction, facilityLabel, newsText } from "./plaza";
@@ -59,6 +59,14 @@ export class BellTower {
     const grewTo = this.drawnFor !== undefined && facility.stage > this.drawnFor.stage ? facility.stage : null;
     this.drawnFor = facility;
     drawPixels(this.blocks, facility.stage);
+    if (facility.stage >= 4) {
+      const ink = (hex: string) => this.blocks.fillStyle(parseInt(hex.slice(1), 16));
+      const { timber, steel, gold } = MATERIAL_RAMPS;
+      ink(timber[0]).fillRect(18, 65, 12, 13).fillRect(20, 63, 8, 2);
+      for (const u of [19, 22, 25, 28]) ink(timber[2]).fillRect(u, 66, 2, 12);
+      for (const v of [68, 75]) ink(steel[1]).fillRect(19, v, 10, 1);
+      ink(gold[3]).fillRect(26, 71, 2, 2);
+    }
     this.label.setText(facilityLabel(facility));
     const barY = this.label.y + this.label.height + 1;
     this.bar

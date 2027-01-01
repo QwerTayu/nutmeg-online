@@ -195,6 +195,8 @@ export class TownWorld {
     if (this.belfryFailed) this.belfryStage = undefined;
     this.belfryFailed = false;
     for (const lot of mapOf(layout, OUTDOOR.id).lots) {
+      // 鐘楼の敷地は扉の案内用。形は段が変わったときに別に組み立てる。
+      if (lot.name === "鐘楼") continue;
       const plot = plotOf(lot), shop = shops.find(s => s.plot === plot);
       if (shop !== undefined) this.raiseWorkshop(lot, shop);
       else if (lot.built) this.raise(lot);

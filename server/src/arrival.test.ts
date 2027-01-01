@@ -1,4 +1,4 @@
-import { workshopAt, withWorkshops, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
+import { workshopAt, withBuildings, standingAt, type MemberId, type MapId, OUTDOOR, TOWN, type Tile, mapOf, regionAt } from "@nutmeg/shared";
 import { advance, arrive, botTiles } from "./bots";
 import { describe, expect, test } from "vitest";
 import { SAVE_EVERY_MS, type StoredSpot, arrivalOf, clearRoute, savesSpot } from "./arrival";
@@ -15,7 +15,7 @@ test("図書館が建つ前の区画の全マス（扉を含む）から人を�
 });
 
 test("工房が建つと、区画内の人と保存位置、区画を通る道を歩けるマスに戻す", () => {
-  const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
+  const town = withBuildings(TOWN, 0, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
   const site = mapOf(town, OUTDOOR.id).lots.find(l => l.name === "工房 4")!;
   const tile = { x: 45, y: 30 };
   const outside = { x: 45, y: 29 };
@@ -135,7 +135,7 @@ test("小数の停止位置に戻る", () => {
 });
 
 test("古い工房の座標が机に重なれば、隣の椅子で再開する", () => {
-  const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
+  const town = withBuildings(TOWN, 0, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
   const result = arrivalOf(town, stored("workshop-4", {x:3,y:4}));
   expect(result.byShip).toBe(false);
   expect(result.spot.map).toBe("workshop-4");

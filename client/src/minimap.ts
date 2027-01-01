@@ -36,15 +36,15 @@ export function mapPoint(person: Presence, now: number, town = TOWN) {
   const point = tileOf(positionAt(motion, now));
   const area = regionAt(mapOf(town, map), point).name;
   if (map === OUTDOOR.id) return { map, ...point, area, inside: false };
-  const door = mapOf(town, OUTDOOR.id).doors.find(d => d.to.map === map);
+  const door = mapOf(town, OUTDOOR.id).doors.find(d => d.to.map === (map === "belfry-top" ? "belfry" : map));
   if (!door) throw new Error("建物の扉がない");
-  return { map, ...door.tile, area: area + "の中", inside: true };
+  return { map, ...door.tile, area: map === "belfry" || map === "belfry-top" ? area : area + "の中", inside: true };
 }
 
 const tiles = tilesIn({ x: 0, y: 0, width: OUTDOOR.width, height: OUTDOOR.height });
 
 export function mapTarget(tap: Tile, town = TOWN): Tile {
-  const lot = OUTDOOR.lots.find(l => holds(l, tap));
+  const lot = mapOf(town, OUTDOOR.id).lots.find(l => holds(l, tap));
   const door = mapOf(town, OUTDOOR.id).doors.find(d => lot && holds(lot, d.tile));
   const exit = door && mapOf(town, door.to.map).doors.find(d => d.to.map === OUTDOOR.id);
   if (exit) return exit.to.tile;

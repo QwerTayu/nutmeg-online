@@ -129,7 +129,7 @@ export function belfry(stage: number): Grid {
     }
   }
   // 正面の扉と窓
-  opening(g, 0, 8, 16, 25, 22, 3, (x, y) => (y === 6 || y === 17 ? iron : x > 4 && x < 6 && y > 10 && y < 13 ? "gold:2" : planks(Math.floor(x) + 40)));
+  if (stage >= 4) opening(g, 0, 8, 16, 25, 22, 3, (x, y) => (y === 6 || y === 17 ? iron : x > 4 && x < 6 && y > 10 && y < 13 ? "gold:2" : planks(Math.floor(x) + 40)));
   // 時計の文字盤。鐘の階の下に置く。できあがる前は、丸い穴と木の型枠だけ
   if (H > 80) for (let x = -13; x < 13; x++) for (let y = 56; y < 82; y++) {
     const dx = x + 0.5, dy = y + 0.5 - 69, r = Math.hypot(dx, dy), turn = mod(Math.atan2(dx, dy) / Math.PI * 6 + 0.5, 12), near = Math.abs(turn - Math.floor(turn) - 0.5);

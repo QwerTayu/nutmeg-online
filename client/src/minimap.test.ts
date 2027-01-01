@@ -1,4 +1,4 @@
-import { withWorkshops, workshopAt, OUTDOOR, TOWN, TOWN_JSON, type MemberId, type Presence } from "@nutmeg/shared";
+import { mapOf, withBuildings, workshopAt, OUTDOOR, TOWN, TOWN_JSON, type MemberId, type Presence } from "@nutmeg/shared";
 import { expect, test } from "vitest";
 import { mapColors, mapPoint, mapTarget } from "./minimap";
 
@@ -14,6 +14,17 @@ const person: Presence = {
   memberId: "1" as MemberId, name: "旅人", map: OUTDOOR.id,
   motion: { startedAt: 0, speed: 1, path: [{ x: 25, y: 36 }, { x: 26, y: 36 }, { x: 26, y: 35 }] },
 };
+
+test("鐘楼のどちらの階でも町の扉に点を置き、敷地を押すと扉の前に着く", () => {
+  const town = withBuildings(TOWN, 4, []);
+  const door = mapOf(town, OUTDOOR.id).doors.find(d => d.to.map === "belfry")!;
+  const up = mapOf(town, door.to.map).doors.find(d => d.to.map === "belfry-top")!;
+  for (const { to } of [door, up]) {
+    const motion = { ...person.motion, path: [to.tile] as const };
+    expect(mapPoint({ ...person, map: to.map, motion }, 0, town)).toMatchObject({ x: 17, y: 18, inside: true });
+  }
+  expect(mapTarget({ x: 16, y: 15 }, town)).toEqual({ x: 17, y: 19 });
+});
 
 test("闘技場の中では門に点を置き、地図で闘技場を押すと門の前へ行く", () => {
   const motion: Presence["motion"] = { ...person.motion, path: [{ x: 18, y: 10 }, { x: 18, y: 9 }] };
@@ -63,5 +74,5 @@ test("空き区画は押したマスまで歩く", () => {
 
 test("工房を押すと南の扉の前で止まる", () => {
   const shop = workshopAt({ members: 5, plot: 4, name: "例", color: "#123456", kind: "PJ" }, 0);
-  expect(mapTarget({ x: 45, y: 30 }, withWorkshops(TOWN, [shop]))).toEqual({ x: 46, y: 33 });
+  expect(mapTarget({ x: 45, y: 30 }, withBuildings(TOWN, 0, [shop]))).toEqual({ x: 46, y: 33 });
 });

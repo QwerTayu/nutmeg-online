@@ -7,7 +7,7 @@ import { CAME_KEY } from "../client/src/came-before.ts";
 import { findPath } from "../client/src/path.ts";
 import { tileAhead, walkEndsAt } from "../shared/src/motion.ts";
 import { SAY_SHOWN_MS, STAMP_SHOWN_MS } from "../shared/src/talk.ts";
-import { mapOf, withWorkshops, workshopId, workshopLayout } from "../shared/src/town-map.ts";
+import { mapOf, withBuildings, workshopId, workshopLayout } from "../shared/src/town-map.ts";
 import { MOORED_MS, OUTBOUND_MS, SAIL_MS, STEP_MS, VOYAGE_MS } from "../shared/src/voyage.ts";
 import { Page, type Point, withChrome } from "./browser.ts";
 import { DEV_TOWN_COOKIE, SESSION_COOKIE, freshMemberId, freshTown, signedSession } from "./dev-session.ts";
@@ -1022,7 +1022,7 @@ async function rooms(port: number): Promise<void> {
   try {
     // 新しい町の工房は、どれも 1 段目。
     const shops = registered().map((guild) => ({ ...guild, stage: 1, progress: 0, built: 0 })), shop = shops[0]!;
-    const town = withWorkshops(TOWN, shops);
+    const town = withBuildings(TOWN, 0, shops);
     const page = await Page.open(port, "about:blank");
     await page.send("Page.addScriptToEvaluateOnNewDocument", { source: WATCH_ROOMS });
     const me = await open(page, "部屋");

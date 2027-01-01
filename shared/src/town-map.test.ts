@@ -3,7 +3,7 @@ import { tables } from "./tavern";
 import { describe, expect, test } from "vitest";
 import { MAX_PATH_TILES, type Tile, rerouteMove, standingAt } from "./motion";
 import { OUTDOOR, TOWN, TOWN_JSON } from "./town";
-import { type MapId, type Spot, type TownMap, holds, mapOf, parseTown, regionAt, tilesIn } from "./town-map";
+import { type MapId, type Spot, type TownMap, withBuildings, holds, mapOf, parseTown, regionAt, tilesIn } from "./town-map";
 
 const STEPS: readonly Tile[] = [
   { x: 1, y: 0 },
@@ -37,14 +37,14 @@ function stepsFrom(map: TownMap, from: Tile): Map<string, number> {
 }
 
 // 出発点から、扉をくぐって行けるマス（マップをまたぐ）。
-function reachableFromSpawn(): Set<string> {
+function reachableFromSpawn(town = TOWN): Set<string> {
   const seen = new Set<string>();
   const queue: Spot[] = [TOWN.spawn];
   for (let head = 0; head < queue.length; head++) {
     const spot = queue[head] ?? TOWN.spawn;
     if (seen.has(key(spot))) continue;
     seen.add(key(spot));
-    const map = mapOf(TOWN, spot.map);
+    const map = mapOf(town, spot.map);
     const door = map.doors.find((d) => d.tile.x === spot.tile.x && d.tile.y === spot.tile.y);
     if (door !== undefined) queue.push(door.to);
     for (const step of STEPS) {
@@ -211,8 +211,12 @@ describe("the town (assets/maps)", () => {
   });
 
   test("lets you walk from the pier to every walkable tile of every map, going through doors", () => {
-    const reached = reachableFromSpawn();
-    const all = [...TOWN.maps.values()].flatMap((map) => walkableTiles(map).map((tile) => key({ map: map.id, tile })));
+    const tower = { x: 17, y: 18 };
+    expect(mapOf(withBuildings(TOWN, 3, []), OUTDOOR.id).walkable(tower)).toBe(false);
+    const town = withBuildings(TOWN, 4, []);
+    expect(mapOf(town, OUTDOOR.id).walkable(tower)).toBe(true);
+    const reached = reachableFromSpawn(town);
+    const all = [...town.maps.values()].flatMap((map) => walkableTiles(map).map((tile) => key({ map: map.id, tile })));
     expect(all.filter((k) => !reached.has(k))).toEqual([]);
   });
 

@@ -1,5 +1,5 @@
 import type { TownScreen } from "../town-screen";
-import { OUTDOOR, TOWN, type Workshop, withWorkshops } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, type Workshop, withBuildings } from "@nutmeg/shared";
 import { DirectionalLight, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PlaneGeometry, Scene, Vector3, type WebGLRenderer } from "three";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { cameraOffset, worldOf } from "../view3d";
@@ -38,7 +38,7 @@ function town() {
   const canvas = new EventTarget();
   const renderer = { domElement: canvas, shadowMap, info: { programs: [] }, compile: (target: Object3D) => { compiled.push(target); } } as unknown as WebGLRenderer;
   const scene = new Scene(), world = new TownWorld(scene, renderer, new DirectionalLight());
-  const build = (...shops: Workshop[]) => world.sync(withWorkshops(TOWN, shops), shops);
+  const build = (...shops: Workshop[]) => world.sync(withBuildings(TOWN, 0, shops), shops);
   // 残りの仕事を、頼まれた順に全部終わらせる。
   const finishAll = async () => {
     while (queue.length > 0) {
@@ -57,6 +57,14 @@ function town() {
   };
   return { world, canvas, scene, queue, drawn, compiled, shadowMap, build, finishAll, standBehind };
 }
+
+test("鐘楼の扉が開いても通常の建物を重ねて置かない", () => {
+  const { world, queue, build } = town();
+  build();
+  const count = queue.length;
+  world.sync(withBuildings(TOWN, 4, []), []);
+  expect(queue).toHaveLength(count);
+});
 
 // 広場から北を見る。目の前に掲示板があり、酒場と、手前の右の工房 9 は映らない。
 function fromPlaza() {
@@ -161,7 +169,7 @@ test("画面に映る物から先に頼む。頼む物は、どこから見て�
   const view = fromPlaza();
   const shops = [1, 9].map(plot => ({ ...shop, plot })), sorted = town(), plain = town(), names = ({ queue }: typeof plain) => queue.map(({ job }) => JSON.stringify(job));
   plain.build(...shops);
-  const look = () => sorted.world.sync(withWorkshops(TOWN, shops), shops, view);
+  const look = () => sorted.world.sync(withBuildings(TOWN, 0, shops), shops, view);
   for (let i = 0; i < 2; i++) {
     look();
     const asked = names(sorted), place = (part: string) => asked.findIndex(name => name.includes(part));
@@ -179,7 +187,7 @@ test("画面に映る物が全部置けたら 1 になる。映らない物は�
   const { world, queue } = town(), view = fromPlaza(), shops = [1, 9].map(plot => ({ ...shop, plot }));
   expect(world.placed(view)).toBe(0);
   world.showBelfry(0);
-  world.sync(withWorkshops(TOWN, shops), shops, view);
+  world.sync(withBuildings(TOWN, 0, shops), shops, view);
   expect(world.placed(view)).toBe(0);
   // 頼んだ順に 1 つずつ届く。地面は、初めに頼んである。
   const [carpet, ...rest] = queue.splice(0), seen: number[] = [];
@@ -201,7 +209,7 @@ test("画面に映る物が全部置けたら 1 になる。映らない物は�
   // 映る物を作れなくても待ち続けない。地面を作れなければ、町は見えていない。
   for (const [broken, share] of [["board", 1], ["carpet", 0]] as const) {
     const other = town();
-    other.world.sync(withWorkshops(TOWN, shops), shops, view);
+    other.world.sync(withBuildings(TOWN, 0, shops), shops, view);
     for (const { job, finish, fail } of other.queue.splice(0)) JSON.stringify(job).includes(broken) ? fail() : finish();
     await settled();
     expect(other.world.placed(view), broken).toBe(share);
@@ -212,7 +220,7 @@ test("町を見せ始めるとき、映らない物がまだ届いていなく�
   const { world, queue, shadowMap } = town(), view = fromPlaza();
   shadowMap.needsUpdate = false;
   world.showBelfry(0);
-  world.sync(withWorkshops(TOWN, []), [], view);
+  world.sync(withBuildings(TOWN, 0, []), [], view);
   while (world.placed(view) < 1) {
     queue.shift()!.finish();
     await settled();

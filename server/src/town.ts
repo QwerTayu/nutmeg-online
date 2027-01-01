@@ -22,7 +22,7 @@ import {
   type Voyage,
   admitTalk,
   facilityAt,
-  workshopAt, withWorkshops, type Workshop,
+  workshopAt, withBuildings, type Workshop,
   type Guild,
   growTown,
   parseClientMessage,
@@ -94,6 +94,8 @@ export class Town extends DurableObject<Env> {
     ctx.storage.sql.exec("DROP TABLE IF EXISTS last_tile");
     // 広場は plaza、工房は区画ごとに資源を積む。
     ctx.storage.sql.exec("CREATE TABLE IF NOT EXISTS facility (place TEXT PRIMARY KEY, built INTEGER NOT NULL)");
+    this.stage = facilityAt(this.built()).stage;
+    this.layout = withBuildings(TOWN, this.stage, storedWorkshops(ctx.storage.kv.get<Workshop[]>("workshops")));
     // 段階 4 の初めは、D1 の行の番号で活動を覚えていた。番号は振り直されうるので、その表は捨てる（本番には出していない）。
     ctx.storage.sql.exec("DROP TABLE IF EXISTS news");
     ctx.storage.sql.exec("DROP TABLE IF EXISTS counted_activity");
@@ -128,7 +130,7 @@ export class Town extends DurableObject<Env> {
 
     // 保存したところに立てなければ、船で船着場に着かせ、そのマスで書き直す。
     const workshops = this.workshops(guilds);
-    this.setWorkshops(workshops);
+    this.updateBuildings(workshops);
     const { spot, byShip } = arrivalOf(this.layout, this.storedSpot(memberId));
     this.storeSpot(memberId, spot);
     const presence: Presence = { memberId, name, map: spot.map, motion: standingAt(spot.tile, now) };
@@ -277,18 +279,23 @@ export class Town extends DurableObject<Env> {
       return grew;
     });
     const last = grew.at(-1);
-    this.setWorkshops(last?.workshops ?? this.workshops(guilds));
+    this.updateBuildings(last?.workshops ?? this.workshops(guilds));
     for (const step of grew) this.broadcast({ t: "grew", ...step });
   }
 
   // 町が眠ったあとも、最初の移動を同期的に確かめられるようにする。
-  private layout = withWorkshops(TOWN, storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops")));
+  private layout: typeof TOWN;
+  private stage: number;
 
-  private setWorkshops(shops: Workshop[]) {
+  private updateBuildings(shops: Workshop[]) {
     const previous = storedWorkshops(this.ctx.storage.kv.get<Workshop[]>("workshops"));
-    if (JSON.stringify(previous) === JSON.stringify(shops)) return;
+    const stage = facilityAt(this.built()).stage;
+    const changed = JSON.stringify(previous) !== JSON.stringify(shops);
+    if (!changed && stage === this.stage) return;
+    this.stage = stage;
+    this.layout = withBuildings(TOWN, stage, shops);
+    if (!changed) return;
     this.ctx.storage.kv.put("workshops", shops);
-    this.layout = withWorkshops(TOWN, shops);
     this.broadcast({ t: "workshops", workshops: shops });
     const built = mapOf(this.layout, TOWN.spawn.map).lots.filter(l =>
       l.built && l.name.startsWith("工房 ") && !previous.some(s => l.name === `工房 ${s.plot}`));

@@ -1,4 +1,4 @@
-import { OUTDOOR, TOWN, type Tile, type TownMap, type Workshop, mapOf, withWorkshops, workshopId } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, type Tile, type TownMap, type Workshop, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
 import { Fog, Group, Mesh, MeshLambertMaterial, type Object3D, PerspectiveCamera, PointLight, Scene, type WebGLRenderer } from "three";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { type Job, work } from "../town3d-world/shapes";
@@ -61,7 +61,7 @@ function visit() {
   let town = TOWN;
   const build = (...next: Workshop[]) => {
     shops.splice(0, shops.length, ...next);
-    town = withWorkshops(TOWN, next);
+    town = withBuildings(TOWN, 0, next);
   };
   const outside = (goal?: Tile) => rooms.show(mapOf(town, OUTDOOR.id), goal, [...shops]);
   const inside = (id: TownMap["id"]) => rooms.show(mapOf(town, id), mapOf(town, id).doors[0]!.tile, [...shops]);
@@ -145,7 +145,7 @@ describe("先に組み立てる", () => {
   test("覚えておくのは 4 部屋まで。いちばん長く使っていないものから忘れる", async () => {
     const { rooms, build, outside, finishAll } = visit(), shops = [1, 2, 4, 6].map(plot => shop(plot));
     build(...shops);
-    const { doors } = mapOf(withWorkshops(TOWN, shops), OUTDOOR.id), ready = () => doors.map(({ to }) => to.map).filter(id => rooms.prepared(id, shops));
+    const { doors } = mapOf(withBuildings(TOWN, 0, shops), OUTDOOR.id), ready = () => doors.map(({ to }) => to.map).filter(id => rooms.prepared(id, shops));
     // 行くたびに、その部屋と、いちばん近い隣の部屋を頼む。
     const go = async (id: string) => {
       const { tile } = doors.find(({ to }) => to.map === id)!;

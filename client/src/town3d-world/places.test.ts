@@ -1,4 +1,4 @@
-import { type Lot, OUTDOOR, TOWN, type Tile, type TownMap, WORLD_SCALE, type Workshop, holds, isWestWorkshop, mapOf, withWorkshops } from "@nutmeg/shared";
+import { type Lot, OUTDOOR, TOWN, type Tile, type TownMap, WORLD_SCALE, type Workshop, holds, isWestWorkshop, mapOf, withBuildings } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test } from "vitest";
 import type { Grid, Placement } from "../voxel/grid";
@@ -56,7 +56,7 @@ const styleOf = (shop: Workshop): WorkshopStyle => ({ kind: shop.kind === "PJ" ?
 const workshopAt = (lot: Lot, style: WorkshopStyle): Grid => (isWestWorkshop(lot) ? mirrored(workshop(style)) : workshop(style));
 
 describe("町に置いた物", () => {
-  test.each([["工房の建つ前", TOWN], ["工房が 9 つ建ったあと", withWorkshops(TOWN, shops)]])("歩く道をふさがない: %s", (_, town) => {
+  test.each([["工房の建つ前", TOWN], ["工房が 9 つ建ったあと", withBuildings(TOWN, 0, shops)]])("歩く道をふさがない: %s", (_, town) => {
     const plan = new Plan(), map = mapOf(town, OUTDOOR.id);
     for (const { recipe, at } of scattered()) if (recipe[0] !== "flowers") plan.put(gridOf(recipe), at);
     for (const [recipe, [x, z]] of [[["board"], BOARD], [["belfry", 0], TOWER], [["belfry", 5], TOWER]] as const) plan.put(gridOf(recipe), [[x, 0, z]]);
@@ -91,7 +91,7 @@ describe("扉のマスの真ん前に、扉がある", () => {
     expectDoor(gridOf(BUILDINGS[name]!), lot, door.tile, front);
   });
   test("工房（店と作業小屋、通りの西と東、どの段も）", () => {
-    const map = mapOf(withWorkshops(TOWN, shops), OUTDOOR.id), lots = map.lots.filter(lot => plotOf(lot) !== null);
+    const map = mapOf(withBuildings(TOWN, 0, shops), OUTDOOR.id), lots = map.lots.filter(lot => plotOf(lot) !== null);
     expect(new Set(lots.map(isWestWorkshop)).size).toBe(2);
     for (const lot of lots) for (const kind of ["shop", "shed"] as const) for (const level of [1, 2, 3]) {
       expectDoor(workshopAt(lot, { kind, level, mat: "ochre", seed: 1 }), lot, map.doors.find(({ tile }) => holds(lot, tile))!.tile, 26);

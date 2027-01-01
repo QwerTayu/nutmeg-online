@@ -1,7 +1,7 @@
 import { Speech } from "./speech";
 import { Voice } from "./voice";
 import {
-  TOWN, withWorkshops, CLOSE_REPLACED,
+  TOWN, withBuildings, CLOSE_REPLACED,
   type ClientMessage,
   type Facility, type Workshop,
   type MemberId,
@@ -226,17 +226,17 @@ export class TownConnection {
         for (const presence of message.members) this.members.set(presence.memberId, presence);
         this.facility = message.facility;
         this.workshops = message.workshops;
-        this.layout = withWorkshops(TOWN, this.workshops);
+        this.layout = withBuildings(TOWN, this.facility.stage, this.workshops);
         this.news = message.news;
         return;
       case "workshops":
         this.workshops = message.workshops;
-        this.layout = withWorkshops(TOWN, this.workshops);
+        this.layout = withBuildings(TOWN, this.facility.stage, this.workshops);
         return;
       case "grew":
         this.facility = message.facility;
         this.workshops = message.workshops;
-        this.layout = withWorkshops(TOWN, this.workshops);
+        this.layout = withBuildings(TOWN, this.facility.stage, this.workshops);
         this.news = [...this.news, message.news].slice(-NEWS_KEPT);
         if (message.headline) this.onHeadline(message.news);
         return;

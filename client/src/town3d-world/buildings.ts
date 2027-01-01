@@ -117,7 +117,7 @@ export function office(): Grid {
   return g;
 }
 
-// 工房の扉の真ん中の u。工房の扉のマス（shared/src/town-map.ts の withWorkshops）の真ん中は、区画の真ん中から半マス（11.5）左にある。
+// 工房の扉の真ん中の u。工房の扉のマス（shared/src/town-map.ts の withBuildings）の真ん中は、区画の真ん中から半マス（11.5）左にある。
 export const WORKSHOP_DOOR = -12;
 // 工房の看板の、名前を貼る面。幅・高さ・真ん中の場所（ボクセル）。
 export const WORKSHOP_NAME = { width: 50, height: 14, at: [0, 61.5, 24.1] } as const;

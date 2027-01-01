@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { OUTDOOR, TOWN, TOWN_JSON, mapIdIn, mapOf, withWorkshops, workshopAt } from "@nutmeg/shared";
+import { OUTDOOR, TOWN, TOWN_JSON, mapIdIn, mapOf, withBuildings, workshopAt } from "@nutmeg/shared";
 import { groundColors, groundPixels } from "./ground3d";
 import { mapColors } from "./minimap";
 
@@ -18,7 +18,7 @@ test("建物の中は、地図のファイルのタイルの種類から色を�
 
 test("工房の中は、歩けるマスを床、歩けないマスを壁の色にする", () => {
   const plot = Number(OUTDOOR.lots.find(lot => lot.name.startsWith("工房 "))?.name.slice(3));
-  const town = withWorkshops(TOWN, [workshopAt({ plot, name: "octocat", kind: "PJ", color: "#3b6484", members: 3 }, 0)]);
+  const town = withBuildings(TOWN, 0, [workshopAt({ plot, name: "octocat", kind: "PJ", color: "#3b6484", members: 3 }, 0)]);
   const shop = [...town.maps.values()].find(map => !TOWN.maps.has(map.id));
   expect(shop).toBeDefined();
   const colors = groundColors(shop!);

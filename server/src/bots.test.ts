@@ -1,4 +1,4 @@
-import { TOWN, workshopAt, withWorkshops, mapOf, standingAt, walkEndsAt } from "@nutmeg/shared";
+import { TOWN, workshopAt, withBuildings, mapOf, standingAt, walkEndsAt } from "@nutmeg/shared";
 import { expect, test } from "vitest";
 import { advance, arrive, botTiles, botCount } from "./bots";
 
@@ -11,8 +11,13 @@ test("図書館が建つ前の区画の全マス（扉を含む）からボッ�
   }
 });
 
+test("4 段の鐘楼の扉を避けてボットが歩き始める", () => {
+  const bots = arrive(1, 0, () => 0, [{ x: 17, y: 18 }], withBuildings(TOWN, 4, []));
+  expect(botTiles(bots, 0)).toEqual([{ x: 17, y: 19 }]);
+});
+
 test("保存したマスに工房が建ったら、扉を避けて近くから歩き出す", () => {
-  const town = withWorkshops(TOWN, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
+  const town = withBuildings(TOWN, 0, [workshopAt({ members: 5, plot: 4, kind: "PJ", name: "例", color: "#123456" }, 0)]);
   const bots = arrive(1, 0, () => 0, [{ x: 46, y: 32 }], town);
   expect(botTiles(bots, 0)).toEqual([{ x: 46, y: 33 }]);
 });
