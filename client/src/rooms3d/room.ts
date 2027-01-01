@@ -164,11 +164,12 @@ export class Room {
   }
 
   // ひとまとまりの物を、材質ごとに 1 つの Mesh にする。描く回数は、中の物の数によらない。
-  private build({ at, skins: packed, glass, sign }: PackedPart): { readonly group: Group; readonly skins: readonly Skin[] } {
+  private build({ at, skins: packed, glass, sign, ceiling }: PackedPart): { readonly group: Group; readonly skins: readonly Skin[] } {
     const group = new Group(), skins: Skin[] = [];
     const add = (material: Material, geometry: BufferGeometry) => {
       const mesh = new Mesh(geometry, material);
-      mesh.castShadow = mesh.receiveShadow = material === this.voxels.solid;
+      mesh.receiveShadow = material === this.voxels.solid;
+      mesh.castShadow = mesh.receiveShadow && !ceiling;
       group.add(mesh);
       skins.push({ mesh, coat: this.coat(material) });
     };

@@ -85,7 +85,8 @@ export function belfry(): RoomPlan {
   put(room, base, 2 * T, 0, 3 * T);
   return { parts: seenFromAbove([room, n, e, w, s, clockwork()]), glows: [
     { at: [38, 65, 151], power: 0.9 },
-    { at: [150, 98, 50], power: 0.9 },
+    // 点の光はそのまま。帽子も収まるよう、ランタンだけ階段の二段下に吊るす。
+    { at: [150, 98, 50], power: 0.9, hangerX: 150 - 2 * T },
     { at: [155, 66, 180], power: 0.8 },
   ] };
 }

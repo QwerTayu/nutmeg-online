@@ -15,7 +15,7 @@ const T = WORLD_SCALE.voxelsPerTile, WALL = 62;
 // 床の上の点。[x, z]
 export type Spot = readonly [x: number, z: number];
 // 格子と、それを置く場所。同じ格子を何か所にも置ける。
-export type Piece = { readonly grid: Grid; readonly cull?: Cull; readonly at: readonly Placement[] };
+export type Piece = { readonly grid: Grid; readonly cull?: Cull; readonly at: readonly Placement[]; readonly floor?: true };
 // 壁の平らな面。硝子か、文字の看板。x と y は面の真ん中、z は壁の表からの出入り。
 export type Pane = { readonly x: number; readonly y: number; readonly z: number; readonly w: number; readonly h: number };
 // 自分や部屋の中を隠すかもしれない、まっすぐな面。from から to まで、height の高さで立つ。
@@ -32,8 +32,8 @@ export type Part = {
   sign?: Pane & { readonly text: string };
   readonly screens: readonly Screen[];
 };
-// 点の光。always は、昼も明るい光（暖炉）。
-export type Glow = { readonly at: readonly [x: number, y: number, z: number]; readonly power: number; readonly reach?: number; readonly always?: true };
+// 点の光。always は昼も明るい光（暖炉）。hangerX はランタンを光の位置からずらすときの吊り位置。
+export type Glow = { readonly at: readonly [x: number, y: number, z: number]; readonly power: number; readonly reach?: number; readonly always?: true; readonly hangerX?: number };
 export type RoomPlan = { readonly parts: readonly Part[]; readonly glows: readonly Glow[] };
 
 // 部屋の座標にそのまま物を置く、ひとまとまり。
@@ -53,7 +53,7 @@ export function floor(rects: readonly { readonly x: number; readonly y: number; 
   for (const { x, y, width, depth } of rects) {
     const w = Math.round(width * T), d = depth * T, g = new Grid(0, -5, 0, w - 1, 0, d - 1);
     g.box(0, -5, 0, w - 1, -1, d - 1, "timber:0.5").box(0, 0, 0, w - 1, 0, d - 1, (a, _, b) => color(a + x * T, b + y * T));
-    put(part, g, x * T, -1, y * T);
+    part.pieces.push({ grid: g, at: [[x * T, -1, y * T, 0]], floor: true });
   }
   return part;
 }

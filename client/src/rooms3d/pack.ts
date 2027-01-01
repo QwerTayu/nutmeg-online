@@ -7,6 +7,7 @@ import { type Placement, type VoxelMaterials, createMaterials, solidify } from "
 import { EYE_HEIGHT } from "../view3d";
 import { market } from "./market";
 import { arena } from "./arena";
+import { ceiling } from "./ceiling";
 import { type Part, type Piece, type RoomPlan, office, tavern, workshop } from "./rooms";
 
 // 部屋の組み立て図（rooms.ts）から、GPU に渡す頂点を作る。速い機械でも、案内所で 0.1 秒、闘技場で 1 秒かかるので、Worker の中でする
@@ -25,27 +26,28 @@ export type PackedSkin = {
   // 全体を囲む球。画面に入るかを見るのに使う。画面の側で頂点を数え直さないように、ここで出しておく。
   readonly sphere: { readonly center: readonly [number, number, number]; readonly radius: number };
 };
-export type PackedPart = Omit<Part, "pieces"> & { readonly skins: readonly PackedSkin[] };
+export type PackedPart = Omit<Part, "pieces"> & { readonly skins: readonly PackedSkin[]; readonly ceiling?: true };
 export type PackedRoom = { readonly parts: readonly PackedPart[]; readonly glows: RoomPlan["glows"] };
 
 const UP = new Vector3(0, 1, 0), KINDS = ["solid", "glow", "pane"] as const;
 
 const plans = { belfry, office, tavern, arena, library, market };
-export const packRoom = (order: RoomOrder): PackedRoom => pack(typeof order === "string" ? plans[order]() : workshop(order));
-
-// 案内所・酒場・工房は、もともと下面まで組み立てている。
-export function needsExtras(order: RoomOrder): boolean {
-  return order === "library" || order === "market" || order === "arena" || order === "belfry";
-}
+export const planOf = (order: RoomOrder): RoomPlan => typeof order === "string" ? plans[order]() : workshop(order);
+export const packRoom = (order: RoomOrder): PackedRoom => pack(planOf(order));
 
 // 自分の目線だけで足す部品。壁と同じ場所に置くが、硝子・看板・光は本体にある。
 // 闘技場の柱間の継ぎ目と舞台裏は、目の高さでも見えないので戻さない。
 export function roomExtras(order: RoomOrder): PackedPart[] {
-  if (typeof order !== "string" || !needsExtras(order)) return [];
-  return plans[order]().parts.map(({ at, pieces }) => ({
-    at, glass: [], screens: [],
-    skins: skinsOf(pieces.flatMap(undersides)),
-  }));
+  const plan = planOf(order), top = ceiling(order, plan);
+  const extras: PackedPart[] = [];
+  for (const { at, pieces } of plan.parts) {
+    const below = pieces.flatMap(undersides);
+    if (!below.length) continue;
+    const skins = skinsOf(below);
+    if (skins.length) extras.push({ at, glass: [], screens: [], skins });
+  }
+  if (top) extras.push({ at: top.at, glass: [], screens: [], skins: skinsOf(top.pieces), ceiling: true });
+  return extras;
 }
 
 function undersides({ grid, at, cull }: Piece): Piece[] {

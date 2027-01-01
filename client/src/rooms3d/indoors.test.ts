@@ -321,6 +321,11 @@ describe("中にいる間に工房が変わったとき", () => {
     inside(id);
     await finishAll();
     inside(id);
+    const look = () => rooms.look(new Vector3(0, 24, 100), new Vector3(), true);
+    look();
+    await finishAll();
+    look();
+    expect(rooms.extrasReady).toBe(true);
     const [first] = standing(), gone = vi.fn();
     first!.traverse(o => { if (o instanceof Mesh) o.geometry.addEventListener("dispose", gone); });
     build(shop(4, { progress: 5, built: 5 }));
@@ -338,6 +343,11 @@ describe("中にいる間に工房が変わったとき", () => {
     expect(standing().length).toBe(1);
     expect(standing()[0]).not.toBe(first);
     expect(rooms.current).toBe(true);
+    expect(rooms.extrasReady).toBe(false);
+    look();
+    await finishAll();
+    look();
+    expect(rooms.extrasReady).toBe(true);
     expect(gone).toHaveBeenCalled();
   });
 });

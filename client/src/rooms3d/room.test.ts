@@ -17,12 +17,12 @@ test.each([
 ] as const)("%s の本体の形を保ち、自分の目線にだけ下面を足す", (order, calls, triangles, below) => {
   const count = (parts: readonly PackedPart[]) => parts.reduce((n, p) =>
     n + 2 * (p.glass.length + Number(!!p.sign)) + p.skins.reduce((sum, s) => sum + s.index.length / 3, 0), 0);
-  const { parts } = packRoom(order), extras = roomExtras(order);
+  const { parts } = packRoom(order), extras = roomExtras(order).filter(p => !p.ceiling);
   expect(parts.reduce((n, p) => n + p.skins.length + Number(!!p.glass.length) + Number(!!p.sign), 0)).toBe(calls);
   expect(count(parts)).toBe(triangles);
   expect(count(extras)).toBe(below);
-  for (const [i, part] of extras.entries()) {
-    expect(part.at).toEqual(parts[i]!.at);
+  for (const part of extras) {
+    expect(parts.map(p => p.at)).toContainEqual(part.at);
     for (const skin of part.skins) {
       expect(skin.normal.every((v, k) => k % 4 !== 1 || v === -127)).toBe(true);
       expect(skin.position.every((v, k) => k % 3 !== 1 || v > EYE_HEIGHT)).toBe(true);
@@ -67,6 +67,38 @@ describe("Room", () => {
     vi.stubGlobal("document", { createElement: () => ({ width: 0, height: 0, getContext: () => context }) });
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  test("天井とランタンは影を落とさず、上から見たときの形と点の光は変わらない", () => {
+    const shop = (kind: Workshop["kind"], members: number): Workshop => ({
+      plot: 4, name: "見本", kind, stage: 1, members, color: "#c25547", built: 0, progress: 0,
+    });
+    for (const [order, calls, triangles] of [
+      ["office", 11, 17934], ["tavern", 15, 88670], [shop("PJ", 12), 16, 37584], [shop("TM", 7), 16, 23956],
+    ] as const) {
+      const room = new Room(packRoom(order)), eye = new Vector3(0, 500, 400), me = new Vector3();
+      const visible = () => {
+        const meshes: Mesh[] = [];
+        room.group.traverseVisible(o => { if (o instanceof Mesh) meshes.push(o); });
+        return meshes;
+      };
+      const base = visible(), light = room.painted();
+      expect(base.length).toBe(calls);
+      expect(base.reduce((sum, m) => sum + m.geometry.index!.count / 3, 0)).toBe(triangles);
+      room.look(eye, me);
+      const above = visible();
+      room.extend(roomExtras(order));
+      room.look(eye, me, true);
+      const added = visible().filter(m => !base.includes(m));
+      expect(added.length).toBe(2);
+      expect(added.every(m => !m.castShadow)).toBe(true);
+      expect(room.painted()).toEqual(light);
+      room.look(eye, me);
+      expect(visible().map(m => m.id)).toEqual(above.map(m => m.id));
+      const kept = track(room);
+      room.dispose();
+      expect(kept.gone).toEqual(kept.all);
+    }
+  }, 60000);
 
   // 部屋の、GPU に載る物（形・材質・絵）。片付けたら gone に入る。
   function track(room: Room): { all: Set<unknown>; gone: Set<unknown> } {

@@ -1,18 +1,19 @@
 import { belfry } from "./belfry";
 import { library } from "./library";
-import { roomLevels, TOWN, type TownMap, type Workshop, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
+import { roomLevels, TOWN, type TownMap, type Workshop, WORLD_SCALE, clear, mapOf, withBuildings, workshopId } from "@nutmeg/shared";
 import { Vector3 } from "three";
 import { describe, expect, test, vi } from "vitest";
 import { feetAt } from "../town3d-world/relief";
-import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { EYE_HEIGHT, VOXELS, cameraDistance, cameraOffset } from "../view3d";
 import { library as libraryOutside } from "../town3d-world/library";
 import { market as marketOutside } from "../town3d-world/market";
 import { Grid } from "../voxel/grid";
 import { market } from "./market";
-import { arena } from "./arena";
+import { ceiling } from "./ceiling";
+import { planOf, type RoomOrder } from "./pack";
 import { chair, stool } from "./furniture";
 import { lookOf } from "./room";
-import { type RoomPlan, office, tavern, workshop } from "./rooms";
+import { type RoomPlan, tavern } from "./rooms";
 
 // 部屋の組み立て図を、ボクセルの大きさの升に写し、マップの歩けるマスと、カメラから見えるかを確かめる。
 const MARGIN = 24, FLOOR = 6, TALL = 130;
@@ -49,16 +50,16 @@ function occupancy({ parts }: RoomPlan, { width, height }: TownMap, { seats }: {
 
 const shop = (kind: "PJ" | "TM", stage: number, members: number): Workshop => ({ plot: 4, name: "見本", kind, stage, members, color: "#2f8f83", built: 0, progress: 0 });
 const indoor = (id: string): TownMap => TOWN.maps.get(id as TownMap["id"])!;
-const cases: [string, () => RoomPlan, TownMap][] = [
-  ["鐘楼", belfry, indoor("belfry")],
-  ["案内所", office, indoor("harbor-office")],
-  ["闘技場", arena, indoor("arena")],
-  ["酒場", tavern, indoor("tavern")],
-  ["図書館", library, indoor("library")],
-  ["市場", market, indoor("market")],
+const cases: [string, RoomOrder, TownMap][] = [
+  ["鐘楼", "belfry", indoor("belfry")],
+  ["案内所", "office", indoor("harbor-office")],
+  ["闘技場", "arena", indoor("arena")],
+  ["酒場", "tavern", indoor("tavern")],
+  ["図書館", "library", indoor("library")],
+  ["市場", "market", indoor("market")],
   // 机 4・8・12 台は縦の島 1 つ、16 台からは横の島 2 つ（shared の workshopLayout）。
   ...[shop("PJ", 1, 2), shop("PJ", 2, 7), shop("TM", 1, 7), shop("PJ", 3, 11), shop("PJ", 1, 12), shop("PJ", 3, 15), shop("TM", 1, 27)].map(
-    (s): [string, () => RoomPlan, TownMap] => [`工房 ${s.kind} ${s.stage} 段 ${s.members} 人`, () => workshop(s), mapOf(withBuildings(TOWN, 0, [s]), workshopId(4))],
+    (s): [string, RoomOrder, TownMap] => [`工房 ${s.kind} ${s.stage} 段 ${s.members} 人`, s, mapOf(withBuildings(TOWN, 0, [s]), workshopId(4))],
   ),
 ];
 
@@ -86,11 +87,49 @@ test("市場の中と外の形が、格子の端で切れない", () => {
   expect([clipped(market), clipped(marketOutside)]).toEqual([0, 0]);
 });
 
-describe.each(cases)("%s", (_, plan, map) => {
-  const built = plan(), ring = map.id === "arena";
+describe.each(cases)("%s", (_, order, map) => {
+  const built = planOf(order), ring = map.id === "arena";
   const levelAt = roomLevels[map.id];
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
+
+  if (ring) test("闘技場には天井を付けない", () => expect(ceiling(order, built)).toBeUndefined());
+  else test("壁の高さで床を隙間なく覆い、段の上でもランタンが目や頭に当たらない", () => {
+    const roof = ceiling(order, built)!;
+    const height = built.parts.flatMap(p => p.screens).find(s => s.inward)!.height;
+    const panels = roof.pieces.filter(p => p.grid.get(p.grid.min[0], height, p.grid.min[2]));
+    const lamps = roof.pieces.filter(p => p.grid.names.includes("glow:1.5"));
+    expect(lamps.length).toBeGreaterThan(0);
+    for (const { grid, at } of lamps) for (const [x, y, z] of at) {
+      for (const dx of [-4, 0, 5]) for (const dz of [-4, 0, 5]) {
+        const feet = feetAt(map.id, { x: (x + dx) / VOXELS - 0.5, y: (z + dz) / VOXELS - 0.5 });
+        expect(y + grid.min[1] - feet.y).toBeGreaterThan(Math.max(EYE_HEIGHT, WORLD_SCALE.personTiles * VOXELS));
+      }
+    }
+    // マスの中央だけでは工房の半マスの境で抜けても分からないので、床の全ボクセルを見る。
+    const floors = built.parts.flatMap(p => p.pieces.filter(piece => piece.floor));
+    expect(floors.length).toBeGreaterThan(0);
+    for (const { grid, at } of floors) for (const [x, , z] of at) {
+      for (let i = x; i < x + grid.size[0]; i++) for (let j = z; j < z + grid.size[2]; j++) {
+        if (!panels.some(p => p.grid.get(i, height, j))) throw new Error(`天井の穴 ${i},${j}`);
+      }
+    }
+    if (typeof order !== "string") {
+      // 工房の北と東は低い仕切りが外周に来る。梁のすぐ下で外に抜けないか。
+      const at = occupancy({ ...built, parts: [...built.parts, roof] }, map, { seats: true });
+      const covered = (x: number, z: number) => panels.some(p => p.grid.get(x, height, z));
+      for (let x = 0; x < map.width * VOXELS; x++) {
+        let z = VOXELS;
+        while (z < map.height * VOXELS && !covered(x, z)) z++;
+        if (!at(x, height - 8, z) && !at(x, height - 8, z - 1)) throw new Error(`北壁の穴 ${x},${z}`);
+      }
+      for (let z = VOXELS; z < map.height * VOXELS; z++) {
+        let x = map.width * VOXELS - 1;
+        while (x > 0 && !covered(x, z)) x--;
+        if (!at(x, height - 8, z) && !at(x + 1, height - 8, z)) throw new Error(`東壁の穴 ${x},${z}`);
+      }
+    }
+  });
 
   if (map.id === "library" || map.id === "market") test("全ての扉の正面で壁を人が通り抜けられる", () => {
     const at = occupancy(built, map, { seats: true });
