@@ -90,6 +90,20 @@ describe("扉のマスの真ん前に、扉がある", () => {
     const lot = OUTDOOR.lots.find(l => l.name === name)!, door = OUTDOOR.doors.find(({ tile }) => holds(lot, tile))!;
     expectDoor(gridOf(BUILDINGS[name]!), lot, door.tile, front);
   });
+  test("図書館の東口は東の壁に取っ手があり、庇と石段が区画に収まる", () => {
+    const lot = OUTDOOR.lots.find(l => l.name === "図書館")!;
+    const grid = gridOf(BUILDINGS[lot.name]!);
+    const east = OUTDOOR.doors.find(d => d.to.map === "library" && d.tile.x === lot.x + lot.width - 1)!;
+    const z = (east.tile.y - lot.y - lot.height / 2) * TILE;
+    let handles = 0;
+    for (let u = z; u < z + TILE; u++) {
+      if (grid.names[grid.get(56, 15, u)] === "gold:2") handles++;
+      for (let x = lot.width * TILE / 2; x <= 74; x++) for (let h = 0; h <= 54; h++) {
+        if (grid.get(x, h, u)) throw new Error(`東口が区画の外にある: ${x},${h},${u}`);
+      }
+    }
+    expect(handles).toBe(2);
+  });
   test("工房（店と作業小屋、通りの西と東、どの段も）", () => {
     const map = mapOf(withBuildings(TOWN, 0, shops), OUTDOOR.id), lots = map.lots.filter(lot => plotOf(lot) !== null);
     expect(new Set(lots.map(isWestWorkshop)).size).toBe(2);
@@ -99,9 +113,8 @@ describe("扉のマスの真ん前に、扉がある", () => {
   });
 });
 
-test("市場の扉のマスには売り台がなく、正面の扉の取っ手がある", () => {
+test.each(OUTDOOR.doors.filter(d => d.to.map === "market"))("市場の扉のマスには売り台がなく、正面の扉の取っ手がある", door => {
   const lot = OUTDOOR.lots.find(l => l.name === "市場・商館")!;
-  const door = OUTDOOR.doors.find(d => d.to.map === "market")!;
   const grid = gridOf(BUILDINGS[lot.name]!);
   const left = (door.tile.x - lot.x - lot.width / 2) * TILE;
   const front = lot.height * TILE / 2;

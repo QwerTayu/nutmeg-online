@@ -85,6 +85,15 @@ afterEach(() => {
 });
 
 describe("先に組み立てる", () => {
+  test("市場のどの扉でも市場を一度だけ作り、次に近い案内所も先読みする", async () => {
+    const { outside, queue, asked } = visit();
+    for (const door of OUTDOOR.doors.filter(d => d.to.map === MARKET)) outside(door.tile);
+    expect(asked()).toEqual(["market"]);
+    queue.shift()!.finish();
+    await settled();
+    expect(asked()).toEqual(["office"]);
+  });
+
   test("先読みを 1 件ずつ渡し、途中で入った部屋を次に回す", async () => {
     const { outside, inside, queue, asked } = visit();
     outside(DOOR[OFFICE]);

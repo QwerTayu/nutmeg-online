@@ -5,6 +5,7 @@ import { Vector3 } from "three";
 import { describe, expect, test, vi } from "vitest";
 import { feetAt } from "../town3d-world/relief";
 import { VOXELS, cameraDistance, cameraOffset } from "../view3d";
+import { library as libraryOutside } from "../town3d-world/library";
 import { market as marketOutside } from "../town3d-world/market";
 import { Grid } from "../voxel/grid";
 import { market } from "./market";
@@ -77,6 +78,10 @@ test("鐘楼の中の形が、格子の端で切れない", () => {
   expect(clipped(belfry)).toBe(0);
 });
 
+test("図書館の中と外の形が、格子の端で切れない", () => {
+  expect([clipped(library), clipped(libraryOutside)]).toEqual([0, 0]);
+});
+
 test("市場の中と外の形が、格子の端で切れない", () => {
   expect([clipped(market), clipped(marketOutside)]).toEqual([0, 0]);
 });
@@ -86,6 +91,18 @@ describe.each(cases)("%s", (_, plan, map) => {
   const levelAt = roomLevels[map.id];
   const tiles = Array.from({ length: map.width * map.height }, (_, i) => ({ x: i % map.width, y: Math.floor(i / map.width) }));
   const center = (n: number) => (n + 0.5) * VOXELS;
+
+  if (map.id === "library" || map.id === "market") test("全ての扉の正面で壁を人が通り抜けられる", () => {
+    const at = occupancy(built, map, { seats: true });
+    for (const { tile: { x, y } } of map.doors) {
+      const east = x === map.width - 1;
+      let blocked = 0;
+      for (let h = 3; h < 32; h++) for (let u = -6; u <= 6; u++) for (let d = -2; d <= 9; d++) {
+        if (east ? at(map.width * VOXELS + d, h, center(y) + u) : at(center(x) + u, h, map.height * VOXELS + d)) blocked++;
+      }
+      expect(blocked, `${x},${y}`).toBe(0);
+    }
+  });
 
   if (!ring) test("四方に壁があり、高さがそろう", () => {
     const walls = built.parts.flatMap(({ screens = [] }) => screens).flatMap(({ inward, height }) => (inward === undefined ? [] : [{ inward, height }]));

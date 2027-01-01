@@ -65,12 +65,17 @@ describe("findPath", () => {
   });
 
   test("the server accepts the path from the pier to the door of each building in the town", () => {
-    const spawn = TOWN.spawn.tile;
-    for (const door of OUTDOOR.doors) {
-      const path = findPath(OUTDOOR, spawn, door.tile);
-      expect(path, door.to.map).not.toBeNull();
-      if (path === null) continue;
-      expect(rerouteMove({ current: standingAt(spawn, 0), path, now: 0, map: OUTDOOR }).ok, door.to.map).toBe(true);
+    // 初めて来た人が船から降りる、出発点の前後 2 マス。
+    const { x, y } = TOWN.spawn.tile;
+    for (let dx = -2; dx <= 2; dx++) for (let dy = -2; dy <= 2; dy++) {
+      const spawn = { x: x + dx, y: y + dy };
+      if (!OUTDOOR.walkable(spawn)) continue;
+      for (const door of OUTDOOR.doors) {
+        const path = findPath(OUTDOOR, spawn, door.tile);
+        expect(path, door.to.map).not.toBeNull();
+        if (path === null) continue;
+        expect(rerouteMove({ current: standingAt(spawn, 0), path, now: 0, map: OUTDOOR }).ok, door.to.map).toBe(true);
+      }
     }
   });
 });

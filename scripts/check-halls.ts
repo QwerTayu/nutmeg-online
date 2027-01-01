@@ -14,13 +14,19 @@ const ws = process.env.SYNC_URL ?? "ws://127.0.0.1:8787";
 const shots = process.env.HALLS_SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 
-for (const [hall, label, back] of [
-  ["library", "図書館", { x: 8, y: 2 }],
-  ["market", "市場・商館", { x: 8, y: 1 }],
+for (const [hall, side, x, y, insideX, insideY] of [
+  ["library", "south", 38, 21, 8, 10],
+  ["library", "east", 40, 18, 15, 6],
+  ["market", "left", 25, 42, 4, 8],
+  ["market", "center", 28, 42, 8, 8],
+  ["market", "right", 31, 42, 11, 8],
 ] as const) {
+  const label = hall === "library" ? "図書館" : "市場・商館";
+  const back = { x: 8, y: hall === "library" ? 2 : 1 };
   const town = freshTown(), me = freshMemberId(), other = freshMemberId();
-  const door = OUTDOOR.doors.find((d) => d.to.map === hall)!, front = { x: door.tile.x, y: door.tile.y + 1 };
-  const room = mapOf(TOWN, door.to.map), exit = room.doors[0]!;
+  const door = OUTDOOR.doors.find(d => d.to.map === hall && d.tile.x === x && d.tile.y === y)!;
+  const front = side === "east" ? { x: x + 1, y } : { x, y: y + 1 };
+  const room = mapOf(TOWN, door.to.map), exit = room.doors.find(d => d.tile.x === insideX && d.tile.y === insideY)!;
   // 初めて町に来た二人を、画面を開く前に扉の前と室内へ歩かせる。
   async function ahead(name: string, id: string, inside: boolean): Promise<Peer> {
     const peer = await Peer.connect(ws, name, id, { town });
@@ -39,23 +45,29 @@ for (const [hall, label, back] of [
     if (inside) {
       map = room;
       at = door.to.tile;
-      await walk({ x: 6, y: 4 });
+      await walk({ x: side === "left" ? 8 : 6, y: 4 });
     }
     return peer;
   }
 
   async function screen(port: number, friend: Peer): Promise<void> {
     const page = await Page.open(port);
-    const photo = (name: string) => `${shots}/${hall}-${is3D ? "3d" : "2d"}-${name}.png`;
+    const photo = (name: string) => `${shots}/${hall}-${side}-${is3D ? "3d" : "2d"}-${name}.png`;
     const session = signedSession({ memberId: me, login: "octocat", name: "旅人" });
     for (const [name, value] of [[SESSION_COOKIE, session], [DEV_TOWN_COOKIE, town]] as const)
       await page.send("Network.setCookie", { name, value, url, httpOnly: true, sameSite: "Lax" });
     await page.loading(() => page.send("Page.navigate", { url: townPage(url) }));
     await page.townReady();
     check(await page.atTile(me, front), "門の前に立つ");
-    if (shots) {
+    if (shots && (hall === "library" || side === "center")) {
       await page.resize({ width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
       await page.townReady();
+      if (is3D && side === "east") {
+        for (let i = 0; i < 2; i++) {
+          await page.click("#turn-right");
+          await sleep(900);
+        }
+      }
       await page.screenshot(photo("outside"), 1440, 900);
     }
     await page.resize({ width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
@@ -79,7 +91,8 @@ for (const [hall, label, back] of [
       await step(tile, "床");
       check(await page.atTile(me, tile, 12000), `(${tile.x}, ${tile.y}) に着く`);
     };
-    const middle = { x: 8, y: 4 };
+    const middle = { x: side === "left" ? 6 : 8, y: 4 };
+    if (side === "east") await walkTo({ x: 11, y: 6 });
     await walkTo(middle);
     await walkTo(back);
     if (shots) await page.screenshot(photo("back"));
@@ -99,6 +112,7 @@ for (const [hall, label, back] of [
     const said = await friend.next("said", m => m.memberId === me);
     check(said.text === text, "中で話したひとことがもう一人に届く");
     await walkTo(middle);
+    if (side === "east") await walkTo({ x: 11, y: 6 });
     await walkTo(door.to.tile);
     await step(exit.tile, "外への扉");
     check(await page.waitFor(`window.whereAmI()?.map === "${OUTDOOR.id}"`, 10000), "町に出る");

@@ -114,6 +114,30 @@ describe("the town (assets/maps)", () => {
     }
   });
 
+  test("外と中の扉が一対一で対応し、どちらの扉の前にも立てる", () => {
+    const town = withBuildings(TOWN, 4, []);
+    const outside = mapOf(town, OUTDOOR.id), reached = reachableFromSpawn(town);
+    const exits = [...town.maps.values()].flatMap(m => m.doors.filter(d => d.to.map === outside.id));
+    const paired = new Set();
+    const adjacent = (a: Tile, b: Tile) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) === 1;
+    for (const door of outside.doors) {
+      const room = mapOf(town, door.to.map);
+      const matches = room.doors.filter(d => d.to.map === outside.id && adjacent(d.tile, door.to.tile));
+      expect(matches, room.id).toHaveLength(1);
+      const exit = matches[0]!;
+      expect(adjacent(exit.to.tile, door.tile)).toBe(true);
+      paired.add(exit);
+      for (const spot of [door.to, exit.to]) {
+        const map = mapOf(town, spot.map);
+        expect(reached.has(key(spot))).toBe(true);
+        expect(map.walkable(spot.tile)).toBe(true);
+        expect(map.doors.map(d => d.tile)).not.toContainEqual(spot.tile);
+      }
+    }
+    expect(paired.size).toBe(outside.doors.length);
+    expect(paired.size).toBe(exits.length);
+  });
+
   test("桟橋から図書館の扉まで歩け、中の全ての床から外に戻れる", () => {
     const door = OUTDOOR.doors.find(d => d.to.map === "library")!;
     expect(door.tile).toEqual({ x: 38, y: 21 });
@@ -122,7 +146,10 @@ describe("the town (assets/maps)", () => {
     expect(steps.has("38,21")).toBe(true);
     const hall = mapOf(TOWN, door.to.map);
     expect(regionAt(hall, door.to.tile)).toMatchObject({ name: "図書館", bgm: "library" });
-    expect(hall.doors).toEqual([{ tile: { x: 8, y: 10 }, to: { map: OUTDOOR.id, tile: { x: 38, y: 22 } } }]);
+    expect(hall.doors).toEqual([
+      { tile: { x: 8, y: 10 }, to: { map: OUTDOOR.id, tile: { x: 38, y: 22 } } },
+      { tile: { x: 15, y: 6 }, to: { map: OUTDOOR.id, tile: { x: 41, y: 18 } } },
+    ]);
     expect(stepsFrom(hall, door.to.tile).size).toBe(walkableTiles(hall).length);
   });
 
@@ -145,7 +172,11 @@ describe("the town (assets/maps)", () => {
     expect(stepsFrom(OUTDOOR, TOWN.spawn.tile).has("28,43")).toBe(true);
     const room = mapOf(TOWN, door.to.map);
     expect(regionAt(room, door.to.tile)).toMatchObject({ name: "市場・商館", bgm: "market" });
-    expect(room.doors).toEqual([{ tile: { x: 8, y: 8 }, to: { map: OUTDOOR.id, tile: { x: 28, y: 43 } } }]);
+    expect(room.doors).toEqual([
+      { tile: { x: 8, y: 8 }, to: { map: OUTDOOR.id, tile: { x: 28, y: 43 } } },
+      { tile: { x: 4, y: 8 }, to: { map: OUTDOOR.id, tile: { x: 25, y: 43 } } },
+      { tile: { x: 11, y: 8 }, to: { map: OUTDOOR.id, tile: { x: 31, y: 43 } } },
+    ]);
     expect(stepsFrom(room, door.to.tile).size).toBe(walkableTiles(room).length);
   });
 
@@ -180,7 +211,7 @@ describe("the town (assets/maps)", () => {
   test("leads through the harbour office door inside, and back out to the tile in front of the door", () => {
     const office = OUTDOOR.lots.find((lot) => lot.name === "港の案内所");
     const [door] = OUTDOOR.doors;
-    expect(OUTDOOR.doors).toHaveLength(5);
+    expect(OUTDOOR.doors).toHaveLength(8);
     expect(office !== undefined && door !== undefined && holds(office, door.tile)).toBe(true);
     expect(door?.to.map).toBe(OFFICE.id);
     const [exit] = OFFICE.doors;

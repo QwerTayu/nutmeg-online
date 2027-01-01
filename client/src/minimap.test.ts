@@ -35,13 +35,15 @@ test("闘技場の中では門に点を置き、地図で闘技場を押すと�
 test("図書館の中では扉に点を置き、地図で図書館を押すと扉の前へ行く", () => {
   const motion: Presence["motion"] = { ...person.motion, path: [{ x: 38, y: 22 }, { x: 38, y: 21 }] };
   expect(mapPoint({ ...person, motion }, 2000)).toEqual({ map: "library", x: 38, y: 21, area: "図書館の中", inside: true });
+  expect(mapTarget({ x: 40, y: 17 })).toEqual({ x: 41, y: 18 });
   expect(mapTarget({ x: 36, y: 18 })).toEqual({ x: 38, y: 22 });
 });
 
 test("市場の中では扉に点を置き、地図で市場を押すと扉の前へ行く", () => {
   const motion: Presence["motion"] = { ...person.motion, path: [{ x: 28, y: 43 }, { x: 28, y: 42 }] };
   expect(mapPoint({ ...person, motion }, 2000)).toEqual({ map: "market", x: 28, y: 42, area: "市場・商館の中", inside: true });
-  expect(mapTarget({ x: 31, y: 40 })).toEqual({ x: 28, y: 43 });
+  expect(mapTarget({ x: 31, y: 40 })).toEqual({ x: 31, y: 43 });
+  expect(mapTarget({ x: 28, y: 42 }, TOWN, { x: 23, y: 43 })).toEqual({ x: 25, y: 43 });
 });
 
 test("地図の点は角の前後で今いるマスに置く", () => {

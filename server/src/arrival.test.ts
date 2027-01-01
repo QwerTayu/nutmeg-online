@@ -49,7 +49,7 @@ function aWall(): Tile {
 
 describe("arrivalOf", () => {
   test.each(OUTDOOR.doors)("$to.map の扉に残った人とボットを扉の前へ戻す", ({ tile }) => {
-    const front = { x: tile.x, y: tile.y + 1 };
+    const front = tile.x === 40 && tile.y === 18 ? { x: 41, y: 18 } : { x: tile.x, y: tile.y + 1 };
     expect(arrivalOf(TOWN, stored(OUTDOOR.id, tile))).toEqual({
       spot: { map: OUTDOOR.id, tile: front }, byShip: false,
     });
