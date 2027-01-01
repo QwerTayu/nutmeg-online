@@ -92,7 +92,7 @@ async function run(port: number, second: number) {
   let page = await screen(port, 20, 20);
   const capture = async (stage: number) => {
     if (!shots) return;
-    assert(await page.waitFor(`window.plazaOnScreen()?.facility.label === "鐘楼 ${stage}/5"`));
+    assert(await page.waitFor(`window.plazaOnScreen()?.facility${stage === 5 ? " === null" : `?.label === "鐘楼 ${stage}/5"`}`));
     await sleep(1000);
     await page.screenshot(`${shots}/tower-${stage}.png`);
   };

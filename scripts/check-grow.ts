@@ -216,6 +216,8 @@ async function counting(town: string, a: Member, c: Member): Promise<string> {
   return fifteen.news.text;
 }
 
+// ここで見る町は、鐘楼がまだ建ち終わっていないので、札がある。
+type Growing = PlazaOnScreen & { facility: NonNullable<PlazaOnScreen["facility"]> };
 // 画面が開発中だけ置く window.plazaOnScreen が返す、鐘楼の札・進み具合の棒・モニターの文と、ページの上の位置（CSS px）。
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -228,8 +230,8 @@ const TOAST = `document.getElementById("toast")`;
 // 折り返しで行の端の空白が落ちるので、空白を除いて比べる。
 const squeeze = (text: string) => text.replace(/\s+/g, "");
 
-async function plaza(page: Page): Promise<PlazaOnScreen | null> {
-  return page.evaluate<PlazaOnScreen | null>("window.plazaOnScreen ? window.plazaOnScreen() : null");
+async function plaza(page: Page): Promise<Growing | null> {
+  return page.evaluate<Growing | null>("window.plazaOnScreen ? window.plazaOnScreen() : null");
 }
 
 function inside(box: Box, view: View): boolean {

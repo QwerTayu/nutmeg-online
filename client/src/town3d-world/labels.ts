@@ -1,6 +1,7 @@
 import { type Workshop, colorHex } from "@nutmeg/shared";
 import { BufferGeometry, Mesh, MeshLambertMaterial, PlaneGeometry } from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { workshopFraction } from "../plaza";
 import { font, text } from "../voxel/news";
 import { SITE_BOARD, WORKSHOP_NAME } from "./buildings";
 
@@ -9,21 +10,22 @@ import { SITE_BOARD, WORKSHOP_NAME } from "./buildings";
 // 幅 width に収まるまで、横に縮めて真ん中に書く。
 const centered = (g: CanvasRenderingContext2D, s: string, y: number, width: number) => g.fillText(s, g.canvas.width / 2, y, width);
 
-// 工房の屋根の看板。ギルドの名前と、PJ のギルドなら次の段までの棒（2 次元の町の client/src/buildings.ts と同じ数え方）。
+// 工房の屋根の看板。ギルドの名前と、PJ のギルドなら建ち終わるまでの棒。
 export function workshopLabel(shop: Workshop): Mesh<PlaneGeometry, MeshLambertMaterial> {
   const { width, height, at } = WORKSHOP_NAME;
+  const fraction = workshopFraction(shop);
   const map = text(400, 112, g => {
     g.fillStyle = colorHex("wood-deep");
     g.fillRect(0, 0, 400, 112);
     g.fillStyle = colorHex("cream-light");
     g.font = font(700, 62);
     g.textAlign = "center";
-    centered(g, shop.name, shop.kind === "PJ" ? 70 : 78, 372);
-    if (shop.kind !== "PJ") return;
+    centered(g, shop.name, fraction === undefined ? 78 : 70, 372);
+    if (fraction === undefined) return;
     g.fillStyle = colorHex("ink-deep");
     g.fillRect(60, 90, 280, 10);
     g.fillStyle = colorHex("jade");
-    g.fillRect(60, 90, (280 * (shop.stage - 1 + shop.progress / 10)) / 2, 10);
+    g.fillRect(60, 90, 280 * fraction, 10);
   });
   const mesh = new Mesh(new PlaneGeometry(width, height), new MeshLambertMaterial({ map }));
   if (import.meta.env.DEV) mesh.userData.workshop = { plot: shop.plot, name: shop.name, stage: shop.stage };

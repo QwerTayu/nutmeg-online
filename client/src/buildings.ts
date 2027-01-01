@@ -1,3 +1,4 @@
+import { workshopFraction } from "./plaza";
 import furniture from "./furniture.json";
 import { workshopLayout, isWestWorkshop, OUTDOOR, type Workshop } from "@nutmeg/shared";
 import type Phaser from "phaser";
@@ -41,9 +42,10 @@ export function drawWorkshop(scene: Phaser.Scene, box: Box, shop: Workshop) {
     resolution: canvasPxPerTownPx(),
   }).setOrigin(0.5, 0.5);
   label.setScale(Math.min(1, 66 / label.width), Math.min(1, 15 / label.height));
-  if (shop.kind === "PJ") {
+  const fraction = workshopFraction(shop);
+  if (fraction !== undefined) {
     house.fillStyle(0x000000, 0.55).fillRect(18,-3,28,2);
-    house.fillStyle(0x7fd17f).fillRect(18,-3,28 * (shop.stage - 1 + shop.progress / 10) / 2,2);
+    house.fillStyle(0x7fd17f).fillRect(18,-3,28 * fraction,2);
   }
   return { house, label, stage: shop.stage };
 }
