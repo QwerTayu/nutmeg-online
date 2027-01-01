@@ -74,10 +74,13 @@ export function partOf(data: ReturnType<typeof scenery>["land"], unlit = false) 
   return part;
 }
 
+// 空と遠景は、押した所や、人の手前にある物を探すときに見ない（Raycaster が当たりを調べない）。10 万の三角形を、押すたびに調べてしまう。
+const behind = <T extends Mesh>(part: T): T => Object.assign(part, { raycast: () => {} });
+
 export type Backdrop = ReturnType<typeof backdrop>;
 export function backdrop(light = NOON) {
   const { sky, shine: shineSky } = dome(), fog = new Fog(0, 800, 5600);
-  const parts: Mesh<BufferGeometry, MeshBasicMaterial | MeshLambertMaterial | ShaderMaterial>[] = [sky];
+  const parts: Mesh<BufferGeometry, MeshBasicMaterial | MeshLambertMaterial | ShaderMaterial>[] = [behind(sky)];
   let clouds: MeshBasicMaterial | undefined;
   // 時刻の光にする。山は、町と同じ光を受ける。雲は光を受けない材質なので、色を昼との比で替える。
   function shine(next: Light) {
@@ -96,7 +99,7 @@ export function backdrop(light = NOON) {
       const puffs = partOf(packed.clouds, true);
       clouds = puffs.material as MeshBasicMaterial;
       shine(light);
-      parts.push(partOf(packed.land), puffs);
+      parts.push(behind(partOf(packed.land)), behind(puffs));
     },
     dispose() {
       for (const part of parts) {

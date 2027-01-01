@@ -660,6 +660,8 @@ export class Town3D {
       if (part instanceof Mesh && !(part instanceof InstancedMesh || part instanceof BatchedMesh) && !(part.material as Material).transparent) solid.push(part);
     });
     caster.setFromCamera(at, camera);
+    // 自分の目線だけで描く面も、手前の壁に数える。
+    caster.layers.mask = camera.layers.mask;
     caster.far = ground?.distanceTo(camera.position) ?? camera.far;
     const wall = caster.intersectObjects(solid, false).find(({ point }) => point.y > (relief?.at(point.x, point.z) ?? 0) + ABOVE_GROUND)?.point;
     if (wall === undefined) {

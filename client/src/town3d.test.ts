@@ -1,8 +1,11 @@
 import { type MapId, OUTDOOR, type Placed, TOWN, type Tile, type TownMap, mapOf, standingAt, withBuildings } from "@nutmeg/shared";
-import { PerspectiveCamera, Scene, Vector3 } from "three";
+import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Raycaster, Scene, Vector3 } from "three";
 import { expect, test, vi } from "vitest";
 import { Eyes } from "./eyes3d/eyes";
 import { Town3D } from "./town3d";
+import { EYES_LAYER } from "./town3d-world/scatter";
+import { feetAt } from "./town3d-world/relief";
+import { EYE_HEIGHT } from "./view3d";
 
 // 自分の目線と、歩く操作・扉の出入りのつなぎ。DOM と WebGL の要る所は、何もしない物に置き換える。
 
@@ -67,4 +70,35 @@ test("回していた矢印が、上からの見え方で歩く向きに替わ�
   keys.sync.mockImplementation(() => screen.push({ x: 1, y: 0 }));
   screen.switchEyes();
   expect(walked).toEqual([{ x: 1, y: 0 }]);
+});
+
+// 目線で、map の from に立って、scene の中の点 to を押したときに、歩こうとするマス。歩かなければ undefined。
+function presser(map: TownMap, scene: Scene) {
+  const camera = new PerspectiveCamera(74, 1, 2, 9000), walked: Tile[] = [];
+  camera.layers.enable(EYES_LAYER);
+  const screen = Object.assign(Object.create(Town3D.prototype), {
+    here: map, scene, camera, caster: new Raycaster(), town: { layout: TOWN }, world: { reliefFrom: () => undefined },
+    renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 400, height: 400 }) } },
+    walkTo: (tile: Tile) => { walked.push(tile); },
+  }) as unknown as { walkAhead(event: { clientX: number; clientY: number }): void };
+  return (from: Tile, to: Vector3): Tile | undefined => {
+    camera.position.copy(feetAt(map.id, from)).y += EYE_HEIGHT;
+    camera.lookAt(to);
+    camera.updateMatrixWorld();
+    walked.length = 0;
+    screen.walkAhead({ clientX: 200, clientY: 200 });
+    return walked[0];
+  };
+}
+
+test("目線で地面を押すと歩く。手前に壁があれば歩かない。目線だけで描く面も、壁に数える", () => {
+  const scene = new Scene(), wall = new Mesh(new BoxGeometry(200, 60, 2), new MeshBasicMaterial()), press = presser(OUTDOOR, scene);
+  const from = { x: 28, y: 26 }, to = { x: 28, y: 30 }, ground = feetAt(OUTDOOR.id, to);
+  expect(press(from, ground)).toEqual(to);
+  wall.position.copy(feetAt(OUTDOOR.id, { x: 28, y: 28 })).y += 30;
+  scene.add(wall);
+  scene.updateMatrixWorld(true);
+  expect(press(from, ground)).toBeUndefined();
+  wall.layers.set(EYES_LAYER);
+  expect(press(from, ground)).toBeUndefined();
 });

@@ -1,4 +1,4 @@
-import { PerspectiveCamera, Scene, Vector3, type WebGLRenderer } from "three";
+import { PerspectiveCamera, Raycaster, Scene, Vector3, type WebGLRenderer } from "three";
 import { expect, test, vi } from "vitest";
 import { NOON, daylight, hazeOf } from "../daylight";
 import { scenery } from "../lookout3d/scenery";
@@ -31,4 +31,16 @@ test("空と遠景は初めに 1 回だけ作り、あとは出し入れだけ�
   const night = daylight(new Date("2026-06-21T13:00:00Z").getTime());
   horizon.shine(night);
   expect(horizon.show(true, eye)!.color.getHexString()).toBe(hazeOf(night).getHexString());
+});
+
+test("空と遠景は、押した所を探す光線に当たらない", () => {
+  const scene = new Scene(), horizon = new Horizon(scene, { compile() {} } as unknown as WebGLRenderer, new PerspectiveCamera()), eye = new Vector3(500, 24, 500);
+  horizon.prepare(scenery(), NOON);
+  horizon.show(true, eye);
+  scene.updateMatrixWorld(true);
+  const ray = new Raycaster();
+  for (const [x, y, z] of [[0, 1, 0], [1, 0.1, 0], [0, 0.02, -1], [-1, -0.1, 0.3]] as const) {
+    ray.set(eye, new Vector3(x, y, z).normalize());
+    expect(ray.intersectObject(scene, true)).toEqual([]);
+  }
 });

@@ -302,6 +302,8 @@ export class People {
     // だれも映っていない（画面の大きさが 0 のあいだも）。
     if (this.badges.length === 0) return null;
     caster.far = Infinity;
+    // 自分の目線だけで描く面にも隠れる。
+    caster.layers.mask = camera.layers.mask;
     caster.setFromCamera(new Vector2((x / size.width) * 2 - 1, 1 - (y / size.height) * 2), camera);
     const hit = crowd.at(caster);
     if (hit === null) return null;
