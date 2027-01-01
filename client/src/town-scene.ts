@@ -5,6 +5,8 @@ import { drawMarket } from "./market";
 import { drawArena } from "./arena";
 import { drawTavern } from "./tavern";
 import { avatarIcon } from "./avatar";
+import { picture } from "./lookout3d/picture";
+import { upstairs } from "./lookout3d/controls";
 import { listenForWalk, keyPath, tapPath } from "./keys";
 import {
   type Lot,
@@ -69,6 +71,7 @@ type Avatar = {
 type Talking = { readonly avatar: Avatar; readonly x: number; readonly column: TalkColumn; readonly bubble: boolean; readonly stamp: boolean };
 
 export class TownScene extends Phaser.Scene {
+  private top: ReturnType<typeof picture> | undefined;
   private readonly town: TownConnection;
   private readonly minimap = new Minimap(tile => {
     if (this.me(this.town.serverNow())?.map !== OUTDOOR.id) return false;
@@ -113,9 +116,14 @@ export class TownScene extends Phaser.Scene {
       const x = this.scale.transformX(event.pageX);
       const y = this.scale.transformY(event.pageY);
       return !!this.monitor?.holds(this.cameras.main.getWorldPoint(x, y));
-    });
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, removeKeys);
-    this.events.once(Phaser.Scenes.Events.DESTROY, removeKeys);
+    }, () => !!this.top);
+    const stop = () => {
+      removeKeys();
+      this.top?.dispose();
+      this.top = undefined;
+    };
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, stop);
+    this.events.once(Phaser.Scenes.Events.DESTROY, stop);
     // タイルを拡大するので、となりのタイルの色がにじまないように、近いピクセルをそのまま使う。
     this.textures.get("tiles").setFilter(Phaser.Textures.FilterMode.NEAREST);
     for (const map of TOWN.maps.values()) this.drawMap(map);
@@ -130,6 +138,7 @@ export class TownScene extends Phaser.Scene {
 
     // モニターの上で押したら、歩かずに、指（マウス）を離すまで縦の動きでモニターの文を送る。ほかのところなら、そのマスまで歩く。
     this.input.on("pointerdown", (pointer: Phaser.Input.Pointer) => {
+      if (this.top) return;
       const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y);
       if (this.monitor?.holds(world)) {
         this.monitorDrag = { pointerId: pointer.id, y: pointer.y };
@@ -245,11 +254,11 @@ export class TownScene extends Phaser.Scene {
         return { map: me.map, tile, area: region.name, bgm: region.bgm };
       };
       const workshopSigns: TownScreen["workshopSigns"] = () => this.shops.map(s => [s.label.text, s.stage]);
-      Object.assign(window, { workshopSigns, avatarsOnScreen, plazaOnScreen } satisfies TownScreen, { tileOnScreen, whereAmI, arrivalOnScreen });
+      Object.assign(window, { workshopSigns, avatarsOnScreen, plazaOnScreen } satisfies TownScreen, { tileOnScreen, whereAmI, arrivalOnScreen, lookoutYaw: () => this.top?.yaw() });
     }
   }
 
-  override update(): void {
+  override update(_time: number, delta: number): void {
     if (this.continueAt && this.town.serverNow() >= this.continueAt.time) this.walkByKey(this.continueAt.step);
     if (this.drawnShops !== this.town.workshops) {
       this.drawnShops = this.town.workshops;
@@ -291,6 +300,10 @@ export class TownScene extends Phaser.Scene {
     this.sail(me, now);
     this.minimap.show(this.town.members, this.town.you, now);
     const origin = this.originOf(this.here.id);
+    if (this.top) {
+      this.top.frame(delta);
+      this.top.talk(upstairs(this.town, now), this.town.said, now);
+    }
     const view = this.cameras.main.worldView;
     // 名前の札の上に吹き出しを、その上にスタンプを出す。吹き出しがなければ、スタンプは札のすぐ上。
     // 1 人の吹き出しとスタンプを 1 つの列にし、近くの人の列と重なれば、あとから出た列を上に積む。
@@ -300,7 +313,7 @@ export class TownScene extends Phaser.Scene {
       const { memberId } = presence;
       const avatar = this.avatars.get(memberId) ?? this.addAvatar(presence);
       const placed = settle(this.town.layout, presence, now);
-      const shown = placed.map === this.here.id;
+      const shown = !this.top && placed.map === this.here.id;
       avatar.body.setVisible(shown);
       avatar.icon?.setVisible(shown);
       avatar.label.setVisible(shown);
@@ -409,8 +422,16 @@ export class TownScene extends Phaser.Scene {
 
   // 扉をくぐって、ほかのマップに移った。カメラをそのマップに合わせ、暗いところから明るくする。
   private enter(map: TownMap): void {
+    this.top?.dispose();
+    this.top = undefined;
     this.here = map;
     this.frame();
+    if (map.id === "belfry-top") {
+      this.monitorDrag = null;
+      this.continueAt = undefined;
+      this.top = picture(this.game.canvas.parentElement!, () => this.walkTo({ x: 0, y: 1 }));
+      return;
+    }
     const { red, green, blue } = Phaser.Display.Color.ValueToColor(roleHex("surface-well"));
     this.cameras.main.fadeIn(ENTER_FADE_MS, red, green, blue);
   }
@@ -593,7 +614,7 @@ export class TownScene extends Phaser.Scene {
     this.continueAt = undefined;
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (!me || (this.arrival && !this.arrival.landed)) return;
+    if (!me || me.map === "belfry-top" || (this.arrival && !this.arrival.landed)) return;
     const map = mapOf(this.town.layout, me.map), start = routePoint(map, me.motion, now, step ? "nearest" : "ahead");
     const { path, more } = step ? keyPath(map, start, step)
       : { path: [start] as const, more: false };
@@ -607,7 +628,7 @@ export class TownScene extends Phaser.Scene {
   private walkTo(tapped: Tile): void {
     const now = this.town.serverNow();
     const me = this.me(now);
-    if (me === undefined || (this.arrival !== null && !this.arrival.landed)) return;
+    if (me === undefined || me.map !== this.here.id || (this.arrival !== null && !this.arrival.landed)) return;
     const map = mapOf(this.town.layout, me.map);
     // 壁の上や、行けないマスをタップしたときは、歩かない。
     const path = tapPath(map, routePoint(map, me.motion, now), tapTarget(map, tapped));
