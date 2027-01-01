@@ -76,12 +76,14 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
     },
     options,
   );
+  // ジョイスティック（client/src/stick.ts）と同じく、ほかの欄を開いている間は、なぞっても動かさない。
+  const blocked = () => !ready() || keysBlocked() || document.querySelector(".audio-panel:not([hidden])");
   let last: PointerEvent | undefined;
   surface.classList.add("lookout-drag");
   surface.addEventListener(
     "pointerdown",
     (e) => {
-      if (last || e.button !== 0 || !ready()) return;
+      if (last || e.button !== 0 || blocked()) return;
       surface.setPointerCapture(e.pointerId);
       motion.stop();
       last = e;
@@ -92,6 +94,7 @@ export function controls(surface: HTMLElement, degrees: () => number, down: () =
     "pointermove",
     (e) => {
       if (last?.pointerId !== e.pointerId) return;
+      if (blocked()) return end(e);
       motion.drag(e.clientX - last.clientX, e.clientY - last.clientY, e.timeStamp - last.timeStamp, degrees());
       last = e;
     },

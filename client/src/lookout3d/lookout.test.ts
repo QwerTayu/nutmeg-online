@@ -249,3 +249,21 @@ test("見晴らし台でも広場の掲示板は出したままにし、押し�
   show("town");
   expect(display.holds(press)).toBe(true);
 });
+
+test.each(["#menu", "#online-list", "#palette", ".audio-panel"])("%s を開いている間は、なぞっても向きが変わらない", panel => {
+  const { opened, point, drag } = page(), surface = new El();
+  const ui = controls(surface as unknown as HTMLElement, () => 0.1, nothing);
+  opened.panel = panel;
+  drag(surface);
+  expect(ui.frame(16).yaw).toBe(180);
+  // なぞっている途中で開いたときも、そこで止まる。
+  opened.panel = "";
+  point(surface, "pointerdown", 100, 300);
+  opened.panel = panel;
+  point(surface, "pointermove", 200, 320);
+  opened.panel = "";
+  point(surface, "pointermove", 300, 340);
+  expect(ui.frame(16).yaw).toBe(180);
+  drag(surface, 400);
+  expect(ui.frame(16).yaw).toBe(170);
+});
