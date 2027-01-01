@@ -113,6 +113,7 @@ const STRUCTURES = [
 const ROADS: readonly Rect[] = [
   // 大通り。水辺の上を東西に通る。
   { x: 1, y: 27, width: 48, height: 2 },
+  { x: 38, y: 22, width: 1, height: 5 },
   // 丘の道。
   { x: 1, y: 12, width: 48, height: 2 },
   // 広場から丘へ上る道。
@@ -156,7 +157,6 @@ const LOTS: readonly Lot[] = [
 const OFFICE_DOOR: Tile = { x: 26, y: 35 };
 const GROVES: readonly Rect[] = [
   { x: 2, y: 15, width: 4, height: 3 },
-  { x: 36, y: 23, width: 4, height: 3 },
   { x: 31, y: 31, width: 3, height: 3 },
   { x: 8, y: 15, width: 3, height: 2 },
 ];
