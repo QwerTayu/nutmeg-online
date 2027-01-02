@@ -234,6 +234,7 @@ async function run(port: number): Promise<void> {
   // そのたびに「ログアウト」が下にずれるので、読み終わるのを待ってから位置を測って押す。待たずに押すと、ずれる前の位置
   // （「通知」の見出し）を押し、ページが読み直されない。
   check(await other.waitFor(MENU_LOADED), "「メニュー」を開くと、切り替えの値を読み終える");
+  await other.evaluate('document.querySelector("#logout").scrollIntoView({ block: "nearest" })');
   await other.loading(() => other.click("#logout"));
   check(await other.waitFor(LOGIN_ONLY), "「メニュー」を開いて「ログアウト」を押すと、「GitHub でログイン」のボタンだけが出る");
   const { cookies } = (await other.send("Network.getCookies", { urls: [PAGE_URL] })) as { cookies: { name: string }[] };

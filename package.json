@@ -24,6 +24,7 @@
     "check:belfry": "node scripts/check-belfry.ts",
     "check:halls": "node scripts/check-halls.ts",
     "check:daylight": "node scripts/check-daylight.ts",
+    "check:looks": "node scripts/check-looks.ts",
     "check:eyes": "node scripts/check-eyes.ts",
     "check:town3d": "node scripts/check-town3d.ts",
     "check:walk": "pnpm --filter @nutmeg/scripts check:walk",
