@@ -314,7 +314,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
         w = innerWidth,
         h = innerHeight,
         r = Math.min(devicePixelRatio, 2);
-      if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) {
+      if (canvas.width !== Math.floor(w * r) || canvas.height !== Math.floor(h * r)) {
         renderer.setPixelRatio(r);
         renderer.setSize(w, h, false);
       }
