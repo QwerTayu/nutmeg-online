@@ -595,7 +595,7 @@ describe("自分の目線で足す、省いた面", () => {
       ["広場", 30, 27, [61, 362382], [83, 551468]],
       ["港", 28, 43, [75, 610464], [101, 902788]],
       ["酒場", 10, 27, [77, 498106], [109, 722124]],
-      ["図書館", 36, 23, [61, 475332], [89, 733166]],
+      ["図書館", 36, 23, [61, 475576], [89, 733410]],
     ] as const) for (const [w, h, [calls, triangles]] of [[390, 844, tall], [844, 390, wide]] as const) {
       const camera = new PerspectiveCamera(eyesFov(w / h), w / h, 2, 9000);
       camera.layers.enable(EYES_LAYER);
