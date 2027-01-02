@@ -87,6 +87,13 @@ async function verify(page: Page, witness: Page) {
       `${width}×${height} で欄が収まる`,
     );
     if (shots) await page.screenshot(`${shots}/looks-${width}.png`, width, height);
+    if (width === 844) {
+      // iPhone を横にしたときの、左の切り欠きと下の線。
+      await page.send("Emulation.setSafeAreaInsetsOverride", { insets: { left: 59, right: 59, bottom: 21 } });
+      const gaps = await page.evaluate<number[]>('[document.querySelector("#undo").getBoundingClientRect().left, innerWidth - document.querySelector("#go").getBoundingClientRect().right, innerHeight - document.querySelector("#go").getBoundingClientRect().bottom]');
+      check(gaps[0]! >= 59 && gaps[1]! >= 59 && gaps[2]! >= 21, "横向きの iPhone で、ボタンが切り欠きと下の線を避ける", gaps);
+      await page.send("Emulation.setSafeAreaInsetsOverride", { insets: {} });
+    }
   }
   // 初回の保存だけ通信の失敗にする。押し直しは D1 まで通す。
   await page.evaluate(`(() => {
