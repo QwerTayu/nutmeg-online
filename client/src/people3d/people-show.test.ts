@@ -1,11 +1,12 @@
-import { DAYLIGHT, type MemberId, type Motion, OUTDOOR, type Presence, TOWN } from "@nutmeg/shared";
+import { parseLook, DAYLIGHT, type MemberId, type Motion, OUTDOOR, type Presence, TOWN } from "@nutmeg/shared";
 import { BoxGeometry, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Vector3 } from "three";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { TownConnection } from "../connection";
+import { TownConnection } from "../connection";
 import { worldOf } from "../view3d";
 import { dice, lookOf } from "./look";
 import { pose } from "./motion";
 import { TAP_SHOWN_MS } from "./naming";
+import { Crowd } from "./crowd";
 import { People } from "./people";
 import { build } from "./rig";
 
@@ -305,4 +306,29 @@ describe("自分の目線", () => {
     expect([people.headOf(you), people.headOf(far)?.onScreen]).toEqual([null, true]);
     expect(people.drawn().map(({ memberId }) => memberId)).toEqual([near, far]);
   });
+});
+
+test("着替えの知らせで古い体だけを外し、1 フレームに 1 人ずつ替える", () => {
+  const motion = { path: [{ x: 20, y: 20 }], startedAt: 0, speed: 4 } as const;
+  const members = new Map([id, "2" as MemberId].map(memberId => [memberId, { memberId, name: "octocat", map: OUTDOOR.id, motion }]));
+  const town = Object.assign(Object.create(TownConnection.prototype), { members, you: id, layout: TOWN });
+  const people = new People(undefined as unknown as HTMLElement, new EventTarget() as HTMLCanvasElement, new Scene(), town);
+  people.show(OUTDOOR, 0);
+  people.show(OUTDOOR, 10);
+  const remove = vi.spyOn(Crowd.prototype, "remove"), add = vi.spyOn(Crowd.prototype, "add");
+  try {
+    const look = parseLook("22535387365")!;
+    for (const memberId of members.keys()) town.receive({ t: "dressed", memberId, look });
+    people.show(OUTDOOR, 20);
+    expect(people.drawn().map(p => p.look)).toEqual([look, undefined]);
+    people.show(OUTDOOR, 30);
+    people.show(OUTDOOR, 40);
+    expect(people.drawn().map(p => p.look)).toEqual([look, look]);
+    expect(remove).toHaveBeenCalledTimes(2);
+    expect(add).toHaveBeenCalledTimes(2);
+    expect(add.mock.calls[0]![0].parts.some(part => part.joint === "earL")).toBe(true);
+  } finally {
+    remove.mockRestore();
+    add.mockRestore();
+  }
 });

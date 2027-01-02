@@ -1,4 +1,5 @@
 import {
+  decodeLook,
   type MapId,
   type MemberId,
   type Motion,
@@ -29,7 +30,7 @@ import { stickDirection } from "../stick";
 import { feetAt, slopeAt } from "../town3d-world/relief";
 import { VOXELS } from "../view3d";
 import { Crowd } from "./crowd";
-import { dice, lookOf } from "./look";
+import { appearance, dice, lookOf } from "./look";
 import { type Gait, pose } from "./motion";
 import { ICON_SIZE, NAMEPLATE_HEIGHT, Nameplate, nameplateLayer } from "./nameplate";
 import { type Badge, LEVEL, type Naming, badgeAt, levelOf } from "./naming";
@@ -74,6 +75,7 @@ type Person = {
   readonly seed: number;
   // 住人の形。初めて同じマップに来たときに組み立てる。
   figure: Figure | undefined;
+  look?: Presence["look"];
   // 自分と同じマップにいるか。
   here: boolean;
   readonly feet: Vector3;
@@ -174,9 +176,9 @@ export class People {
         continue;
       }
       this.move(person, map, motion, now, seconds, aboard);
+      if (!person.figure || person.look !== presence.look) waiting.push(presence.memberId);
       if (person.figure && this.touches(person.feet)) this.crowd.hide(person.figure);
       else if (person.figure) this.draw(person, now, seconds);
-      else waiting.push(presence.memberId);
       person.plate.showName(presence.name);
       const { voice } = this.town;
       person.plate.showMic(voice && !presence.bot ? voice.speakers.some((s) => s.memberId === presence.memberId) : undefined);
@@ -185,11 +187,14 @@ export class People {
     const next = waiting.find((memberId) => memberId === you) ?? waiting[0];
     const person = next && this.people.get(next);
     if (person) {
-      person.figure = build(lookOf(next));
+      if (person.figure) this.crowd.remove(person.figure);
+      person.look = members.get(next)?.look;
+      person.figure = build(person.look ? appearance(decodeLook(person.look)) : lookOf(next));
       this.crowd.add(person.figure);
       // なじませる前の姿勢がないので、はじめから今の姿勢にする。
       person.gaitSeconds = GAIT_SECONDS;
-      this.draw(person, now, 0);
+      if (this.touches(person.feet)) this.crowd.hide(person.figure);
+      else this.draw(person, now, 0);
     }
     const me = you === null ? undefined : this.people.get(you);
     this.ring.visible = me !== undefined && this.within === undefined;
@@ -260,8 +265,8 @@ export class People {
 
   // 確かめるスクリプト（scripts/check-town3d.ts）が読む、同じマップにいる人の姿と札。
   drawn() {
-    return [...this.people].filter(([, { here }]) => here).map(([memberId, { plate, figure, gait, facing, head, feet }]) => ({
-      memberId, gait, facing, head,
+    return [...this.people].filter(([, { here }]) => here).map(([memberId, { plate, figure, look, gait, facing, head, feet }]) => ({
+      memberId, look, gait, facing, head,
       // 足元の場所（3D の町の点）。
       feet: feet.toArray(),
       // 足の振り（ラジアン）。まだ組み立てていなければ null。
