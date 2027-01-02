@@ -252,6 +252,11 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       e.preventDefault();
       cancel();
     };
+    // 画面を触る前の Escape や、続けて押した Escape では、ブラウザは cancel を断らせずに閉じる。
+    dialog.onclose = () => {
+      if (first || leaving) dialog.showModal();
+      else finish();
+    };
     go.onclick = async () => {
       if (leaving) return;
       leaving = go.disabled = true;
@@ -356,6 +361,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       window.loading.show();
       window.loading.set(PROGRESS.loaded);
     }
+    dialog.onclose = null;
     dialog.close();
     dialog.remove();
     const materials = new Set<THREE.Material>([material]);

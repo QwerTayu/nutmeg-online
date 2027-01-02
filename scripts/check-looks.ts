@@ -56,6 +56,8 @@ async function verify(page: Page, witness: Page) {
     "初回は町に入る前に選ぶ",
   );
   await key(page, "Escape", 27);
+  // ブラウザが閉じてしまっても、開き直す。
+  await sleep(300);
   check(
     await page.evaluate(`!!${opened} && document.querySelector("#tag span").textContent === "旅人"`),
     "初回は本人の名前が出て、閉じられない",
