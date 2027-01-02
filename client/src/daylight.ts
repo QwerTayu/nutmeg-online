@@ -26,7 +26,8 @@ const lightOf = (look: Look): Light => ({
   sun: new Vector3(...look.sun).normalize(),
   sea: [new Color(look.sea[0]), new Color(look.sea[1])],
 });
-const MORNING = lightOf(DAYLIGHT.morning), DUSK = lightOf(DAYLIGHT.dusk), NIGHT = lightOf(DAYLIGHT.night);
+export const MORNING = lightOf(DAYLIGHT.morning);
+const DUSK = lightOf(DAYLIGHT.dusk), NIGHT = lightOf(DAYLIGHT.night);
 // 昼の光。時刻が決まるまでと、時刻によらない絵に使う。
 export const NOON = lightOf(DAYLIGHT.day);
 

@@ -22,7 +22,7 @@ const cloudy = ({ skyC, hemi, keyC, key }: Light) => skyC.clone().multiplyScalar
 const CLOUDY_NOON = cloudy(NOON);
 
 // 空。見本（docs/design/voxel/src/air.js）のドームと同じ塗り方。地平線の色は霧の色にそろえる。
-function dome() {
+export function dome() {
   const u = {
     top: { value: new Color() },
     mid: { value: new Color() },

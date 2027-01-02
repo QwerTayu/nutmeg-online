@@ -1,7 +1,7 @@
 import type { Joint } from "./body";
 import type { Joints } from "./rig";
 
-// 住人の動き。見本の docs/design/voxel/src/motion.js を写したもの（手を振る動きは、まだ使わないので写していない）。
+// 住人の動き。見本の docs/design/voxel/src/motion.js を写したもの。
 // 止まっている間も、息・視線・耳・尻尾・裾を、それぞれ別の周期で動かす。
 
 export type Gait = "walk" | "idle";
@@ -16,7 +16,7 @@ const flick = (t: number, every: number, len: number, off = 0) => {
 
 // t 秒の姿勢にする。seed で、人ごとに周期をずらす。
 // reach は、今の姿勢から t 秒の姿勢までを、どれだけ詰めるか（1 なら、その姿勢にする）。歩き始めと止まるときに、手足が飛ばないようにする。
-export function pose(n: Joints, gait: Gait, t: number, seed: number, reach = 1): void {
+export function pose(n: Joints, gait: Gait | "wave", t: number, seed: number, reach = 1): void {
   const T = t + seed * 1.7;
   const rot = (joint: Joint, x = 0, y = 0, z = 0) => {
     const r = n[joint].rotation;
@@ -40,6 +40,11 @@ export function pose(n: Joints, gait: Gait, t: number, seed: number, reach = 1):
     rot("legL", -0.03, 0, 0.05); rot("legR", 0.06, 0, -0.05); rot("shinL", 0.03); rot("shinR", 0.03);
     rot("armL", 0.04 + b * 0.03, 0, 0.13 + b * 0.02); rot("armR", -0.02 + b * 0.03, 0, -0.13 - b * 0.02);
     rot("foreL", -0.16); rot("foreR", -0.2);
+    if (gait === "wave") {
+      rot("armR", -0.25, 0, -2.45 + wave(T, 0.9) * 0.08);
+      rot("foreR", 0, 0, 0.25 + wave(T, 1.9) * 0.38);
+      rot("head", -0.05, -0.12, 0.09);
+    }
   }
   n.hips.position.y += (hipY - n.hips.position.y) * reach;
   rot("flapL", walking ? 0.3 + step(-swing) * 0.3 : 0.05 + wave(T, 0.3) * 0.025, 0, 0.02);

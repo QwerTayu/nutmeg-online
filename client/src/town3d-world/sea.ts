@@ -57,6 +57,7 @@ export function sea(): Sea {
         float fr = pow(1.0 - clamp(normalize(cameraPosition - vW).y, 0.0, 1.0), 4.0); w = mix(w, u_sky, fr * 0.36);
         diffuseColor.rgb = w;`);
   };
+  material.addEventListener("dispose", () => u.shore.value.dispose());
   const mesh = new Mesh(new PlaneGeometry(14000, 14000).rotateX(-Math.PI / 2), material);
   mesh.position.set(SIZE / 2, WATER, SIZE / 2);
   mesh.receiveShadow = true;

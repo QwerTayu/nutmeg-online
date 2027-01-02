@@ -1,0 +1,299 @@
+dialog#creator {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: var(--nm-role-surface-panel);
+  color: var(--nm-role-text);
+  font: var(--nm-font-body)/1.5 var(--nm-font-family);
+  overflow: hidden;
+  &.departing {
+    opacity: 0;
+    transition: opacity var(--nm-motion-scene);
+  }
+  * {
+    box-sizing: border-box;
+    min-width: 0;
+  }
+  #tag span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #foot #cancel:not([hidden]) {
+    padding: 0 8px;
+  }
+  #foot #go {
+    white-space: nowrap;
+  }
+  [role="alert"] {
+    color: var(--nm-role-danger-text);
+    font-size: var(--nm-font-caption);
+  }
+  @media (max-width: 360px), (max-height: 520px) {
+    #foot #dice {
+      padding: 0 6px;
+    }
+    #dice svg {
+      display: none;
+    }
+    #foot button {
+      font-size: var(--nm-font-label);
+    }
+  }
+
+  canvas#view {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    touch-action: none;
+    cursor: grab;
+    outline-offset: -4px;
+  }
+  canvas#view:active {
+    cursor: grabbing;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    border: 0;
+    background: none;
+    padding: 0;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  :focus-visible {
+    outline: 3px solid var(--nm-role-focus);
+    outline-offset: 2px;
+  }
+  #tag {
+    position: fixed;
+    left: 0;
+    top: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--nm-role-surface-overlay);
+    border-radius: var(--nm-radius-control);
+    padding: 5px 12px 5px 6px;
+    font-size: var(--nm-font-label);
+    font-weight: 600;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  #tag svg {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--nm-role-focus);
+    color: var(--nm-role-text-on-accent);
+  }
+  #top {
+    position: fixed;
+    top: max(12px, env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    display: flex;
+    justify-content: space-between;
+    pointer-events: none;
+  }
+  #top button {
+    pointer-events: auto;
+    height: var(--nm-size-touch);
+    border-radius: var(--nm-radius-control);
+    background: var(--nm-role-surface-overlay);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 14px;
+    font-size: var(--nm-font-label);
+  }
+  #top button:disabled {
+    opacity: 0.45;
+    cursor: default;
+  }
+  #top svg {
+    width: 20px;
+    height: 20px;
+  }
+  #panel {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: var(--nm-role-surface-panel);
+    border-radius: var(--nm-radius-sheet) var(--nm-radius-sheet) 0 0;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px max(12px, env(safe-area-inset-bottom));
+    height: min(392px, 52%);
+  }
+  #tabs {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 4px;
+    background: var(--nm-role-surface-well);
+    border-radius: var(--nm-radius-panel);
+    padding: 4px;
+    flex: none;
+  }
+  #tabs button {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: var(--nm-size-primary);
+    border-radius: var(--nm-radius-control);
+    font-size: var(--nm-font-caption);
+    color: var(--nm-role-text-muted);
+  }
+  #tabs svg {
+    width: 24px;
+    height: 24px;
+  }
+  #tabs button[aria-selected="true"] {
+    background: var(--nm-role-accent);
+    color: var(--nm-role-text-on-accent);
+    font-weight: 700;
+  }
+  #body {
+    flex: 1;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 12px 2px;
+    scrollbar-width: thin;
+    scrollbar-color: var(--nm-role-surface-raised) transparent;
+  }
+  #body h2 {
+    font-size: var(--nm-font-label);
+    font-weight: 600;
+    color: var(--nm-role-text-muted);
+    margin: 0 0 6px;
+  }
+  #body section + section {
+    margin-top: 14px;
+  }
+  .pics {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+    gap: 8px;
+  }
+  .pics button {
+    background: var(--nm-role-surface-well);
+    border-radius: var(--nm-radius-control);
+    padding: 2px 2px 7px;
+    font-size: var(--nm-font-caption);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+  }
+  .pics canvas {
+    width: 100%;
+    aspect-ratio: 1;
+    display: block;
+  }
+  .pics button[aria-checked="true"],
+  .dots button[aria-checked="true"] i {
+    box-shadow: 0 0 0 3px var(--nm-role-accent);
+  }
+  .dots {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+  .dots button {
+    height: var(--nm-size-touch);
+    display: grid;
+    place-items: center;
+    border-radius: var(--nm-radius-control);
+  }
+  .dots i {
+    width: 34px;
+    height: 34px;
+    border-radius: var(--nm-radius-small);
+    overflow: hidden;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .dots b {
+    display: block;
+  }
+  #foot {
+    display: flex;
+    gap: 8px;
+    flex: none;
+    padding-top: 8px;
+  }
+  #foot button {
+    height: var(--nm-size-primary);
+    border-radius: var(--nm-radius-panel);
+    font-weight: 700;
+  }
+  #dice {
+    background: var(--nm-role-surface-raised);
+    padding: 0 16px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  #dice svg {
+    width: 22px;
+    height: 22px;
+  }
+  #go {
+    flex: 1;
+    background: var(--nm-role-accent);
+    color: var(--nm-role-text-on-accent);
+    font-size: var(--nm-font-body);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  @media (min-width: 760px) and (min-aspect-ratio: 1/1) {
+    #panel {
+      left: auto;
+      right: 20px;
+      top: 20px;
+      bottom: 20px;
+      width: 400px;
+      height: auto;
+      border-radius: var(--nm-radius-sheet);
+      padding: 12px 14px 14px;
+    }
+    #top {
+      right: 440px;
+      top: 20px;
+      left: 20px;
+    }
+  }
+  @media (max-height: 520px) and (orientation: landscape) {
+    #panel {
+      left: auto;
+      height: auto;
+      right: 0;
+      top: 0;
+      bottom: 0;
+      width: min(400px, 56%);
+      border-radius: var(--nm-radius-sheet) 0 0 var(--nm-radius-sheet);
+    }
+    #top {
+      right: calc(min(400px, 56%) + 12px);
+    }
+    #tabs button {
+      height: var(--nm-size-touch);
+    }
+    #foot button {
+      height: var(--nm-size-touch);
+    }
+  }
+}
