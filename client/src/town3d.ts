@@ -197,10 +197,10 @@ export class Town3D {
 
     // キーとジョイスティックの向きは、画面の上で見た向き。カメラを回した分だけ回して、地図の上の向きにする。
     // 掲示板に寄っている間は歩かない。寄ると「戻る」が出てフォーカスが移るので、そこで押したままのキーと指を離したことになる。
-    this.keys = listenForWalk(step => this.push(step), event => this.display.holds(event), () => !!this.top || this.display.reading,
+    this.keys = listenForWalk(step => this.push(step), event => this.display.holds(event), () => this.dressing || !!this.top || this.display.reading,
       { on: () => this.eyes.on, spin: by => { this.spin = by; } });
     this.checkLook = listenForLook(renderer.domElement, {
-      active: () => this.eyes.on && !this.top && !this.display.reading,
+      active: () => !this.dressing && this.eyes.on && !this.top && !this.display.reading,
       sweep: (dx, dy) => { this.yaw += this.eyes.sweep(dx, dy); },
       walks: event => !this.display.holds(event) && !this.display.onFace(event) && this.people.at(event) === null,
       tap: event => this.walkAhead(event),
@@ -288,7 +288,7 @@ export class Town3D {
     // 画面を回したときは、大きさが変わらなくても、切り欠きの分（safe-area）で欄の位置が変わる。
     window.addEventListener("resize", remeasure);
     const pace = new Pace();
-    this.renderer.setAnimationLoop(time => { if (pace.due(time, time < this.busyUntil ? MOVING : STILL)) this.frame(time); });
+    this.renderer.setAnimationLoop(time => { if (!this.dressing && pace.due(time, time < this.busyUntil ? MOVING : STILL)) this.frame(time); });
   }
 
   // カメラを 45 度の by 回分だけ回す。キーやジョイスティックを押したままなら、押している画面の向きに合わせて歩き直す。
@@ -345,6 +345,16 @@ export class Town3D {
     const { held, sent } = this;
     if (!this.eyes.on || held === undefined || this.parked || this.entering || performance.now() - this.sentAt < TURN_EVERY_MS) return;
     if (sent === undefined || headingFrom(angleOf(held) + this.yaw, sent) !== sent) this.walkHeld();
+  }
+
+  private dressing = false;
+
+  pauseForLook(paused: boolean): void {
+    this.dressing = paused;
+    if (paused) {
+      this.keys.release();
+      this.checkLook();
+    }
   }
 
   private frame(time: number): void {

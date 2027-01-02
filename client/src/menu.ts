@@ -93,7 +93,8 @@ export class Menu {
     document.getElementById("game")?.addEventListener("pointerdown", () => this.toggle(false));
     // 町にいる人の一覧を開いたら閉じる。
     document.getElementById("online")?.addEventListener("click", () => this.toggle(false));
-    // 自分の目線に切り替えたら閉じる。
+    // 姿を選ぶ画面を開いたときと、自分の目線に切り替えたときも閉じる。
+    document.getElementById("change-look")?.addEventListener("click", () => this.toggle(false));
     document.getElementById("eyes-menu")?.addEventListener("click", () => this.toggle(false));
   }
 

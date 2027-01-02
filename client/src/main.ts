@@ -1,3 +1,4 @@
+import { type MemberId } from "@nutmeg/shared";
 import { cameBefore, chooseFlat, choseFlat, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
@@ -57,12 +58,30 @@ function offerOther(in3d: boolean): void {
   });
 }
 
-const enter = async (): Promise<void> => {
+// 返事がないときも町には入れる。未選択だと分かったときだけ甲板を出す。
+async function needsLook(): Promise<boolean> {
+  try {
+    const response = await fetch("/auth/me/look", { signal: AbortSignal.timeout(5000) });
+    return response.ok && (await response.json())?.look === null;
+  } catch {
+    return false;
+  }
+}
+
+const enter = async (profile: { memberId: MemberId; name: string }, first: Promise<boolean>): Promise<void> => {
   // 読み込めなかったら、もう 1 回だけ試す。それでもだめなら、入れなくするのではなく、2D の町を出す。
   const loaded = (await loading3d) ?? (wants3d ? await load3d() : undefined);
   window.loading.set(PROGRESS.loaded);
   const renderer = loaded?.view3d.makeRenderer() ?? null;
   if (wants3d) rememberVisit(renderer !== null);
+  if (renderer && await first) {
+    try {
+      const { create } = await import("./creator3d/creator");
+      await create(profile, true);
+    } catch (error) {
+      console.error(error);
+    }
+  }
   const flat = renderer === null ? await import("./flat-game") : undefined;
   // 3D の町を描けなかった端末には、切り替えを出さない。
   if (renderer !== null || !wants3d) offerOther(wants3d);
@@ -105,7 +124,24 @@ const enter = async (): Promise<void> => {
   const parent = element("game", HTMLDivElement);
   if (loaded !== undefined && renderer !== null) {
     try {
-      new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground, window.loading);
+      const view = new loaded.view3d.Town3D(parent, renderer, town, onFrame, loaded.ground, window.loading);
+      const change = element("change-look", HTMLButtonElement);
+      change.hidden = false;
+      change.onclick = async () => {
+        change.disabled = true;
+        view.pauseForLook(true);
+        try {
+          const { create } = await import("./creator3d/creator");
+          await create(profile, false, town.members.get(profile.memberId)?.look);
+        } catch (error) {
+          console.error(error);
+          toast.show("姿を選ぶ画面を開けませんでした");
+        } finally {
+          view.pauseForLook(false);
+          change.disabled = false;
+          element("menu-button", HTMLButtonElement).focus({ preventScroll: true });
+        }
+      };
     } catch (error) {
       // 組み立ての途中で失敗すると、作りかけの画面が残る。読み直して、2D の町の画面で開く。
       console.error(error);
@@ -136,6 +172,7 @@ bindSpeechSettings();
 const me = await askMe();
 if (me?.ok) {
   if (wants3d) loading3d ??= load3d();
+  const first = wants3d ? needsLook() : Promise.resolve(false);
   window.loading.set(PROGRESS.loggedIn);
   try {
     const profile = await me.json();
@@ -143,7 +180,7 @@ if (me?.ok) {
     element("my-login", HTMLElement).textContent = "@" + profile.login;
     await welcome();
     if (wants3d) window.loading.show();
-    await enter();
+    await enter(profile, first);
   } catch {
     window.loading.end();
     element("startup-error", HTMLElement).textContent = "設定を読み込めません。読み直してください";
