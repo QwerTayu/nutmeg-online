@@ -112,7 +112,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
     leaving = false,
     leavable = !first;
   try {
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
     renderers.push(renderer);
     renderer.shadowMap.enabled = true;
     const camera = new THREE.PerspectiveCamera(30, 1, 4, 9000),
@@ -130,10 +130,8 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       scene.add(me.root);
     }
 
-    // 選択肢の絵。本人の今の姿に、その選択肢だけを当てはめて描く
-    const small = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
-    renderers.push(small);
-    small.setSize(176, 176, false);
+    // 選択肢の絵。本人の今の姿に、その選択肢だけを当てはめて描く。スマホは WebGL の数が限られるので、
+    // 大きい画面の左下を借りて描き、写してから、同じフレームの大きい絵で塗りつぶす。
     const eye = new THREE.PerspectiveCamera(24, 1, 4, 400);
     booth.add(new THREE.HemisphereLight(MORNING.skyC, MORNING.gnd, 2));
     const bulb = new THREE.DirectionalLight(MORNING.keyC, 2.7);
@@ -150,9 +148,15 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
         d = face ? 50 : near ? 60 : 104;
       eye.position.set(0, y + d * 0.16, d);
       eye.lookAt(0, y, 0);
-      small.render(booth, eye);
+      const side = 176 / renderer.getPixelRatio();
+      renderer.setViewport(0, 0, side, side);
+      renderer.setScissor(0, 0, side, side);
+      renderer.setScissorTest(true);
+      renderer.render(booth, eye);
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, innerWidth, innerHeight);
       c.getContext("2d")!.clearRect(0, 0, 176, 176);
-      c.getContext("2d")!.drawImage(small.domElement, 0, 0);
+      c.getContext("2d")!.drawImage(canvas, 0, canvas.height - 176, 176, 176, 0, 0, 176, 176);
       booth.remove(a.root);
       drop(a);
     }
@@ -352,6 +356,11 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       me.root.position.y = y;
       me.root.rotation.y = turn;
       if (!calm) tick(t);
+      const q = queue.shift();
+      if (q?.c.isConnected) {
+        shoot(q);
+        q.c.dataset.key = q.key;
+      }
       renderer.render(scene, camera);
       tip
         .set(0, look.species === "beast" && look.ear !== "dog" ? 43 : ["none", "goggles", "circlet"].includes(look.hat) ? 37 : 39, 0)
@@ -359,11 +368,6 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       const g = $("tag");
       g.style.maxWidth = Math.max(0, W - 24) + "px";
       g.style.transform = `translate(${Math.round(((tip.x + 1) / 2) * w - g.offsetWidth / 2)}px,${Math.max(64, Math.round(((1 - tip.y) / 2) * h - g.offsetHeight))}px)`;
-      const q = queue.shift();
-      if (q?.c.isConnected) {
-        shoot(q);
-        q.c.dataset.key = q.key;
-      }
     }
 
     document.body.append(dialog);

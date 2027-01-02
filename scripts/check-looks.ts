@@ -109,7 +109,7 @@ async function verify(page: Page, witness: Page) {
   await page.click("#go");
   await page.townReady();
   check(
-    await page.waitFor(`${gone} && window.contexts.length >= 3 && ${drawn}?.startsWith("22")`),
+    await page.waitFor(`${gone} && window.contexts.length === 2 && ${drawn}?.startsWith("22")`),
     "兎で上陸し、甲板の WebGL を手放した",
   );
   const original = await page.evaluate<string>(drawn);
