@@ -28,6 +28,7 @@ export const RAMPS = {
   "lime": ["#8b7d74", "#bfb09c", "#e2d8c4", "#faf4e6"],
   "bronze": ["#284d3a", "#3f7d6c", "#6fae95", "#a6d6bd"],
   "plum": ["#3d3352", "#64527f", "#8a76a8", "#bfaed2"],
+  "nutmeg": ["#fb5a2c", "#f6862f", "#f7ab1e", "#ffd000"],
   "pane": ["#353d54", "#466583", "#5f93b0", "#8fc3d6"],
   "glow": ["#e89c4a", "#f2c14e", "#ffd98a", "#f6f0e2"],
 };

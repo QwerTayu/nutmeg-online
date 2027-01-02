@@ -93,6 +93,7 @@
 |---|---|
 | `src/look.js`, `src/creator.js`, `src/deck.js` | 選択肢と文字列、作る画面、甲板と港の背景 |
 | `src/map.js`, `src/world.js`, `src/town.js` | 地図の写し、町の組み立て、町の画面 |
+| `src/crest.js` | 帆と旗に入れる NUTMEG のロゴ |
 | `src/kit.js`, `src/buildings.js`, `src/harbor.js` | 壁・窓・瓦などの部品、建物、船と港の小物 |
 | `src/air.js` | 空・海・光・灯り |
 | `src/body.js`, `src/outfits.js`, `src/rig.js`, `src/motion.js` | 骨格と顔と髪、衣装、組み立て、動き |

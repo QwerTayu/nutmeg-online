@@ -1,3 +1,4 @@
+import { SAIL_CREST, crest } from "../voxel/crest";
 import { Grid, type Paint, hash } from "../voxel/grid";
 import { iron, mod, q } from "../voxel/kit";
 
@@ -20,15 +21,14 @@ function hull(g: Grid, L: number, W: number, H: number, { sheer = 0, stripe = "s
   }
 }
 const mast = (g: Grid, x: number, z: number, y0: number, y1: number): Grid => g.box(x - 1, y0, z - 1, x + 1, y1, z + 1, (_, y) => (mod(y, 23) < 2 ? "rope:1.5" : "timber:1.75"));
-// 三角の帆。帆桁を斜めに架け、風をはらませる
-function lateen(g: Grid, x: number, z: number, y0: number, h: number, len: number, [a, b]: readonly [string, string], mark?: (u: number, v: number) => Paint): void {
+// 三角の帆。帆桁を斜めに架け、風をはらませる。mark は、面（0 は -x、1 は +x）・帆の前の端からの列・高さで、帆に描く紋の色を返す
+function lateen(g: Grid, x: number, z: number, y0: number, h: number, len: number, [a, b]: readonly [string, string], mark?: (side: number, i: number, y: number) => Paint): void {
   for (let i = 0; i <= len; i++) {
     const t = i / len, zz = z + Math.round((0.36 - t) * len), top = Math.round(y0 + h * (0.28 + 0.72 * t)), low = y0 + Math.round(t * 5);
     g.box(x + 1, top - 1, zz, x + 3, top + 1, zz, "timber:1.25");
     for (let y = low; y < top - 1; y++) {
       const belly = Math.round(Math.sin(((y - low) / (top - low)) * Math.PI) * Math.sin(t * Math.PI) * 3.4) * 3;
-      const c = mark?.(i - len * 0.62, y - y0 - h * 0.32);
-      g.box(x + 2 + belly, y, zz, x + 3 + belly, y, zz, c ?? (mod(Math.floor(i / 9), 2) ? a : b));
+      for (const side of [0, 1]) g.set(x + 2 + side + belly, y, zz, mark?.(side, i, y) ?? (mod(Math.floor(i / 9), 2) ? a : b));
     }
   }
 }
@@ -49,11 +49,9 @@ export function caravel(): Grid {
   }
   mast(g, 0, 8, 19, 150);
   mast(g, 0, -40, 40, 110);
-  const sun = (u: number, v: number): Paint => {
-    const d = Math.hypot(u, v);
-    return d < 8 ? "gold:2" : d < 14 && mod((Math.atan2(v, u) * 8) / Math.PI, 2) < 0.9 ? "red:2.5" : undefined;
-  };
-  lateen(g, 0, 8, 34, 104, 92, ["cream:2.25", "cream:2.75"], sun);
+  // 帆の両面に描く。裏から見ても N が裏返らないように、面ごとに左右を入れ替える。帆柱と後ろの帆に隠れにくい所に置く
+  const paint = crest(SAIL_CREST), mark = (side: number, i: number, y: number): Paint => paint(side ? i - 43 : 74 - i, 93 - y);
+  lateen(g, 0, 8, 34, 104, 92, ["cream:2.25", "cream:2.75"], mark);
   lateen(g, 0, -40, 54, 52, 44, ["cream:2.25", "cream:2.75"]);
   for (let i = 0; i < 20; i++) for (let y = 0; y < 7 - (i >> 2); y++) g.set(0, 162 - y - Math.round(Math.sin(i / 3)), 8 - i, y & 2 ? "cream:3" : "red:2");
   g.box(0, 150, 8, 0, 164, 8, "timber:1.25");

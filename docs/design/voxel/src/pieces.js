@@ -1,4 +1,5 @@
 // 町の物。どれも足元の真ん中が原点で、1 マス = 23 ボクセル。
+import { FLAG_CREST, crest } from "./crest.js";
 import { Grid, hash } from "./grid.js";
 
 const q = n => Math.round(n * 4) / 4;
@@ -158,10 +159,10 @@ export function belfry(stage) {
     g.box(-2, 158, -2, 1, 160, 1, "gold:1.5").box(-1, 161, -1, 0, 171, 0, "gold:1");
     // 風見は帆船
     g.box(-6, 164, 0, 6, 165, 0, "gold:2").box(-5, 163, 0, 4, 163, 0, "gold:1").box(-5, 167, 0, -2, 170, 0, "gold:2.5").box(1, 167, 0, 5, 169, 0, "gold:2");
-    // 片側だけの旗。先を二つに割る
-    for (let y = 22; y < 47; y++) for (let x = -21; x < -11; x++) if (!(y < 26 && Math.abs(x + 16) < 26 - y)) g.set(x, y, 24, `red:${x === -21 || x === -12 ? 1 : y > 44 ? 2.75 : 2}`);
-    g.box(-23, 47, 23, -10, 47, 24, "gold:1.5");
-    ["..gg..", ".g..g.", "..gg..", "gggggg", "..gg..", "g.gg.g", "gggggg", ".gggg."].forEach((row, r) => [...row].forEach((c, i) => c === "g" && g.set(-19 + i, 42 - r, 25, "gold:2")));
+    // ロゴの旗。扉にかからないように、左の壁の外へ少し出す。先を二つに割る
+    const logo = crest(FLAG_CREST);
+    for (let y = 21; y < 50; y++) for (let x = -28; x < -8; x++) if (!(y < 26 && Math.abs(x + 18.5) < 26 - y)) g.set(x, y, 24, logo(x + 27, 46 - y) ?? (x === -28 || x === -9 ? "red:2" : y > 47 ? "red:2.5" : "cream:2.75"));
+    g.box(-30, 50, 23, -7, 50, 24, "gold:1.5");
     g.box(14, 38, 23, 15, 39, 26, iron).box(13, 30, 24, 16, 37, 27, (x, y) => (y === 30 || y === 37 ? iron : "glow:1.5"));
     ivy(g, 22, 10, 8, 24, 23);
   } else if (stage < 4) scaffold(g, 30, Math.max(18, H - 28), H - 2);
