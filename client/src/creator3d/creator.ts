@@ -295,13 +295,19 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
         go.focus();
       }
     };
-    let dragX = 0;
+    let dragX = 0,
+      dragging: number | undefined;
     canvas.addEventListener("pointerdown", (e) => {
+      if (dragging !== undefined || e.button !== 0) return;
+      dragging = e.pointerId;
       canvas.setPointerCapture(e.pointerId);
       dragX = e.clientX;
     });
+    canvas.addEventListener("lostpointercapture", (e) => {
+      if (e.pointerId === dragging) dragging = undefined;
+    });
     canvas.addEventListener("pointermove", (e) => {
-      if (!canvas.hasPointerCapture(e.pointerId) || !e.buttons) return;
+      if (e.pointerId !== dragging) return;
       turn += (e.clientX - dragX) * 0.012;
       dragX = e.clientX;
     });
