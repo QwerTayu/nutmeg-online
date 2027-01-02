@@ -16,3 +16,4 @@ export * from "./walk";
 export * from "./voice";
 export { ARENA, arenaLevel } from "./arena";
 export { tables } from "./tavern";
+export * from "./look";
