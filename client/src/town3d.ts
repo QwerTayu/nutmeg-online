@@ -393,7 +393,7 @@ export class Town3D {
     eyes.advance(time, seconds, { ready: this.prepareEyes(), open: this.canSwitch, calm: this.calm.matches });
     // 押したままの左右の矢印を、切り替わった見え方の働きにする。
     this.keys.sync();
-    this.eyesSwitch.show(eyes.waiting ? "waiting" : eyes.wanted ? "eyes" : "above", this.canSwitch);
+    this.eyesSwitch.show(eyes.waiting ? "waiting" : eyes.wanted ? "eyes" : "above", this.canSwitch && !this.display.reading);
     if (eyes.on) {
       this.hideEyesHint ??= offerHint("eyes-hint", "左で歩く・右で見回す");
       this.yaw += this.spin * seconds * SPIN_SPEED;
@@ -503,6 +503,7 @@ export class Town3D {
       // 見晴らし台は、押したままのキーを聞かない。離しておかないと、降りたあとも歩くか回り続ける。
       this.keys.release();
       this.held = this.continueAt = undefined;
+      this.eyesSwitch.show(this.eyes.wanted ? "eyes" : "above", false);
       this.top = {
         since: time,
         ui: controls(canvas, () => this.camera.fov / Math.max(1, canvas.clientHeight), () => this.walkTo({ x: 0, y: 1 }), () => this.top?.view !== undefined),

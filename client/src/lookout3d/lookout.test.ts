@@ -259,7 +259,7 @@ test("見晴らし台に上がったら、押したままのキーを 1 回だ�
   page();
   const { town } = visitor(4), release = vi.fn();
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, keys: { ...keys, release }, display: { overlook: nothing, sail: nothing }, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
+    town, ...eyes(), keys: { ...keys, release }, display: { overlook: nothing, sail: nothing }, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
   }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void };
   for (const time of [0, 16]) screen.overlook(time, 0.016, { width: 390, height: 844 }, 0, undefined);
   expect(release).toHaveBeenCalledOnce();
@@ -272,7 +272,7 @@ test("見晴らし台にいる間に届いた速報も、広場の掲示板に�
     town, board: new Group(), closeUp: { drop: nothing }, news: { putAway: nothing, show: shown }, sign: { show: nothing }, people: { root: new Group() }, sail: nothing,
   });
   const screen = Object.assign(Object.create(Town3D.prototype), {
-    town, keys, display, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
+    town, ...eyes(), display, renderer: { domElement: new El() }, loading: { over: true }, minimap: { show: nothing }, rooms: { show: nothing }, world: { built: false },
   }) as { overlook(time: number, seconds: number, size: object, now: number, me: unknown): void };
   const frame = () => screen.overlook(0, 0.1, { width: 390, height: 844 }, 0, undefined);
   frame();

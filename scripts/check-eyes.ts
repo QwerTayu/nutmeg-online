@@ -128,12 +128,19 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
     }
     throw new Error("歩き終わらない");
   };
+  // 目線への切り替えを押す。指で使う画面では、メニューの中にある。
+  const press = async () => {
+    if (await shown("#eyes")) return page.click("#eyes");
+    await page.click("#menu-button");
+    await page.evaluate('document.querySelector("#eyes-menu").scrollIntoView()');
+    await page.click("#eyes-menu");
+  };
   const above = async () => {
-    if ((await eyes()).on) await page.click("#eyes");
+    if ((await eyes()).on) await press();
     check(await page.waitFor("town3d.eyes().share === 0 && town3d.yaw() === town3d.turns() * Math.PI / 4", 15_000), "上からの見え方に戻る");
   };
   const look = async () => {
-    await page.click("#eyes");
+    await press();
     check(await page.waitFor("town3d.eyes().share === 1", 15_000), "自分の目線になる", await eyes());
   };
   // 部屋の中で見え方を切り替え、その間の毎フレームの、カメラの高さと天井の出し入れを見る。天井がカメラの下に出ると、部屋がふたで隠れる。
@@ -149,7 +156,7 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
       watch();
       return true;
     })()`);
-    await page.click("#eyes");
+    await press();
     // 途中のコマ。
     if (shots) for (let i = 0; i < 4; i++) await photo(`${name}-${to}-${i}`);
     check(await page.waitFor(`town3d.eyes().share === ${to === "look" ? 1 : 0}`, 15_000), to === "look" ? "部屋の中で、自分の目線になる" : "部屋の中で、上からの見え方に戻る");
@@ -215,11 +222,21 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
   };
 
   // 切り替え
-  check(await shown("#eyes") && await shown("#turn-left") && await page.evaluate<boolean>('document.querySelector("#eyes").ariaLabel === "自分の目線にする"'), "回すボタンの並びに、目のボタンが出る");
+  check(!(await shown("#eyes")) && await shown("#turn-left"), "指で使う画面では、回すボタンの並びに目のボタンを出さない");
+  await page.click("#menu-button");
+  check(await shown("#eyes-menu"), "メニューに「自分の目線で見る」が出る");
+  await photo("menu");
+  await page.click("#menu-button");
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+  await page.resize({ ...TALL, deviceScaleFactor: 3, mobile: false });
+  check(await page.waitFor('!document.querySelector("#eyes").hidden && document.querySelector("#eyes-menu").hidden') && await page.evaluate<boolean>('document.querySelector("#eyes").ariaLabel === "自分の目線にする"'), "マウスで使う画面では、回すボタンの並びに目のボタンが出る");
+  await page.send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 2 });
+  await size(TALL);
+  check(await page.waitFor('document.querySelector("#eyes").hidden'), "指で使う画面に戻る");
   const before = { drawn: await drawn(), fog: await page.evaluate<string>("JSON.stringify([town3d.fog(), town3d.fov(), town3d.turns(), town3d.eyes().near, town3d.eyes().at])") };
   await photo("above");
   const started = Date.now();
-  await page.click("#eyes");
+  await press();
   check(await page.waitFor('((b) => town3d.eyes().share > 0 || (b.ariaLabel === "準備しています" && b.ariaDisabled === "true"))(document.querySelector("#eyes"))'), "用意ができるまで、ボタンは「準備しています」で、上からの見え方のまま");
   await photo("waiting");
   check(await page.waitFor("town3d.eyes().share === 1", 25_000), "用意ができると、自分の目線になる", await eyes());
@@ -464,7 +481,7 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
   // 夜。2 回目からは、案内を出さない
   await page.loading(() => page.send("Page.navigate", { url: townAt(url, NIGHT) }));
   await page.townReady();
-  await page.click("#eyes");
+  await press();
   check(await page.waitFor("town3d.eyes().share === 1", 25_000), "夜の町でも、自分の目線になる");
   check(!(await shown("#stick-hint")), "開き直しても、案内は 1 回だけ");
   await sleep(1500);
@@ -513,7 +530,7 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
   await photo("belfry-landing");
   await through("belfry-top", "見晴らし台への階段を上がる");
   check(await page.waitFor("lookoutYaw?.() === 180", 60_000), "見晴らし台に出て、南を向く", await where());
-  check(!(await shown("#eyes")), "見晴らし台では、切り替えのボタンを出さない");
+  check(!(await shown("#eyes")) && await page.evaluate<boolean>('document.querySelector("#eyes-menu").hidden'), "見晴らし台では、切り替えのボタンを出さない");
   await photo("belfry-top");
   await key("ArrowLeft", 50);
   check(await page.waitFor("lookoutYaw() === 135"), "見晴らし台の矢印キーは、今までどおり 45 度ずつ回す");
@@ -528,8 +545,8 @@ async function screen(port: number, shops: Awaited<ReturnType<typeof ahead>>): P
   await page.loading(() => page.send("Page.navigate", { url: townAt(url, DAY) }));
   if (await page.waitFor('document.querySelector("#welcome").open')) await page.click("#enter");
   check(await page.waitFor("window.loading.over && arrivalOnScreen?.()?.landed === false", 40_000), "船が見える");
-  check(!(await shown("#eyes")), "船で着く間は、切り替えのボタンを出さない");
-  check(await page.waitFor("!arrivalOnScreen()") && await page.waitFor('!document.querySelector("#eyes").hidden'), "降りると、切り替えのボタンが出る");
+  check(!(await shown("#eyes")) && await page.evaluate<boolean>('document.querySelector("#eyes-menu").hidden'), "船で着く間は、切り替えのボタンを出さない");
+  check(await page.waitFor("!arrivalOnScreen()") && await page.waitFor('!document.querySelector("#eyes-menu").hidden'), "降りると、メニューに切り替えのボタンが出る");
   await look();
   await photo("pier");
 }
