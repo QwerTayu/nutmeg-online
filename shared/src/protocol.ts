@@ -47,8 +47,8 @@ export type ServerMessage =
   // 活動 1 件で、設備が育ち、速報が出た。headline なら、画面の上にも速報を出す（PR のマージと、段が建ったとき）。
   | { readonly t: "workshops"; readonly workshops: Workshop[] }
   | { readonly t: "grew"; readonly workshops: Workshop[]; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
-  // voyage は、この人が港の船に乗ったときだけ付ける。同じ船の、前に乗った人も入っている。
   | { readonly t: "dressed"; readonly memberId: MemberId; readonly look: LookCode }
+  // voyage は、この人が港の船に乗ったときだけ付ける。同じ船の、前に乗った人も入っている。
   | { readonly t: "joined"; readonly presence: Presence; readonly voyage?: Voyage }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly decidedAt?: number; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }
