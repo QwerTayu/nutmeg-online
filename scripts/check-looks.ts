@@ -102,7 +102,7 @@ async function verify(page: Page, witness: Page) {
   await page.click("#go");
   check(
     await page.waitFor(
-      `!!${opened} && !!document.querySelector("#creator [role=alert]").textContent && !document.querySelector("#go").disabled`,
+      `!!${opened} && !!document.querySelector("#creator [role=alert]").textContent && !document.querySelector("#go").disabled && document.querySelector("#cancel").checkVisibility()`,
     ),
     "保存できなければ甲板でやり直せる",
   );
@@ -145,6 +145,19 @@ async function verify(page: Page, witness: Page) {
       "やめても姿は変わらず、町の WebGL だけ残る",
     );
   }
+  // 保存できないままでも、町には入れる。
+  localD1(`UPDATE members SET look=NULL WHERE github_id=${Number(me.id)}`);
+  await page.loading(() => page.send("Page.reload"));
+  check(await page.waitFor(`!!${opened}`, 30000), "選んでいない人に戻すと、また甲板が出る");
+  await page.evaluate(`(() => {
+    const send = window.fetch;
+    window.fetch = (path, init) => path === "/auth/me/look" && init?.method === "POST" ? Promise.resolve(new Response("", { status: 500 })) : send(path, init);
+  })()`);
+  await page.click("#go");
+  check(await page.waitFor('document.querySelector("#cancel")?.checkVisibility() && document.querySelector("#cancel").textContent === "あとで選ぶ"'), "保存できないと「あとで選ぶ」が出る");
+  await page.click("#cancel");
+  await page.townReady();
+  check(await page.evaluate(`!${opened} && !${drawn}`), "あとで選ぶと、選ばないまま町に入る");
   localD1(`UPDATE members SET look=NULL WHERE github_id=${Number(me.id)}`);
   await page.loading(() => page.send("Page.navigate", { url: new URL("/?town3d=0", url).href }));
   check(

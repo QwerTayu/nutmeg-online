@@ -13,6 +13,7 @@ import {
 import { build as rig, type Figure } from "../people3d/rig";
 import { pose } from "../people3d/motion";
 import { appearance as spec, initialLook, randomLook as random } from "../people3d/look";
+import { rememberVisit } from "../came-before";
 import { PROGRESS } from "../loading";
 import { MORNING } from "../daylight";
 import { deckScene } from "./deck";
@@ -86,6 +87,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
     calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   $("tag").querySelector("span")!.textContent = profile.name;
   $("cancel").hidden = first;
+  if (first) $("cancel").textContent = "あとで選ぶ";
   const go = $("go") as HTMLButtonElement,
     undo = $("undo") as HTMLButtonElement;
   if (!first) go.textContent = "この姿にする";
@@ -107,7 +109,8 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
     waveAt = -9,
     hop = -9,
     clock = 0,
-    leaving = false;
+    leaving = false,
+    leavable = !first;
   try {
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderers.push(renderer);
@@ -245,7 +248,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       finish = resolve;
     });
     function cancel() {
-      if (!first && !leaving) finish();
+      if (leavable && !leaving) finish();
     }
     $("cancel").onclick = cancel;
     dialog.oncancel = (e) => {
@@ -254,7 +257,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
     };
     // 画面を触る前の Escape や、続けて押した Escape では、ブラウザは cancel を断らせずに閉じる。
     dialog.onclose = () => {
-      if (first || leaving) dialog.showModal();
+      if (!leavable || leaving) dialog.showModal();
       else finish();
     };
     go.onclick = async () => {
@@ -270,14 +273,26 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ look: chosen }),
         });
+        if (response.status === 401) {
+          // ログインが切れている。読み直すと、ログインの画面に戻る。
+          rememberVisit(false);
+          location.reload();
+          return;
+        }
         if (!response.ok || (await response.json()).look !== chosen) throw new Error();
         waveAt = clock;
         turn = 0;
         if (first && !calm) await new Promise((resolve) => setTimeout(resolve, 900));
         finish();
       } catch {
-        error.textContent = "姿を保存できません。もう一度押してください";
+        error.textContent = first
+          ? "姿を保存できません。もう一度押すか、「あとで選ぶ」で町に入ってください"
+          : "姿を保存できません。もう一度押してください";
         leaving = go.disabled = false;
+        // 保存できない間も、町には入れるようにする。次に開いたときに、また選べる。
+        leavable = true;
+        $("cancel").hidden = false;
+        go.focus();
       }
     };
     let dragX = 0;
