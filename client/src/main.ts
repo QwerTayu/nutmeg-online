@@ -1,4 +1,4 @@
-import { type MemberId } from "@nutmeg/shared";
+import { type LookCode, type MemberId, parseLook } from "@nutmeg/shared";
 import { cameBefore, chooseFlat, choseFlat, rememberVisit } from "./came-before";
 import { bindSpeechSettings } from "./speech";
 import { type ConnectionStatus, TownConnection } from "./connection";
@@ -58,13 +58,13 @@ function offerOther(in3d: boolean): void {
   });
 }
 
-// 返事がないときも町には入れる。未選択だと分かったときだけ甲板を出す。
-async function needsLook(): Promise<boolean> {
+// 保存してある姿。選んでいなければ null、読めなければ undefined。初めての甲板は null のときだけ出し、読めなければ町に入れる。
+async function savedLook(): Promise<LookCode | null | undefined> {
   try {
     const response = await fetch("/auth/me/look", { signal: AbortSignal.timeout(5000) });
-    return response.ok && (await response.json())?.look === null;
+    return response.ok ? parseLook((await response.json())?.look) : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
 
@@ -129,10 +129,13 @@ const enter = async (profile: { memberId: MemberId; name: string }, first: Promi
       change.hidden = false;
       change.onclick = async () => {
         change.disabled = true;
-        view.pauseForLook(true);
         try {
-          const { create } = await import("./creator3d/creator");
-          await create(profile, false, town.members.get(profile.memberId)?.look);
+          // 町の中の自分は、つなぎ直している間はいない。違う姿から始めて上書きしないよう、保存した姿を読む。
+          const [{ create }, look] = await Promise.all([import("./creator3d/creator"), savedLook()]);
+          if (look === undefined) throw new Error("姿を読めない");
+          // 読み込みを待つ間は町を止めない。止めて待つと、止まって見える町を押して歩けてしまう。
+          view.pauseForLook(true);
+          await create(profile, false, look ?? undefined);
         } catch (error) {
           console.error(error);
           toast.show("姿を選ぶ画面を開けませんでした");
@@ -172,7 +175,7 @@ bindSpeechSettings();
 const me = await askMe();
 if (me?.ok) {
   if (wants3d) loading3d ??= load3d();
-  const first = wants3d ? needsLook() : Promise.resolve(false);
+  const first = wants3d ? savedLook().then(look => look === null) : Promise.resolve(false);
   window.loading.set(PROGRESS.loggedIn);
   try {
     const profile = await me.json();
