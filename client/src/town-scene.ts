@@ -616,8 +616,11 @@ export class TownScene extends Phaser.Scene {
 
   private continueAt?: { step: Tile; time: number } | undefined;
 
+  // 最後に押した向き（離したら undefined）。断られた道は、送ったときではなく、いま押している向きでやり直す。
+  private pressing: Tile | undefined;
   private walkByKey(step?: Tile): void {
     this.continueAt = undefined;
+    this.pressing = step;
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || me.map === "belfry-top" || (this.arrival && !this.arrival.landed)) return;
@@ -628,7 +631,7 @@ export class TownScene extends Phaser.Scene {
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;
     if (step && more) this.continueAt = { step, time: walkEndsAt(result.placed.motion) - 150 };
-    this.town.move(result.placed, path, now);
+    this.town.move(result.placed, path, now, () => this.walkByKey(this.pressing));
   }
 
   private walkTo(tapped: Tile): void {
@@ -642,7 +645,7 @@ export class TownScene extends Phaser.Scene {
       const result = walk(this.town.layout, me, me.map, path, now);
       if (!result.ok) return;
       this.continueAt = undefined;
-      this.town.move(result.placed, path, now);
+      this.town.move(result.placed, path, now, () => this.walkTo(tapped));
     }
   }
 

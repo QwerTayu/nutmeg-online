@@ -634,8 +634,11 @@ export class Town3D {
   }
 
   // ここから下の 2 つは、Phaser の画面（client/src/town-scene.ts）の walkByKey・walkTo と同じ。step は地図の上の向き。
+  // 最後に押した向き（離したら undefined）。断られた道は、送ったときではなく、いま押している向きでやり直す。
+  private pressing: Tile | undefined;
   private walkByKey(step?: Tile): void {
     this.continueAt = undefined;
+    this.pressing = step;
     const now = this.town.serverNow();
     const me = this.me(now);
     if (!me || me.map === "belfry-top" || this.display.sailing) return;
@@ -645,7 +648,7 @@ export class Town3D {
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;
     if (step && more) this.continueAt = { step, time: walkEndsAt(result.placed.motion) - 150 };
-    this.town.move(result.placed, path, now);
+    this.town.move(result.placed, path, now, () => this.walkByKey(this.pressing));
   }
 
   // マウスの場所。町の canvas の真ん中が 0 で、端が -1 と 1（y は上が正）。
@@ -693,6 +696,6 @@ export class Town3D {
     const result = walk(this.town.layout, me, me.map, path, now);
     if (!result.ok) return;
     this.continueAt = undefined;
-    this.town.move(result.placed, path, now);
+    this.town.move(result.placed, path, now, () => this.walkTo(tapped));
   }
 }

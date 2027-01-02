@@ -9,7 +9,7 @@ import {
   type NewsItem,
   PING,
   PONG,
-  type Presence, type Placed, type Path,
+  type Presence, type Placed, type Path, type Point,
   type ServerMessage,
   type Visitor,
   facilityAt,
@@ -26,6 +26,8 @@ export type Stamped = Extract<ServerMessage, { t: "stamped" }>;
 
 const FIRST_RETRY_MS = 1000;
 const MAX_RETRY_MS = 10_000;
+// 断られた道を、続けてやり直す回数。通信が遅いままだと、やり直しても断られる。
+const MAX_MOVE_RETRIES = 3;
 
 export class TownConnection {
   private voiceTimer?: ReturnType<typeof setInterval>;
@@ -98,13 +100,18 @@ export class TownConnection {
   }
 
   private pendingMoves = 0;
+  // 最後に送った道の行き先と、断られたときに同じ操作をやり直す関数。refusals は、続けて断られた回数。
+  private lastMove: { readonly map: Placed["map"]; readonly end: Point; readonly again: () => void } | undefined;
+  private refusals = 0;
 
-  move(placed: Placed, path: Path, decidedAt: number): void {
+  // again は、この道がサーバーに断られたときに、サーバーの言う位置から同じ操作（歩く・止まる）をやり直す。
+  move(placed: Placed, path: Path, decidedAt: number, again: () => void): void {
     if (this.socket?.readyState !== WebSocket.OPEN || this.you === null) return;
     const me = this.members.get(this.you);
     if (!me) return;
     this.send({ t: "move", map: placed.map, path, decidedAt });
     this.pendingMoves++;
+    this.lastMove = { map: placed.map, end: path.at(-1) ?? path[0], again };
     this.members.set(this.you, { ...me, ...placed });
   }
 
@@ -205,6 +212,15 @@ export class TownConnection {
     if (remaining > 1) this.clockTimer = setTimeout(() => this.askTime(remaining - 1), 500);
   }
 
+  // 断られた道への返事は、サーバーがまだ歩かせている前の道。そのままだと、離したのに歩き続ける。
+  // 知らせが遅れて位置がずれたためなので、返事の道の上からやり直す。扉をくぐる前後で食い違ったときは、やり直さない。
+  private retryRefused({ map, motion }: Placed): void {
+    const last = this.lastMove, end = motion.path.at(-1) ?? motion.path[0];
+    this.lastMove = undefined;
+    if (last === undefined || last.map !== map || (last.end.x === end.x && last.end.y === end.y)) this.refusals = 0;
+    else if (this.refusals++ < MAX_MOVE_RETRIES) last.again();
+  }
+
   private receive(message: ServerMessage): void {
     switch (message.t) {
       case "clock":
@@ -218,7 +234,8 @@ export class TownConnection {
         this.you = message.you;
         if (message.byShip) this.byShip = true;
         this.harbor.enter(message.voyage, message.serverNow);
-        this.pendingMoves = 0;
+        this.pendingMoves = this.refusals = 0;
+        this.lastMove = undefined;
         this.members.clear();
         this.said.clear();
         this.speech.clear();
@@ -258,6 +275,7 @@ export class TownConnection {
         }
         const presence = this.members.get(message.memberId);
         if (presence) this.members.set(message.memberId, { ...presence, map: message.map, motion: message.motion });
+        if (message.memberId === this.you && message.decidedAt !== undefined) this.retryRefused(message);
         return;
       }
       case "said":
