@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { LOOK, decodeLook, encodeLook, parseLook } from "./look";
+import { LOOK, type LookCode, decodeLook, encodeLook, parseLook } from "./look";
 
 test("見本と同じ順に全ての選択肢を保存できる", () => {
   const last = parseLook("22535387365")!;
@@ -18,3 +18,7 @@ test("見本と同じ順に全ての選択肢を保存できる", () => {
 test.each([null, 0, {}, "", "0000000000", "000000000000", "30000000000", "00000000006", "0000000000!", "00000 00000"])(
   "壊れた姿 %j は受け取らない", raw => expect(parseLook(raw)).toBeNull(),
 );
+
+test("あとから足された知らない選択肢は、初めの値で描く", () => {
+  expect(decodeLook("2253538z365" as LookCode)).toEqual({ ...decodeLook(parseLook("22535380365")!) });
+});

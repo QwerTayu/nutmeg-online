@@ -26,6 +26,7 @@ export function encodeLook(look: Look): LookCode {
   return keys.map(key => LOOK[key].findIndex(([value]) => value === look[key]).toString(36)).join("") as LookCode;
 }
 
+// 選択肢を足したあと、前の画面のままの人には知らない値が届く。町が止まらないよう、初めの値で描く。
 export function decodeLook(code: LookCode): Look {
-  return Object.fromEntries(keys.map((key, i) => [key, LOOK[key][parseInt(code[i]!, 36)]![0]])) as Look;
+  return Object.fromEntries(keys.map((key, i) => [key, (LOOK[key][parseInt(code[i]!, 36)] ?? LOOK[key][0])[0]])) as Look;
 }
