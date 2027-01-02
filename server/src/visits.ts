@@ -1,4 +1,4 @@
-import { type MemberId, isRecord } from "@nutmeg/shared";
+import { type MemberId, isRecord, parseLook } from "@nutmeg/shared";
 import { parseOptIn } from "./activity";
 import type { Env } from "./env";
 import { sessionOf } from "./session";
@@ -15,13 +15,14 @@ export function parseRecordVisits(row: unknown): boolean | null {
 }
 
 // 町の Durable Object が、つないだ人を記録するかを D1 に聞く。D1 にいない人（手元の仮のメンバー）は記録しない。
-// D1 に聞けなかったときは null を返し、町は記録も、記録を消すこともしない。
-export async function recordsVisits(db: D1Database, memberId: MemberId): Promise<boolean | null> {
+// D1 に聞けなかったときは両方 null を返し、町は記録も、記録を消すこともしない。
+export async function memberSettings(db: D1Database, memberId: MemberId) {
   try {
-    return parseRecordVisits(await db.prepare(SETTING).bind(Number(memberId)).first()) ?? false;
+    const row = await db.prepare("SELECT record_visits, look FROM members WHERE github_id = ?").bind(Number(memberId)).first();
+    return { record: parseRecordVisits(row) ?? false, look: parseLook(row?.look) };
   } catch (error) {
-    console.error("record_visits を読めない", error);
-    return null;
+    console.error("町の設定を読めない", error);
+    return { record: null, look: null };
   }
 }
 

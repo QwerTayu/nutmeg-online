@@ -5,6 +5,7 @@ import type { Env } from "./env";
 import type { GithubUser } from "./github";
 import { readCookie, sessionOf } from "./session";
 import type { Town } from "./town";
+import { lookSetting } from "./look";
 import { readVisitSetting, writeVisitSetting } from "./visits";
 
 export { Town } from "./town";
@@ -25,6 +26,8 @@ const ROUTES: Record<string, Route> = {
       saveMember: (user, now) => saveMember(env.DB, user, now),
       now: Date.now(),
     }),
+  "GET /auth/me/look": (request, env) => lookSetting(request, env, Date.now()),
+  "POST /auth/me/look": (request, env) => lookSetting(request, env, Date.now(), townOf(request, env)),
   "GET /auth/me": (request, env) => me(request, env, Date.now()),
   "GET /auth/me/activity": (request, env) => readOptIn(request, env, Date.now()),
   "POST /auth/me/activity": (request, env) => writeOptIn(request, env, townOf(request, env), Date.now()),

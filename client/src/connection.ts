@@ -267,6 +267,11 @@ export class TownConnection {
         this.said.delete(message.memberId);
         this.stamped.delete(message.memberId);
         return;
+      case "dressed": {
+        const person = this.members.get(message.memberId);
+        if (person) this.members.set(message.memberId, { ...person, look: message.look });
+        return;
+      }
       case "moved": {
         // 同じ接続では断られた道にも順に返事が来る。最後の返事まで自分の新しい道を残す。
         if (message.memberId === this.you && this.pendingMoves > 0) {

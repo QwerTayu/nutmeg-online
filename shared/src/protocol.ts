@@ -1,3 +1,4 @@
+import type { LookCode } from "./look";
 import { onGrid, MAX_PATH_TILES } from "./motion";
 import type { Workshop, Facility, NewsItem } from "./growth";
 import { isRecord, parseJson } from "./json";
@@ -10,6 +11,7 @@ export type MemberId = string & { readonly __brand: "MemberId" };
 
 // 町にいる人。map と motion は、最後に受け付けた道を歩き出したマップと道。扉まで歩き終えていれば、settle で向こうのマップに移す。
 export type Presence = Placed & {
+  readonly look?: LookCode;
   readonly bot?: true;
   readonly memberId: MemberId;
   readonly name: string;
@@ -46,6 +48,7 @@ export type ServerMessage =
   | { readonly t: "workshops"; readonly workshops: Workshop[] }
   | { readonly t: "grew"; readonly workshops: Workshop[]; readonly facility: Facility; readonly news: NewsItem; readonly headline: boolean }
   // voyage は、この人が港の船に乗ったときだけ付ける。同じ船の、前に乗った人も入っている。
+  | { readonly t: "dressed"; readonly memberId: MemberId; readonly look: LookCode }
   | { readonly t: "joined"; readonly presence: Presence; readonly voyage?: Voyage }
   | { readonly t: "left"; readonly memberId: MemberId }
   | { readonly t: "moved"; readonly decidedAt?: number; readonly memberId: MemberId; readonly map: Placed["map"]; readonly motion: Motion }

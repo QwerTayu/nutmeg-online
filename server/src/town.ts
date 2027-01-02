@@ -12,6 +12,7 @@ import {
   type NewsItem,
   PING,
   PONG,
+  type LookCode,
   type Presence,
   STALE_SWEEP_MS,
   type ServerMessage,
@@ -35,7 +36,7 @@ import type { Env } from "./env";
 import { sessionOf } from "./session";
 import { isStale } from "./stale";
 import { VisitLog } from "./visit-log";
-import { recordsVisits } from "./visits";
+import { memberSettings } from "./visits";
 import { board } from "./voyage";
 
 // 町の alarm と最後の人が出たあとの知らせを、手元の check:bots だけで確かめる。
@@ -111,6 +112,30 @@ export class Town extends DurableObject<Env> {
     this.updateBuildings(storedWorkshops(ctx.storage.kv.get<Workshop[]>("workshops")));
   }
 
+  // 接続ごとに、D1 の返事を待つ間に届いた着替えを覚える。同じ人が同時につなぐこともある。
+  private joining = new Set<{ memberId: MemberId; look?: LookCode }>();
+
+  dress(memberId: MemberId, look: LookCode): void {
+    for (const pending of this.joining) if (pending.memberId === memberId) pending.look = look;
+    const sockets = this.openSockets(memberId);
+    for (const ws of sockets) {
+      const me: Attachment = ws.deserializeAttachment();
+      ws.serializeAttachment({ ...me, presence: { ...me.presence, look } } satisfies Attachment);
+    }
+    if (sockets.length) this.broadcast({ t: "dressed", memberId, look });
+  }
+
+  private async joinSettings(memberId: MemberId) {
+    const pending: { memberId: MemberId; look?: LookCode } = { memberId };
+    this.joining.add(pending);
+    try {
+      const [guilds, { record, look }] = await Promise.all([this.guilds(), memberSettings(this.env.DB, memberId)]);
+      return { guilds, record, look: pending.look ?? look };
+    } finally {
+      this.joining.delete(pending);
+    }
+  }
+
   override async fetch(request: Request): Promise<Response> {
     if (probe?.matches(request)) return probe.read(this.ctx.storage, this.bots().length);
     if (request.headers.get("Upgrade") !== "websocket") {
@@ -121,7 +146,7 @@ export class Town extends DurableObject<Env> {
     const session = await sessionOf(request, this.env.SESSION_SECRET, now);
     if (session === null) return new Response("login required", { status: 401 });
     const { memberId, name } = session;
-    const [guilds, record] = await Promise.all([this.guilds(), recordsVisits(this.env.DB, memberId)]);
+    const { guilds, record, look } = await this.joinSettings(memberId);
 
     // 同じ人の古い socket は閉じる（画面を消したスマホの、まだ切れたと分からない socket など）。ほかの人には left を流さず、joined で置き換える。
     const previous = this.openSockets(memberId);
@@ -135,7 +160,7 @@ export class Town extends DurableObject<Env> {
     this.updateBuildings(workshops);
     const { spot, byShip } = arrivalOf(this.layout, this.storedSpot(memberId));
     this.storeSpot(memberId, spot);
-    const presence: Presence = { memberId, name, map: spot.map, motion: standingAt(spot.tile, now) };
+    const presence: Presence = { memberId, name, ...(look && { look }), map: spot.map, motion: standingAt(spot.tile, now) };
     const pair = new WebSocketPair();
     const socket = pair[1];
     this.ctx.acceptWebSocket(socket, [memberId]);
