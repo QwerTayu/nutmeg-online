@@ -165,6 +165,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
         b.setAttribute("aria-selected", String(on));
         b.tabIndex = on ? 0 : -1;
       });
+      $("body").setAttribute("aria-labelledby", "tab-" + tab);
       const list = GROUPS[tab].filter(([k]) => k !== "ear" || look.species === "beast");
       if (!keep || body.dataset.list !== list.join()) {
         body.dataset.list = list.join();
@@ -202,7 +203,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
       panel(true);
     }
     $("tabs").innerHTML = Object.entries(TABS)
-      .map(([k, [l, d]]) => `<button type="button" role="tab" data-tab="${k}">${icon(d)}${l}</button>`)
+      .map(([k, [l, d]]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="body" data-tab="${k}">${icon(d)}${l}</button>`)
       .join("");
     $("tabs").addEventListener("click", (e) => {
       const b = (e.target as Element).closest<HTMLElement>("[data-tab]");
@@ -222,6 +223,8 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
         a = document.activeElement as HTMLElement;
       if (!n) return;
       if (a === canvas) {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") return;
+        e.preventDefault();
         turn += n * 0.25;
         return;
       }
