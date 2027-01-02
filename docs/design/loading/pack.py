@@ -28,11 +28,13 @@ def tidy(pixel):
     return (*tone, 0 if alpha < 40 else 90 if alpha < 90 else 160 if alpha < 170 else 255)
 
 
-save("near", load("near-base"), quality=32, alpha_quality=20)
-save("far", load("far-base"), quality=40, alpha_quality=20)
-lamps = load("lit-lamps")
-lamps.putdata([tidy(pixel) for pixel in lamps.getdata()])
-save("lamps", lamps.crop((45, 30, 848 - 30, 282)), lossless=True, quality=100)
-wake, ship = load("wake"), load("ship")
-save("wake", wake.crop(wake.getbbox()), lossless=True, quality=100)
+if (source / "near-base.png").exists():
+    save("near", load("near-base"), quality=32, alpha_quality=20)
+    save("far", load("far-base"), quality=40, alpha_quality=20)
+    lamps = load("lit-lamps")
+    lamps.putdata([tidy(pixel) for pixel in lamps.getdata()])
+    save("lamps", lamps.crop((45, 30, 848 - 30, 282)), lossless=True, quality=100)
+    wake = load("wake")
+    save("wake", wake.crop(wake.getbbox()), lossless=True, quality=100)
+ship = load("ship")
 save("ship", ship.crop(ship.getbbox()), quality=56, alpha_quality=50)
