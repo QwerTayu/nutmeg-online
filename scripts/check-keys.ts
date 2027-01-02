@@ -9,6 +9,11 @@ import { delayedWalk, enter, verifyStop, you } from "./walk-screen.ts";
 async function walk(page: Page, other: Page) {
   const key = (type: "keyDown" | "keyUp", code: string, autoRepeat = false) =>
     page.send("Input.dispatchKeyEvent", { type, code, key: code === "KeyS" ? "s" : code, autoRepeat });
+  const chart = async (to: { x: number; y: number }) => {
+    await page.click("#minimap");
+    const { left, top, width, height } = await page.evaluate<{ left: number; top: number; width: number; height: number }>('document.querySelector("#chart").getBoundingClientRect().toJSON()');
+    await page.tap({ x: left + (to.x + 0.5) * width / OUTDOOR.width, y: top + (to.y + 0.5) * height / OUTDOOR.height });
+  };
   const tile = await delayedWalk(page, other, () => key("keyDown", "ArrowRight"), async () => {
     await key("keyDown", "ArrowRight", true);
     await key("keyUp", "ArrowRight");
@@ -29,6 +34,15 @@ async function walk(page: Page, other: Page) {
     if (delay) check(await page.evaluate("window.delayedMoves === 2"), "歩き始めと停止の返事を遅らせた");
   }
   await page.evaluate("window.moveDelay = 0");
+  // 曲がる所（x = 21）より手前の、決まったマスから歩く。船から降りるマスも、遅い機械で歩く長さも、毎回違う。
+  // 地図で自分の丸の近くを押すと、歩かずに人を選ぶので、離れているときだけ戻る。
+  if (x > 19) {
+    const start = { x: 16, y: 37 };
+    await chart(start);
+    check(await page.next("moved") !== undefined, "曲がる前のマスへ戻る");
+    await verifyStop(page, other, start);
+    x = start.x;
+  }
   const beforeTurn = page.movesSent;
   await key("keyDown", "ArrowRight");
   const right = await page.next("moved");
@@ -68,12 +82,7 @@ async function walk(page: Page, other: Page) {
     if (to === corner) {
       await page.tap(await page.evaluate<typeof corner>(`window.tileOnScreen(${JSON.stringify(to)})`));
     } else {
-      await page.click("#minimap");
-      const chart = await page.evaluate<{ left: number; top: number; width: number; height: number }>('document.querySelector("#chart").getBoundingClientRect().toJSON()');
-      await page.tap({
-        x: chart.left + (to.x + 0.5) * chart.width / OUTDOOR.width,
-        y: chart.top + (to.y + 0.5) * chart.height / OUTDOOR.height,
-      });
+      await chart(to);
     }
     const moved = await page.next("moved", 3000, m => m.memberId === you);
     check(moved !== undefined && isDeepStrictEqual(page.lastMovePath, [from, to]), "斜めの道は始点と終点だけ");

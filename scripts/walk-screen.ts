@@ -53,7 +53,11 @@ export async function verifyStop(page: Page, other: Page, tile: typeof TOWN.spaw
 
 export async function delayedWalk(page: Page, other: Page, start: () => Promise<unknown>, stop: () => Promise<unknown>) {
   let tile = TOWN.spawn.tile;
-  for (const delay of [150, 300]) {
+  // 込んだ機械では、歩き出しの知らせが 500 ms より遅れて届き、止まる知らせが断られることがある。
+  // 端末がやり直して止まるのを見届けてから、その回は測り直す。
+  const delays = [150, 300];
+  for (let refused = 0; delays.length > 0;) {
+    const delay = delays[0]!;
     const before = page.movesSent;
     await page.evaluate(`(() => {
       window.sendDelay = window.moveDelay = ${delay};
@@ -71,13 +75,19 @@ export async function delayedWalk(page: Page, other: Page, start: () => Promise<
     await sleep(800);
     const release = await page.evaluate<number>("window.framesWalked.length - 1");
     await stop();
-    await page.next("moved");
-    const end = (await page.next("moved"))?.motion.path.at(-1);
-    check(end !== undefined && end.x > tile.x && page.movesSent === before + 2, `${delay} ms でも開始と停止の 2 通`);
+    const far = (await page.next("moved"))?.motion.path.at(-1);
+    let end = (await page.next("moved"))?.motion.path.at(-1), again = 0;
+    for (; end !== undefined && end.x === far?.x && again < 3; again++) end = (await page.next("moved"))?.motion.path.at(-1);
+    check(end !== undefined && end.x > tile.x && end.x !== far?.x && page.movesSent === before + 2 + again, `${delay} ms でも開始と停止の 2 通（断られた分は 1 通ずつ増える）`, { again, end });
     tile = end;
     await verifyStop(page, other, end);
     const frames = await page.evaluate<{t:number; x:number}[]>(
       "cancelAnimationFrame(window.walkFrame); window.sendDelay = window.moveDelay = 0; window.framesWalked");
+    if (again > 0) {
+      check(++refused <= 4, "断られたが、離した所の近くで止まった。測り直す");
+      continue;
+    }
+    delays.shift();
     const first = frames.findIndex(f => f.x > frames[0]!.x + 1e-6);
     const back = Math.max(...frames.slice(release).map(f => f.x - end.x));
     check(back < 1e-6 && frames.slice(release + 1).every((f,i) => f.x >= frames[release+i]!.x - 1e-6),
