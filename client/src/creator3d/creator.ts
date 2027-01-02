@@ -367,7 +367,7 @@ export async function create(profile: { memberId: MemberId; name: string }, firs
         .project(camera);
       const g = $("tag");
       g.style.maxWidth = Math.max(0, W - 24) + "px";
-      g.style.transform = `translate(${Math.round(((tip.x + 1) / 2) * w - g.offsetWidth / 2)}px,${Math.max(64, Math.round(((1 - tip.y) / 2) * h - g.offsetHeight))}px)`;
+      g.style.transform = `translate(${Math.round(((tip.x + 1) / 2) * w - g.offsetWidth / 2)}px,${Math.max($("top").getBoundingClientRect().bottom + 4, Math.round(((1 - tip.y) / 2) * h - g.offsetHeight))}px)`;
     }
 
     document.body.append(dialog);

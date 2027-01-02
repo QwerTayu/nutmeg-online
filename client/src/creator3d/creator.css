@@ -8,6 +8,7 @@ dialog#creator {
   height: 100%;
   max-width: none;
   max-height: none;
+  color-scheme: dark;
   background: var(--nm-role-surface-panel);
   color: var(--nm-role-text);
   font: var(--nm-font-body)/1.5 var(--nm-font-family);
@@ -88,6 +89,7 @@ dialog#creator {
     pointer-events: none;
   }
   #tag svg {
+    flex: none;
     width: 24px;
     height: 24px;
     border-radius: 50%;
@@ -97,7 +99,7 @@ dialog#creator {
   #top {
     position: fixed;
     top: max(12px, env(safe-area-inset-top));
-    left: 12px;
+    left: max(12px, env(safe-area-inset-left));
     right: 12px;
     display: flex;
     justify-content: space-between;
@@ -284,6 +286,7 @@ dialog#creator {
       top: 0;
       bottom: 0;
       width: min(400px, 56%);
+      padding-right: max(12px, env(safe-area-inset-right));
       border-radius: var(--nm-radius-sheet) 0 0 var(--nm-radius-sheet);
     }
     #top {
